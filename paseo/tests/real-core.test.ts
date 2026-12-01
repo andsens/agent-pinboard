@@ -26,7 +26,7 @@ describe.skipIf(!BIN)("against the real core", () => {
   let base = "";
 
   beforeAll(async () => {
-    base = baseOf(await core.url({ binary: BIN!, state: mkdtempSync(join(tmpdir(), "pinboard-state-")) }));
+    base = baseOf(await core.url({ binary: BIN!, state: mkdtempSync(join(tmpdir(), "pinboard-state-")), port: "0" }));
   });
   afterAll(() => core.stop());
 

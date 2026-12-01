@@ -7,6 +7,11 @@ const START_TIMEOUT_MS = 20_000;
 const DEV_START_TIMEOUT_MS = 300_000;
 /** How much of the stderr of the core an error message carries. */
 const STDERR_TAIL = 2_000;
+/**
+ * The port the core listens on when the Port setting is empty. Fixed, so the MCP URL agents got stays valid across
+ * restarts of the core, plugin reloads and the switch between agent-pinboard and agent-pinboard-dev (both use it).
+ */
+export const DEFAULT_PORT = 8790;
 
 export interface ServeConfig {
   /** The agent-pinboard binary: a path, or a name on PATH; empty for the default. */
@@ -18,6 +23,17 @@ export interface ServeConfig {
    * left out for the plugin core.
    */
   checkout?: string;
+  /** The Port setting: empty for `DEFAULT_PORT`, `0` for a free port the core picks. */
+  port?: string;
+}
+
+/** The `--listen` address of a Port setting; throws on a value that is no port. */
+export function listenAddr(port: string | undefined): string {
+  const text = port?.trim() ?? "";
+  if (text === "") return `127.0.0.1:${DEFAULT_PORT}`;
+  const n = /^\d+$/.test(text) ? Number(text) : NaN;
+  if (!(n >= 0 && n <= 65535)) throw new Error(`agent-pinboard settings: Port ${JSON.stringify(text)} is no port (0 to 65535)`);
+  return `127.0.0.1:${n}`;
 }
 
 /** How to start a core: the command, its arguments, where, and whether in a process group of its own. */
@@ -36,7 +52,13 @@ export type Terminate = (child: ChildProcessWithoutNullStreams) => Promise<void>
 export function serveArgs(config: ServeConfig): string[] {
   const state = config.state.trim();
   const checkout = config.checkout?.trim();
-  return ["serve", ...(state ? ["--state", state] : []), ...(checkout ? ["--dev", "web"] : [])];
+  return [
+    "serve",
+    "--listen",
+    listenAddr(config.port),
+    ...(state ? ["--state", state] : []),
+    ...(checkout ? ["--dev", "web"] : []),
+  ];
 }
 
 /**
@@ -88,8 +110,8 @@ interface Running {
 }
 
 /**
- * One `agent-pinboard serve` process, started on first use and shared by everything in the plugin. A change of binary
- * or state directory restarts it; an exit clears it, so the next use starts a new one. `stop` ends it.
+ * One `agent-pinboard serve` process, started on first use and shared by everything in the plugin. A change of binary,
+ * state directory or port restarts it; an exit clears it, so the next use starts a new one. `stop` ends it.
  */
 export class CoreServer {
   private running: Running | null = null;
@@ -104,7 +126,12 @@ export class CoreServer {
   ) {}
 
   async url(config: ServeConfig): Promise<string> {
-    const key = JSON.stringify([config.binary.trim() || this.defaultBinary, config.state.trim(), config.checkout?.trim() ?? ""]);
+    const key = JSON.stringify([
+      config.binary.trim() || this.defaultBinary,
+      config.state.trim(),
+      config.checkout?.trim() ?? "",
+      listenAddr(config.port),
+    ]);
     if (this.running && this.running.key !== key) await this.stop();
     if (!this.running) this.running = this.start(key, config);
     return this.running.url;
@@ -129,7 +156,10 @@ export class CoreServer {
     });
     const failure = (what: string) => {
       const detail = stderr.trim();
-      return new Error(`${launch.command} ${launch.args.join(" ")}: ${what}${detail ? `: ${detail}` : ""}`);
+      const taken = /address already in use/i.test(detail)
+        ? ". Another program holds the port: stop it, or set another Port in the agent-pinboard settings"
+        : "";
+      return new Error(`${launch.command} ${launch.args.join(" ")}: ${what}${detail ? `: ${detail}` : ""}${taken}`);
     };
 
     const running: Running = {

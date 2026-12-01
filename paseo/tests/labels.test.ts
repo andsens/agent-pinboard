@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { LabelMirror, boardOfLabels, labelArgs } from "../server/labels";
+import { Backoff } from "../server/paseo-cli";
 import type { BoardSummary } from "../shared/contracts";
 
 const L = "agent-pinboard.board";
@@ -120,22 +121,57 @@ describe("LabelMirror", () => {
     expect(writes).toEqual([["a1", ""]]);
   });
 
-  it("tries a failed write again on the next change", async () => {
-    let fail = true;
-    const writes: string[] = [];
-    const mirror = new LabelMirror({
-      writeLabel: async (agentId, value) => {
-        writes.push(`${agentId}=${value}`);
-        if (fail) throw new Error("paseo: not found");
-      },
-      transfer: async () => {},
-    });
-    mirror.replaceAgents([{ id: "a1" }]);
-    mirror.setBoards([board("b-1", "a1")]);
-    await flush();
-    fail = false;
-    mirror.setBoards([board("b-1", "a1"), board("b-2")]);
-    expect(writes).toEqual(["a1=b-1", "a1=b-1"]);
+  it("backs off after failed writes, with one log line per step, and resets on success", async () => {
+    vi.useFakeTimers();
+    try {
+      let fail = true;
+      const writes: string[] = [];
+      const log = vi.fn();
+      const mirror = new LabelMirror({
+        writeLabel: async (agentId, value) => {
+          writes.push(`${agentId}=${value}`);
+          if (fail) throw new Error("spawn paseo ENOENT");
+        },
+        transfer: async () => {},
+        log,
+        backoff: new Backoff(1_000, 4_000),
+      });
+      mirror.replaceAgents([{ id: "a1" }, { id: "a2" }]);
+      mirror.setBoards([board("b-1", "a1"), board("b-2", "a2")]);
+      await vi.advanceTimersByTimeAsync(0);
+      // two writes failed together: one step, one line
+      expect(writes).toEqual(["a1=b-1", "a2=b-2"]);
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log.mock.calls[0]![0]).toMatch(/spawn paseo ENOENT; next label write in 1 s/);
+
+      // changes during the backoff write nothing
+      mirror.upsertAgent({ id: "a1", labels: { other: "x" } });
+      mirror.setBoards([board("b-1", "a1"), board("b-2", "a2")]);
+      expect(writes).toHaveLength(2);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(writes).toHaveLength(4);
+      expect(log.mock.calls[1]![0]).toMatch(/next label write in 2 s/);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(log.mock.calls[2]![0]).toMatch(/next label write in 4 s/);
+      await vi.advanceTimersByTimeAsync(4_000);
+      // capped
+      expect(log.mock.calls[3]![0]).toMatch(/next label write in 4 s/);
+      expect(log).toHaveBeenCalledTimes(4);
+
+      fail = false;
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(writes.slice(-2)).toEqual(["a1=b-1", "a2=b-2"]);
+      expect(log).toHaveBeenCalledTimes(4);
+      // the next failure starts from the first step again
+      fail = true;
+      mirror.setBoards([board("b-1", "a2"), board("b-2")]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(log.mock.calls[4]![0]).toMatch(/next label write in 1 s/);
+      mirror.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("forgets removed and archived agents", () => {

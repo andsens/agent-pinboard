@@ -5,6 +5,7 @@ import {
   spawnProcess,
   terminateProcess,
 } from "@getpaseo/plugin/server";
+import { accessSync, constants, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { watchAgents } from "./server/agents";
@@ -16,12 +17,22 @@ import { DEFAULT_PASEO } from "./server/default-paseo";
 import { Delivery, deliverBoard } from "./server/deliver";
 import { LabelMirror, labelArgs } from "./server/labels";
 import { PACKAGED } from "./server/packaged";
+import { findPaseoCli } from "./server/paseo-cli";
 import { type BoardSummary, MCP_SERVER, boardsSubscription, coreUrlRpc, pinboardSettings } from "./shared/contracts";
 
 type PaseoApi = PluginHandlerContext["paseo"];
 type BoardsEvent = { base: string | null; boards: BoardSummary[]; error?: string };
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+const executable = (path: string) => {
+  try {
+    accessSync(path, constants.X_OK);
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+};
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(pinboardSettings);
@@ -63,16 +74,24 @@ export default function contribute(server: PluginServerContext) {
 
   // From a checkout, the plugin is the dev plugin: its core is the checkout with serve --dev web (contract section 9).
   const serveConfig = async (values: Awaited<ReturnType<typeof readSettings>>) => {
-    if (PACKAGED) return { binary: values.binary, state: values.state };
+    if (PACKAGED) return { binary: values.binary, state: values.state, port: values.port };
     const checkout = values.checkout.trim() || (await findCheckout());
-    return { binary: values.binary, state: values.state, checkout };
+    return { binary: values.binary, state: values.state, port: values.port, checkout };
   };
 
   // The board label follows the owners the core reports; a label set by hand is a transfer (contract section 9).
+  // The paseo CLI: the setting, else the CLI of the Paseo app the daemon runs from, else PATH; a failure backs off.
   const mirror = new LabelMirror({
     writeLabel: async (agentId, board) => {
       const values = await readSettings();
-      await execCommand(values.paseoCli.trim() || DEFAULT_PASEO, labelArgs(agentId, board), { timeout: 15_000 });
+      const cli = findPaseoCli({
+        setting: values.paseoCli,
+        fallback: DEFAULT_PASEO,
+        env: process.env.PASEO_CLI,
+        script: process.argv[1],
+        executable,
+      });
+      await execCommand(cli, labelArgs(agentId, board), { timeout: 15_000 });
     },
     transfer: async (board, agentId) => {
       if (!following) throw new Error("no core yet");
@@ -193,8 +212,9 @@ export default function contribute(server: PluginServerContext) {
     return { url: await coreBase() };
   });
 
-  // Every interactive agent gets the MCP server of the core at its current address on every launch, so a restarted
-  // core on a new port reaches it too, with the agent ID in the URL (contract section 6). Never stored with the agent.
+  // Every interactive agent gets the MCP server of the core on every launch, with the agent ID in the URL (contract
+  // section 6). Never stored with the agent. The core keeps its port (the Port setting) across restarts, so the URL an
+  // open agent holds stays valid.
   server.addHook("agent.open.before", async ({ request }, context) => {
     watch(context.paseo);
     if (request.purpose !== "interactive" || MCP_SERVER in request.mcpServers) return;
@@ -209,6 +229,7 @@ export default function contribute(server: PluginServerContext) {
 
   return async () => {
     stopSettings();
+    mirror.stop();
     following?.stop();
     following = null;
     delivery.stop();

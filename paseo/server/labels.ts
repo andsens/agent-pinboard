@@ -1,4 +1,5 @@
 import { BOARD_LABEL, type BoardSummary } from "../shared/contracts";
+import { Backoff } from "./paseo-cli";
 
 /** The fields of an agent snapshot the mirror reads. */
 export interface LabelledAgent {
@@ -18,6 +19,8 @@ export interface LabelMirrorOptions {
   /** Hands a board to an agent (`PUT /api/boards/{board}/owner`). */
   transfer(board: string, agentId: string): Promise<void>;
   log?(message: string): void;
+  /** When label writes go again after a failed one; default 5 s doubling up to 5 min. */
+  backoff?: Backoff;
 }
 
 /**
@@ -25,7 +28,7 @@ export interface LabelMirrorOptions {
  * ownership; the label follows it: set on the owner, emptied on an agent that owns no board. A label changed by hand
  * (a new value the bridge didn't write) is a transfer: the board goes to that agent, and when the core refuses, the
  * label is set back to what the core says. Labels found when the bridge starts are not taken as transfers: there the
- * core wins.
+ * core wins. After a failed write, label writes wait out an exponential backoff, with one log line per step.
  */
 export class LabelMirror {
   private boards: BoardSummary[] | null = null;
@@ -37,9 +40,18 @@ export class LabelMirror {
   /** Agents a transfer is on its way to. */
   private readonly transferring = new Set<string>();
   private readonly log: (message: string) => void;
+  private readonly backoff: Backoff;
+  private retry: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly options: LabelMirrorOptions) {
     this.log = options.log ?? (() => {});
+    this.backoff = options.backoff ?? new Backoff();
+  }
+
+  /** Drops the pending retry of failed label writes. */
+  stop(): void {
+    if (this.retry) clearTimeout(this.retry);
+    this.retry = null;
   }
 
   /** The whole agent list (on start and after a reconnect). */
@@ -113,8 +125,20 @@ export class LabelMirror {
       });
   }
 
+  /** Brings the labels in line again once the backoff after a failed write has passed. */
+  private retryLater(delay: number): void {
+    if (this.retry) return;
+    this.retry = setTimeout(() => {
+      this.retry = null;
+      this.reconcile();
+    }, delay);
+    this.retry.unref?.();
+  }
+
   private reconcile(): void {
     if (!this.boards || !this.loaded) return;
+    const wait = this.backoff.wait();
+    if (wait > 0) return this.retryLater(wait);
     const owned = new Map<string, string>();
     for (const b of this.boards) if (b.owner) owned.set(b.owner, b.id);
     for (const [agentId, current] of this.seen) {
@@ -122,10 +146,18 @@ export class LabelMirror {
       const want = owned.get(agentId) ?? "";
       if ((this.written.get(agentId) ?? current) === want) continue;
       this.written.set(agentId, want);
-      this.options.writeLabel(agentId, want).catch((error: unknown) => {
-        if (this.written.get(agentId) === want) this.written.delete(agentId);
-        this.log(`setting ${BOARD_LABEL} on ${agentId}: ${error instanceof Error ? error.message : String(error)}`);
-      });
+      this.options.writeLabel(agentId, want).then(
+        () => this.backoff.succeed(),
+        (error: unknown) => {
+          if (this.written.get(agentId) === want) this.written.delete(agentId);
+          // writes that fail together (one round of reconcile) count as one failure and log one line
+          if (this.backoff.wait() > 0) return;
+          const delay = this.backoff.fail();
+          const message = error instanceof Error ? error.message : String(error);
+          this.log(`setting ${BOARD_LABEL} on ${agentId}: ${message}; next label write in ${Math.round(delay / 1000)} s`);
+          this.retryLater(delay);
+        },
+      );
     }
   }
 }

@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CoreServer, type Launch, baseOf, launchOf, listeningUrl, mcpUrl, serveArgs } from "../server/core";
+import { CoreServer, type Launch, baseOf, launchOf, listenAddr, listeningUrl, mcpUrl, serveArgs } from "../server/core";
 
 const spawnIt = ({ command, args }: Launch) => spawn(command, args, { stdio: "pipe" }) as ChildProcessWithoutNullStreams;
 const terminate = async (child: ChildProcessWithoutNullStreams) => {
@@ -23,23 +23,43 @@ function script(body: string): string {
 }
 
 describe("serve arguments and URLs", () => {
-  it("passes --state only when set", () => {
-    expect(serveArgs({ binary: "", state: "" })).toEqual(["serve"]);
-    expect(serveArgs({ binary: "", state: " /s " })).toEqual(["serve", "--state", "/s"]);
-    expect(serveArgs({ binary: "", state: "/s", checkout: "/src/pb" })).toEqual(["serve", "--state", "/s", "--dev", "web"]);
+  it("listens on the fixed port, and passes --state only when set", () => {
+    expect(serveArgs({ binary: "", state: "" })).toEqual(["serve", "--listen", "127.0.0.1:8790"]);
+    expect(serveArgs({ binary: "", state: " /s " })).toEqual(["serve", "--listen", "127.0.0.1:8790", "--state", "/s"]);
+    expect(serveArgs({ binary: "", state: "/s", checkout: "/src/pb", port: "9001" })).toEqual([
+      "serve",
+      "--listen",
+      "127.0.0.1:9001",
+      "--state",
+      "/s",
+      "--dev",
+      "web",
+    ]);
+  });
+  it("reads the Port setting", () => {
+    expect(listenAddr(undefined)).toBe("127.0.0.1:8790");
+    expect(listenAddr(" ")).toBe("127.0.0.1:8790");
+    expect(listenAddr(" 0 ")).toBe("127.0.0.1:0");
+    expect(listenAddr("65535")).toBe("127.0.0.1:65535");
+    expect(() => listenAddr("65536")).toThrow(/Port "65536" is no port/);
+    expect(() => listenAddr("abc")).toThrow(/is no port/);
   });
   it("starts the plugin core from the binary, and a dev core from the checkout", () => {
-    expect(launchOf({ binary: "", state: "" }, "/nix/pb", "/tmp/pb")).toEqual({ command: "/nix/pb", args: ["serve"], group: false });
-    expect(launchOf({ binary: "/b/pb", state: "" }, "/nix/pb", "/tmp/pb")).toEqual({ command: "/b/pb", args: ["serve"], group: false });
+    expect(launchOf({ binary: "", state: "" }, "/nix/pb", "/tmp/pb")).toEqual({ command: "/nix/pb", args: ["serve", "--listen", "127.0.0.1:8790"], group: false });
+    expect(launchOf({ binary: "/b/pb", state: "" }, "/nix/pb", "/tmp/pb")).toEqual({
+      command: "/b/pb",
+      args: ["serve", "--listen", "127.0.0.1:8790"],
+      group: false,
+    });
     expect(launchOf({ binary: "/b/pb", state: "", checkout: "/src/pb" }, "/nix/pb", "/tmp/pb")).toEqual({
       command: "/b/pb",
-      args: ["serve", "--dev", "web"],
+      args: ["serve", "--listen", "127.0.0.1:8790", "--dev", "web"],
       cwd: "/src/pb",
       group: true,
     });
     expect(launchOf({ binary: "", state: "", checkout: "/src/pb" }, "/nix/pb", "/tmp/pb")).toEqual({
       command: "nix",
-      args: ["develop", "/src/pb", "--command", "sh", "-c", 'go build -o "$0" . && exec "$0" "$@"', "/tmp/pb", "serve", "--dev", "web"],
+      args: ["develop", "/src/pb", "--command", "sh", "-c", 'go build -o "$0" . && exec "$0" "$@"', "/tmp/pb", "serve", "--listen", "127.0.0.1:8790", "--dev", "web"],
       cwd: "/src/pb",
       group: true,
     });
@@ -86,6 +106,17 @@ describe("CoreServer", () => {
     await expect(core.url({ binary: script(`echo "no state dir" >&2; exit 3`), state: "" })).rejects.toThrow(/exited \(3\).*no state dir/);
     await expect(core.url({ binary: "/nonexistent/agent-pinboard", state: "" })).rejects.toThrow(/ENOENT/);
     await expect(core.url({ binary: script(`exec sleep 30`), state: "" })).rejects.toThrow(/no "listening" line within 300 ms/);
+    await expect(
+      core.url({ binary: script(`echo "agent-pinboard: 127.0.0.1:8790 is taken (address already in use)" >&2; exit 1`), state: "" }),
+    ).rejects.toThrow(/address already in use.*set another Port in the agent-pinboard settings/);
+    await core.stop();
+  });
+
+  it("restarts the core when the port changes", async () => {
+    const bin = script(`echo "listening http://$3"; exec sleep 30`);
+    const core = new CoreServer(spawnIt, terminate);
+    expect(await core.url({ binary: bin, state: "" })).toBe("http://127.0.0.1:8790");
+    expect(await core.url({ binary: bin, state: "", port: "9123" })).toBe("http://127.0.0.1:9123");
     await core.stop();
   });
 

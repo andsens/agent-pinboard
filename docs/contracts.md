@@ -360,7 +360,8 @@ The server instructions cover:
 
 ## 7. HTTP API and view
 
-The core listens on `127.0.0.1` with a port it picks, or the one given with `--listen <addr>`, and prints
+The core listens on `127.0.0.1` with a port it picks, or the one given with `--listen <addr>` (a port that is taken
+is tried again for 5 seconds, then the core exits naming it), and prints
 `listening <url>` as the first line on stdout, so a bridge that starts it can read the URL. Command line:
 `agent-pinboard serve [--listen <addr>] [--state <dir>] [--web <dir> | --dev <web-dir>]`, `--state` replacing
 `$XDG_STATE_HOME/agent-pinboard` and `--web` naming the directory of the built view. Without `--web` the core looks for
@@ -487,7 +488,10 @@ follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.
 
 - **Core**: starts `agent-pinboard serve` on the daemon machine on first use (the binary set in the plugin settings,
   else the one shipped with the plugin through Nix, else `agent-pinboard` on `PATH`), with `--state` when the settings
-  name a directory, reads `listening <url>`, and stops it with the plugin. The setting Core URL points the plugin at a
+  name a directory, reads `listening <url>`, and stops it with the plugin. The core listens on a fixed port,
+  `--listen 127.0.0.1:8790` by default, the same for the packaged and the dev plugin, so the MCP URL an open agent
+  holds keeps working across restarts of the core, plugin reloads and the switch between the two (bd-dkvlu.14). The
+  setting Port changes it; `0` lets the core pick a free port on every start. The setting Core URL points the plugin at a
   core that runs elsewhere (`agent-pinboard serve --dev web`) instead: view, API and MCP server all come from there.
 - **Dev plugin**: the same `paseo/` installed from a checkout under another ID (`agent-pinboard-dev`, as
   beads-graph has `beads-graph-dev`), with the packaged plugin switched off. Paseo tells a plugin neither its
@@ -504,8 +508,10 @@ follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.
 - **Ownership label**: mirrors the owner of each board as the agent label `agent-pinboard.board` with the board ID,
   set on the owner and emptied on an agent that owns no board (an empty value means no board: the CLI can't remove a
   label). The plugin SDK (0.18) has no way to write labels, so the bridge runs
-  `paseo agent update <agent> --label agent-pinboard.board=<board>` (the CLI from the plugin settings, else the one
-  shipped with the plugin, else `paseo` on `PATH`). A label set by hand to a new value is a transfer: the bridge
+  `paseo agent update <agent> --label agent-pinboard.board=<board>` (the CLI from the plugin settings, else the CLI
+  of the Paseo app the daemon runs from: `$PASEO_CLI`, which the app sets, then `packages/cli/bin/paseo` in the app
+  tree above the plugin process; else `paseo` on `PATH`). After a failed write, label writes wait 5 seconds, doubling
+  up to 5 minutes, with one log line per step; a write that works resets the wait. A label set by hand to a new value is a transfer: the bridge
   passes it on with `PUT /api/boards/{board}/owner`, and sets the label back when the core refuses. Labels found when
   the bridge starts are not transfers: there the core wins.
 - **Pill**: a composer pill labelled "Pinboard" on every agent that owns a board, without counts (the user: "The

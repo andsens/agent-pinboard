@@ -2,6 +2,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -9,6 +10,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"syscall"
+	"time"
 
 	"github.com/andsens/agent-pinboard/internal/pinboard"
 	"github.com/andsens/agent-pinboard/internal/server"
@@ -22,6 +25,8 @@ Usage:
 
 Options:
   --listen <addr>  Address to listen on [default: 127.0.0.1:0, a free port].
+                   A port that is taken is tried again for 5 seconds (a core
+                   that is stopping may still hold it).
   --state <dir>    State directory [default: $XDG_STATE_HOME/agent-pinboard].
   --web <dir>      Directory of the built view [default: ../share/agent-pinboard/web
                    beside the binary, else web/dist in the working directory].
@@ -72,7 +77,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("agent-pinboard: %v", err)
 	}
-	ln, err := net.Listen("tcp", *listen)
+	ln, err := listenRetry(*listen, 5*time.Second)
 	if err != nil {
 		log.Fatalf("agent-pinboard: %v", err)
 	}
@@ -86,6 +91,25 @@ func main() {
 	fmt.Printf("listening http://%s\n", ln.Addr())
 	os.Stdout.Sync()
 	log.Fatal(http.Serve(ln, srv))
+}
+
+// listenRetry listens on addr, trying again for up to wait while the address is in use, so a core that starts while
+// the previous one still stops gets the same port.
+func listenRetry(addr string, wait time.Duration) (net.Listener, error) {
+	deadline := time.Now().Add(wait)
+	for {
+		ln, err := net.Listen("tcp", addr)
+		if err == nil {
+			return ln, nil
+		}
+		if !errors.Is(err, syscall.EADDRINUSE) {
+			return nil, err
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("%s is taken by another program (address already in use); stop it or listen elsewhere with --listen", addr)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 func defaultState() string {

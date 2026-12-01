@@ -57,6 +57,11 @@ export const pinboardSettings = defineSettings({
     /** `--state` for the core. Empty: `$XDG_STATE_HOME/agent-pinboard`. */
     state: z.string().default(""),
     /**
+     * The port the core listens on, on 127.0.0.1. Empty: 8790, the same for agent-pinboard and agent-pinboard-dev, so
+     * agents keep a working MCP URL across restarts and the switch. `0`: a free port, new on every start.
+     */
+    port: z.string().default(""),
+    /**
      * A core that runs elsewhere, such as `agent-pinboard serve --dev web`, used instead of starting one. Its MCP
      * server, API and view are all taken from there.
      */
