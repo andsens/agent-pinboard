@@ -426,8 +426,17 @@ func (s *Store) UpdatePin(agent, pin string, fields map[string]json.RawMessage) 
 	p.Changed = p.Kind != KindStatus
 	p.Rephrase = nil
 	p.UpdatedAt = s.Now()
-	if p.Draft != nil && p.Draft.Choice != "" && option(p, p.Draft.Choice) == nil {
-		p.Draft.Choice = ""
+	if d := p.Draft; d != nil {
+		if d.Choice != "" && (p.Multiple || option(p, d.Choice) == nil) {
+			d.Choice = ""
+		}
+		var keep []string
+		for _, id := range d.Choices {
+			if p.Multiple && option(p, id) != nil && (p.MaxChoices == 0 || len(keep) < p.MaxChoices) {
+				keep = append(keep, id)
+			}
+		}
+		d.Choices = keep
 	}
 	stale = (p.Draft != nil && p.Draft.Revision < p.Revision) || (p.Answer != nil && p.Answer.Revision < p.Revision)
 	return p.Revision, stale, s.changed(b, false)
@@ -479,17 +488,30 @@ func answerOut(p *Pin) AnswerOut {
 		Pin: p.ID, Kind: p.Kind, Summary: p.Summary, Action: a.Action, Revision: a.Revision,
 		PinRevision: p.Revision, Choice: a.Choice, Text: a.Text, Output: a.Output, Value: a.Value, Source: p.Source,
 	}
-	if o := option(p, a.Choice); o != nil {
-		out.Label = o.Label
-	} else if p.Previous != nil {
-		// the option went in an update after the user picked it
+	if a.Choice != "" {
+		out.Label = optionLabel(p, a.Choice)
+	}
+	for _, id := range a.Choices {
+		out.Choices = append(out.Choices, id)
+		out.Labels = append(out.Labels, optionLabel(p, id))
+	}
+	return out
+}
+
+// optionLabel is the label of an option of a pin, looked up in the wording before when an update took the option
+// away after the user picked it; empty when neither has it
+func optionLabel(p *Pin, id string) string {
+	if o := option(p, id); o != nil {
+		return o.Label
+	}
+	if p.Previous != nil {
 		for _, o := range p.Previous.Options {
-			if o.ID == a.Choice {
-				out.Label = o.Label
+			if o.ID == id {
+				return o.Label
 			}
 		}
 	}
-	return out
+	return ""
 }
 
 // takeLocked takes answers out of the queue of a board (contracts section 4): those of pins for which pick is true,
@@ -575,7 +597,7 @@ func (s *Store) Unflush(board string, answers []AnswerOut) (int, error) {
 				p.Rephrase = st.Rephrase
 			}
 		default:
-			r := &Reply{Revision: a.Revision, Action: a.Action, Choice: a.Choice, Text: a.Text, Output: a.Output, Value: a.Value}
+			r := &Reply{Revision: a.Revision, Action: a.Action, Choice: a.Choice, Choices: a.Choices, Text: a.Text, Output: a.Output, Value: a.Value}
 			if validateReply(p, r, true) != nil {
 				continue
 			}
@@ -750,7 +772,7 @@ func (s *Store) DeleteAnswer(board, pin string) error {
 		return nil
 	}
 	a := p.Answer
-	p.Draft = &Reply{Revision: a.Revision, Choice: a.Choice, Text: a.Text, Output: a.Output, Value: a.Value}
+	p.Draft = &Reply{Revision: a.Revision, Choice: a.Choice, Choices: a.Choices, Text: a.Text, Output: a.Output, Value: a.Value}
 	p.Answer = nil
 	return s.changed(b, false)
 }

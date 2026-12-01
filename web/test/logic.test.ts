@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { ago, answerFrom, canSend, draftEmpty, isBehind, leadIn, picked, queuedCount, queuedLine, sections, waitingCount } from "../src/logic.ts";
+import { ago, answerFrom, canSend, draftEmpty, isBehind, isMulti, leadIn, picked, queuedCount, queuedLine, sections, togglePick, waitingCount } from "../src/logic.ts";
 import type { Board, Pin } from "../src/types.ts";
 
 const board = JSON.parse(readFileSync(new URL("../../docs/fixtures/board.json", import.meta.url), "utf8")) as Board;
@@ -56,7 +56,7 @@ test("queued line names the option label", () => {
 test("sections: leaks up top, status newest first at the bottom, the rest in board order", () => {
   const s = sections(board.pins);
   assert.deepEqual(s.important.map((p) => p.id), ["p2"]);
-  assert.deepEqual(s.main.map((p) => p.id), ["p1", "p4", "p5", "p6", "p7", "p8"]);
+  assert.deepEqual(s.main.map((p) => p.id), ["p1", "p4", "p5", "p6", "p7", "p8", "p9"]);
   const mk = (id: string, updatedAt: string) => ({ ...pin("p3"), id, updatedAt });
   assert.deepEqual(sections([mk("a", "2026-12-01T10:00:00Z"), mk("b", "2026-12-01T12:00:00Z"), mk("c", "2026-12-01T11:00:00Z")]).status.map((p) => p.id), ["b", "c", "a"]);
 });
@@ -91,4 +91,25 @@ test("empty drafts", () => {
 
 test("every pin in the fixture is a known kind with its fields", () => {
   for (const p of board.pins as Pin[]) assert.ok(p.id && p.kind && p.summary && p.revision >= 1, p.id);
+});
+
+test("multiple choice: ticks in option order up to maxChoices, sent as choices", () => {
+  const m = pin("p9");
+  assert.equal(isMulti(m), true);
+  assert.equal(isMulti(pin("p1")), false);
+  assert.deepEqual(picked(m.draft), ["vet", "test"]);
+  assert.deepEqual(togglePick(m, m.draft, "nix"), ["vet", "test", "nix"]);
+  assert.deepEqual(togglePick(m, m.draft, "vet"), ["test"]);
+  assert.equal(togglePick(m, { revision: 1, choices: ["vet", "test", "view"] }, "nix"), null);
+  assert.deepEqual(togglePick(m, { revision: 1, choices: ["nix"] }, "vet"), ["vet", "nix"]);
+  assert.equal(canSend(m, "answer", { revision: 1 }), "tick options or type an answer");
+  assert.equal(canSend(m, "answer", m.draft), null);
+  assert.equal(canSend(m, "answer", { revision: 1, choices: ["vet", "test", "view", "nix"] }), "at most 3 options");
+  assert.equal(draftEmpty({ revision: 1, choices: ["vet"] }), false);
+  assert.deepEqual(answerFrom(m, "answer", { revision: 1, choices: ["vet", "gone"], text: " and lint " }), { revision: 1, action: "answer", text: "and lint", choices: ["vet"] });
+  assert.deepEqual(answerFrom(m, "dismiss", m.draft), { revision: 1, action: "dismiss" });
+  // A single-choice pin ignores choices.
+  assert.deepEqual(answerFrom(pin("p1"), "answer", { revision: 1, choices: ["files"] }), { revision: 1, action: "answer" });
+  assert.equal(queuedLine(m, { revision: 1, action: "answer", choices: ["vet", "nix"], text: "ok" }), "Answer · go vet · nix flake check · ok");
+  assert.equal(queuedLine(m, { revision: 1, action: "answer", choices: ["vet"] }, false), "Answer");
 });

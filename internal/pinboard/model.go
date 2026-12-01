@@ -64,12 +64,12 @@ var Actions = map[string][]string{
 
 // KindFields are the content fields each kind takes beside summary, detail and links
 var KindFields = map[string][]string{
-	KindDecision: {"options"},
+	KindDecision: {"options", "multiple", "maxChoices"},
 	KindLeak:     {},
 	KindStatus:   {},
 	KindApproval: {"attachments"},
 	KindTask:     {"command", "paste", "warning"},
-	KindQuestion: {"options", "source"},
+	KindQuestion: {"options", "multiple", "maxChoices", "source"},
 	KindHTML:     {"html"},
 }
 
@@ -112,6 +112,8 @@ type Content struct {
 	Detail      string       `json:"detail,omitempty"`
 	Links       []Link       `json:"links,omitempty"`
 	Options     []Option     `json:"options,omitempty"`
+	Multiple    bool         `json:"multiple,omitempty"`
+	MaxChoices  int          `json:"maxChoices,omitempty"`
 	Attachments []Attachment `json:"attachments,omitempty"`
 	Command     string       `json:"command,omitempty"`
 	Paste       bool         `json:"paste,omitempty"`
@@ -131,6 +133,7 @@ type Reply struct {
 	Revision int             `json:"revision"`
 	Action   string          `json:"action,omitempty"`
 	Choice   string          `json:"choice,omitempty"`
+	Choices  []string        `json:"choices,omitempty"`
 	Text     string          `json:"text,omitempty"`
 	Output   string          `json:"output,omitempty"`
 	Value    json.RawMessage `json:"value,omitempty"`
@@ -190,6 +193,8 @@ type AnswerOut struct {
 	PinRevision int             `json:"pinRevision"`
 	Choice      string          `json:"choice,omitempty"`
 	Label       string          `json:"label,omitempty"`
+	Choices     []string        `json:"choices,omitempty"`
+	Labels      []string        `json:"labels,omitempty"`
 	Text        string          `json:"text,omitempty"`
 	Output      string          `json:"output,omitempty"`
 	Value       json.RawMessage `json:"value,omitempty"`

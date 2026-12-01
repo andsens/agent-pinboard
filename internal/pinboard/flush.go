@@ -29,6 +29,13 @@ func FlushText(board string, answers []AnswerOut) string {
 			}
 			fmt.Fprintf(&b, "Option: %s\n", label)
 		}
+		for i, id := range a.Choices {
+			label := id
+			if i < len(a.Labels) && a.Labels[i] != "" {
+				label = a.Labels[i]
+			}
+			fmt.Fprintf(&b, "Option: %s\n", label)
+		}
 		quote(&b, a.Text)
 		if a.Output != "" {
 			b.WriteString("Output:\n")

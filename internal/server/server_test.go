@@ -217,6 +217,11 @@ func TestSchemasCarryCaps(t *testing.T) {
 	if props("pin_decision")["options"].(map[string]any)["maxItems"].(float64) != 6 {
 		t.Error("options cap missing")
 	}
+	for _, tool := range []string{"pin_decision", "pin_question"} {
+		if props(tool)["maxChoices"].(map[string]any)["maximum"].(float64) != 6 || props(tool)["multiple"] == nil {
+			t.Errorf("%s: multiple or the maxChoices cap missing", tool)
+		}
+	}
 	if _, ok := props("pin_leak")["options"]; ok {
 		t.Error("pin_leak should not take options")
 	}

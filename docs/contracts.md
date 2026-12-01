@@ -73,12 +73,12 @@ open links; without that it shows the target as text with a copy button.
 
 | Kind | Kind fields | the user can |
 |---|---|---|
-| `decision` | `options`: optional, at most 6, each `id` (at most 20), `label` (at most 60), optional `description` (at most 160) | `answer` with one option, typed text, or both; `rephrase`; `dismiss` |
+| `decision` | `options`: optional, at most 6, each `id` (at most 20), `label` (at most 60), optional `description` (at most 160); `multiple`: `true` to let the user pick several options (needs at least 2); `maxChoices`: optional with `multiple`, from 2 to the number of options | `answer` with one option (with `multiple`: any number of them, at most `maxChoices`), typed text, or both; `rephrase`; `dismiss` |
 | `leak` | none: what leaked goes in `summary` and `detail` | `acknowledge`, with optional text |
 | `status` | none | `dismiss` |
 | `approval` | `attachments`: at most 5 (below) | `approve` or `reject`, each with optional text; `rephrase`; `dismiss` |
 | `task` | `command`: optional, at most 2,000 characters, shown with a copy button; `paste`: `true` to show a box for pasting output back; `warning`: optional, at most 160, shown beside the paste box (for example, check the output for private data) | `done`, with optional pasted `output` (at most 16,000) and text; `answer` with text only (can't do it, did something else); `rephrase`; `dismiss` |
-| `question` | `options` as for a decision; `source`: `agent` (the worker agent ID, at most 200), optional `name` (at most 60) and `transcript` (a link target as for `transcript`) | as for a decision |
+| `question` | `options`, `multiple` and `maxChoices` as for a decision; `source`: `agent` (the worker agent ID, at most 200), optional `name` (at most 60) and `transcript` (a link target as for `transcript`) | as for a decision |
 | `html` | `html`: one HTML document, at most 64 kB (section 5) | `answer` with a JSON value from the controls in the pin HTML; `rephrase`; `dismiss` |
 
 Every text the user sends with an answer is at most 4,000 characters, apart from task `output`. Every action carries
@@ -86,7 +86,8 @@ the text the user typed on the pin, if any: a dismiss, a reject or a rephrase as
 the note on what is unclear).
 
 - **decision**: a question with an answer line right there. A click on an option is the whole answer and queues at
-  once, with whatever was typed; typed text alone is one more answer.
+  once, with whatever was typed; typed text alone is one more answer. When the agent sets `multiple`, the user ticks
+  any number of options (at most `maxChoices`) and sends them together, with whatever was typed (the user, bd-yjnih).
 - **leak**: something the agent let out that it shouldn't have (a secret in a log, a private detail in a commit).
   Free-form with expandable detail. It stays until the user acknowledges it; agents can't remove it (section 4).
 - **status**: an update that the agent overwrites in place with `pin_update` (a test run, a worker reporting in).
@@ -158,7 +159,8 @@ Every interaction with a pin is queued (bd-dkvlu). Nothing reaches the agent unt
 
 **Draft**: what the user typed or picked on a pin and hasn't sent. The view stores it in the core as he types
 (debounced), so it survives a reload and shows in every open view: `{"revision": 1, "choice": "a", "text": "…",
-"output": "…", "value": …}` with the fields that apply to the kind. `revision` is the revision of the pin he wrote it
+"output": "…", "value": …}` with the fields that apply to the kind. A pin with `multiple` takes `choices`, a list of
+option IDs, in place of `choice`; a pin without it takes `choice` only. `revision` is the revision of the pin he wrote it
 against; left out, it is the current revision (the same holds for an answer). Drafts are never sent to the agent.
 
 **Answer**: what the user sent. One per pin; a new one replaces the queued one, and he can take it back before the
@@ -194,7 +196,8 @@ Taking answers records the time in `flushedAt`. Then each pin goes by the action
 
 Flush text, the message the agent gets on Go: a first line `Pinboard answers (<n>), board <board>:`, then one block per
 answer after a blank line: `<pin id> <kind> "<summary>": <action>` (a relayed question adds
-` (relayed from <agent>, <name>)` before the colon), then `Option: <label>` when an option was chosen, the text quoted
+` (relayed from <agent>, <name>)` before the colon), then `Option: <label>` when an option was chosen (one such line
+per entry of `choices`), the text quoted
 with `> ` on every line, `Output:` and the output quoted the same way, `Value:` and the compact JSON value quoted,
 and `(answered against revision <n>, now <m>)` when the pin changed after the user wrote it. The text ends with a blank
 line and `The rest of the board: board_read.`
@@ -211,7 +214,8 @@ stays queued, marked, and the flush text says so.
 
 `pin_update` of a status pin bumps the revision and never sets `changed`: overwriting is what status pins are for.
 Every other update sets it, asked for or not. An update clears `rephrase`, and drops the `choice` of a draft when that
-option is gone.
+option is gone. The same goes for each of the `choices`, and for those past a lowered `maxChoices`; an update that
+turns `multiple` on or off drops `choice` or `choices` from the draft.
 
 **Retracting**: the agent removes pins that went stale or that later answers made moot (the user, bd-bnim4.1:
 "if the agent sees from the other answers *why* it wasn't answered, then it *could* retract the question") with
@@ -309,17 +313,17 @@ Every pin tool takes the common fields `summary` (required), `detail`, `links` a
 
 | Tool | Arguments | Answer |
 |---|---|---|
-| `pin_decision` | common; `options` | `board`, `pin` (the new pin ID) |
+| `pin_decision` | common; `options`, `multiple`, `maxChoices` | `board`, `pin` (the new pin ID) |
 | `pin_leak` | common | as above |
 | `pin_status` | common | as above |
 | `pin_approval` | common; `attachments` | as above |
 | `pin_task` | common; `command`, `paste`, `warning` | as above |
-| `pin_question` | common; `options`; `source` (required) | as above |
+| `pin_question` | common; `options`, `multiple`, `maxChoices`; `source` (required) | as above |
 | `pin_html` | common; `html` (required) | as above |
 | `pin_update` | `pin`; any content field of the kind of that pin (`summary`, `detail`, `links` and the kind fields; each given field replaces the old one whole) | `pin`, `revision`; `stale`: `true` when a draft or queued answer now refers to an older revision |
 | `pin_remove` | `pins`: pin IDs; optional `reason` (at most 160, shown to nobody, kept for the log of the core) | `removed`: the IDs; `answers`: the queued answers of removed pins, as in `board_take`; `missing`: IDs not on the board; left out when empty |
 | `board_read` | none | read only: `board`, `name`; `pins`: each `id`, `kind`, `summary`, `revision`, and `queued: true`, `draft: true` or `rephrase` where they apply; `queued`: the number of queued answers. Without a board: `board: null` and no pins |
-| `board_take` | optional `pins`: pin IDs; optional `count`: at most that many, 0 for no limit | takes those answers out of the queue, in board order, all of them without arguments (section 4): `board`; `answers`: each `pin`, `kind`, `summary`, `action`, `revision` (of the answer), `pinRevision`, and `choice`, `label` (of the option), `text`, `output`, `value`, `source` where they apply; `left`: answers still queued; `missing`: given pins without a queued answer, left out when none. Without a board: `board: null`, no answers |
+| `board_take` | optional `pins`: pin IDs; optional `count`: at most that many, 0 for no limit | takes those answers out of the queue, in board order, all of them without arguments (section 4): `board`; `answers`: each `pin`, `kind`, `summary`, `action`, `revision` (of the answer), `pinRevision`, and `choice`, `label` (of the option), `choices` and `labels` (for a pin with `multiple`), `text`, `output`, `value`, `source` where they apply; `left`: answers still queued; `missing`: given pins without a queued answer, left out when none. Without a board: `board: null`, no answers |
 | `board_claim` | optional `board`; optional `name` | `board`, `name`, `pins` (a count), `from` (the previous owner, left out when none). Without `board`: creates the board of the caller, or names it when it exists |
 | `board_transfer` | `agent`: the agent ID to hand the board to | `board`, `owner` |
 
@@ -368,7 +372,7 @@ refused with `403`, for `/mcp` and for every write under `/api`.
 | `PUT /api/boards/{board}/owner` | `{"agent": "<agent ID>"}`: claim or transfer (section 3); `{"agent": null}` leaves it without an owner; `200` and Board JSON, `409` when that agent owns another board with pins |
 | `PUT /api/boards/{board}/pins/{pin}/draft` | a draft (section 4); `204`. `400` for fields the kind doesn't take or a cap |
 | `DELETE /api/boards/{board}/pins/{pin}/draft` | drops the draft; `204` |
-| `PUT /api/boards/{board}/pins/{pin}/answer` | an answer without `at` (section 4); queues it, replacing a queued one, and clears the draft; `204`. `400` for an action the kind doesn't take, a choice that isn't an option, or a cap |
+| `PUT /api/boards/{board}/pins/{pin}/answer` | an answer without `at` (section 4); queues it, replacing a queued one, and clears the draft; `204`. `400` for an action the kind doesn't take, a choice that isn't an option, `choice` on a pin with `multiple` or `choices` on one without, more choices than `maxChoices`, or a cap |
 | `DELETE /api/boards/{board}/pins/{pin}/answer` | takes the queued answer back and makes it the draft again; `204` |
 | `POST /api/boards/{board}/pins/{pin}/seen` | clears `changed`; `204` |
 | `GET /api/boards/{board}/attachments/{pin}/{n}` | the image of that attachment, with the matching content type |
@@ -409,8 +413,12 @@ class).
 Options are buttons. A click on one queues it as the answer at once, with any typed text; a click on the queued option
 takes it back, a click on another replaces it. Typed text is one more option: a one-line field that grows as the user
 types, sent with Enter. Every icon action carries the typed text too. There is no Send button and no row of buttons
-under a pin. The view picks options through a list, so several options per pin need only a contract change (open
-point 2).
+under a pin.
+
+On a pin with `multiple` the options are checkboxes: a click ticks or unticks one in the draft, and once
+`maxChoices` are ticked the others are disabled. The typed text stays one more option. The answer icon among the
+icon actions (Send) sends the ticked set with the text, as does Enter in the field. A click on an option of a queued
+pin takes the answer back, so the set can change.
 
 Go sits at the top of the board, always in view, with the number of queued answers; it is enabled while that number is above 0 and the host
 has the `go` capability. Without a host the header says in place of Go that answers wait until the agent takes them, and that typing "go pinboard" in the chat
@@ -506,8 +514,8 @@ works; correct any of them.
 
 1. Caps: summary 160 characters, detail 4,000 (markdown), up to 6 options, up to 10 links, up to 5 attachments
    (text 32,000 characters, images 5 MB by file path), html 64 kB, answer text 4,000, pasted output 16,000.
-2. Decisions and relayed questions take one option or typed text or both; no multiple choice (the free-form pin
-   covers picking a subset).
+2. Decisions and relayed questions take one option or typed text or both; several options only when the agent sets
+   `multiple` (the user, bd-yjnih). The free-form pin covers richer picking.
 3. Attachments only on approvals. Tasks carry a command, decisions options; any pin can link.
 4. One MCP tool per kind (`pin_decision` … `pin_html`), so each schema carries the caps and fields of one kind.
 5. Answered pins stay on the board, shown as queued and revocable, until Go or `board_take`; then they leave. A status pin
@@ -557,5 +565,4 @@ works; correct any of them.
     list of the core has counts only.
 30. Decision classes (the user, bd-dkvlu.8: some block work, some don't need an answer now): which classes, and
     whether they group the middle region or only mark pins, is open. The view leaves room for a marker per pin.
-31. "Multiselect" in the steering of bd-dkvlu.8 may mean several options per pin; until the user says so, open point 2
-    stands and a click on an option is the whole answer.
+31. Closed: several options per pin when the agent sets `multiple` (the user, bd-yjnih; built in bd-dkvlu.10).

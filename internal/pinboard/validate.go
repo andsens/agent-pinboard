@@ -78,6 +78,10 @@ func ParseContent(kind string, fields map[string]json.RawMessage, into *Content)
 					}
 				}
 			}
+		case "multiple":
+			err = json.Unmarshal(raw, &into.Multiple)
+		case "maxChoices":
+			err = json.Unmarshal(raw, &into.MaxChoices)
 		case "command":
 			err = json.Unmarshal(raw, &into.Command)
 		case "paste":
@@ -147,6 +151,8 @@ func ValidateContent(kind string, c *Content) error {
 	}
 	has := map[string]bool{
 		"options":     len(c.Options) > 0,
+		"multiple":    c.Multiple,
+		"maxChoices":  c.MaxChoices != 0,
 		"attachments": len(c.Attachments) > 0,
 		"command":     c.Command != "",
 		"paste":       c.Paste,
@@ -181,6 +187,17 @@ func ValidateContent(kind string, c *Content) error {
 			if e != nil {
 				return e
 			}
+		}
+	}
+	if c.Multiple && len(c.Options) < 2 {
+		return invalid("multiple: needs at least 2 options")
+	}
+	if c.MaxChoices != 0 {
+		if !c.Multiple {
+			return invalid("maxChoices: only with multiple")
+		}
+		if c.MaxChoices < 2 || c.MaxChoices > len(c.Options) {
+			return invalid("maxChoices: from 2 to the number of options (%d), got %d", len(c.Options), c.MaxChoices)
 		}
 	}
 	if len(c.Attachments) > AttachmentsMax {
@@ -274,6 +291,27 @@ func validateReply(p *Pin, r *Reply, answer bool) error {
 			return invalid("choice: %q isn't an option of %s", r.Choice, p.ID)
 		}
 	}
+	if len(r.Choices) > 0 {
+		if !p.Multiple {
+			return invalid("choices: %s takes one option, as choice", p.ID)
+		}
+		seen := map[string]bool{}
+		for _, id := range r.Choices {
+			if option(p, id) == nil {
+				return invalid("choices: %q isn't an option of %s", id, p.ID)
+			}
+			if seen[id] {
+				return invalid("choices: %q appears twice", id)
+			}
+			seen[id] = true
+		}
+		if p.MaxChoices > 0 && len(r.Choices) > p.MaxChoices {
+			return invalid("choices: at most %d (got %d)", p.MaxChoices, len(r.Choices))
+		}
+	}
+	if r.Choice != "" && p.Multiple {
+		return invalid("choice: %s takes several options, as choices", p.ID)
+	}
 	if err := capText("text", r.Text, AnswerTextMax); err != nil {
 		return err
 	}
@@ -297,7 +335,7 @@ func validateReply(p *Pin, r *Reply, answer bool) error {
 	if !answer {
 		return nil
 	}
-	if r.Action != "answer" && r.Choice != "" {
+	if r.Action != "answer" && (r.Choice != "" || len(r.Choices) > 0) {
 		return invalid("choice: only with the action answer")
 	}
 	if r.Action != "done" && r.Output != "" {
@@ -309,7 +347,7 @@ func validateReply(p *Pin, r *Reply, answer bool) error {
 	if r.Action == "answer" {
 		switch p.Kind {
 		case KindDecision, KindQuestion:
-			if r.Choice == "" && strings.TrimSpace(r.Text) == "" {
+			if r.Choice == "" && len(r.Choices) == 0 && strings.TrimSpace(r.Text) == "" {
 				return invalid("an answer takes an option, text or both")
 			}
 		case KindTask:

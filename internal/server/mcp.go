@@ -327,6 +327,8 @@ func contentProps() obj {
 			"label":       str("", pinboard.OptionLabelMax),
 			"description": str("", pinboard.OptionDescriptionMax),
 		}, "id", "label"), "Shortcut answers; a typed answer is always taken too.", pinboard.OptionsMax),
+		"multiple":   obj{"type": "boolean", "description": "Let the user pick several options; the answer then has choices in place of choice. Needs at least 2 options."},
+		"maxChoices": obj{"type": "integer", "minimum": 2, "maximum": pinboard.OptionsMax, "description": "With multiple: at most this many options, up to the number of options; left out for no limit."},
 		"attachments": array(object(obj{
 			"name":    str("", pinboard.AttachmentNameMax),
 			"type":    obj{"type": "string", "enum": []string{"diff", "text", "image"}},

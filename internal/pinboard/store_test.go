@@ -483,3 +483,48 @@ func TestImageAttachment(t *testing.T) {
 		t.Fatal("image should stay while the flush can be undone")
 	}
 }
+
+func TestMultipleChoices(t *testing.T) {
+	s, _ := open(t)
+	three := []Option{{ID: "a", Label: "A"}, {ID: "b", Label: "B"}, {ID: "c", Label: "C"}}
+	_, _, err := s.AddPin(me, KindDecision, Content{Summary: "x", MaxChoices: 2, Options: three}, "")
+	refused(t, err, "maxChoices: only with multiple")
+	_, _, err = s.AddPin(me, KindDecision, Content{Summary: "x", Multiple: true, MaxChoices: 4, Options: three}, "")
+	refused(t, err, "maxChoices: from 2")
+	_, _, err = s.AddPin(me, KindDecision, Content{Summary: "x", Multiple: true, Options: three[:1]}, "")
+	refused(t, err, "multiple: needs at least 2 options")
+	_, _, err = s.AddPin(me, KindTask, Content{Summary: "x", Multiple: true}, "")
+	refused(t, err, "multiple: a task pin doesn't take this field")
+
+	board, multi := pin(t, s, me, KindDecision, Content{Summary: "Which checks?", Multiple: true, MaxChoices: 2, Options: three})
+	_, single := pin(t, s, me, KindDecision, decision("One"))
+	refused(t, s.PutAnswer(board, single, Reply{Action: "answer", Choices: []string{"a"}}), "takes one option")
+	refused(t, s.PutAnswer(board, multi, Reply{Action: "answer", Choice: "a"}), "takes several options")
+	refused(t, s.PutAnswer(board, multi, Reply{Action: "answer", Choices: []string{"a", "b", "c"}}), "at most 2")
+	refused(t, s.PutAnswer(board, multi, Reply{Action: "answer", Choices: []string{"a", "a"}}), "appears twice")
+	refused(t, s.PutAnswer(board, multi, Reply{Action: "answer", Choices: []string{"z"}}), "isn't an option")
+	refused(t, s.PutAnswer(board, multi, Reply{Action: "dismiss", Choices: []string{"a"}}), "only with the action answer")
+
+	// an update that takes an option away drops it from the draft
+	ok(t, s.PutDraft(board, multi, Reply{Choices: []string{"a", "c"}}))
+	must3(s.UpdatePin(me, multi, fields(t, map[string]any{"options": three[:2]})))
+	if d := must(s.Get(board)).Pins[0].Draft; len(d.Choices) != 1 || d.Choices[0] != "a" {
+		t.Fatalf("draft choices after update: %+v", d)
+	}
+
+	ok(t, s.PutAnswer(board, multi, Reply{Action: "answer", Choices: []string{"a", "b"}, Text: "and lint"}))
+	text, answers, err := s.Flush(board)
+	ok(t, err)
+	if len(answers) != 1 || len(answers[0].Labels) != 2 || answers[0].Labels[1] != "B" || answers[0].Choices[0] != "a" {
+		t.Fatalf("answers: %+v", answers)
+	}
+	if !strings.Contains(text, "\"Which checks?\": answer\nOption: A\nOption: B\n> and lint\n") {
+		t.Fatalf("flush text:\n%s", text)
+	}
+}
+
+func must3[A, B any](a A, b B, err error) {
+	if err != nil {
+		panic(err)
+	}
+}

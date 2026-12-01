@@ -4,7 +4,7 @@
   "name": "agent-pinboard orchestrator",
   "createdAt": "2026-12-01T19:02:11Z",
   "updatedAt": "2026-12-01T19:40:57Z",
-  "lastPin": 8,
+  "lastPin": 9,
   "pins": [
     {
       "id": "p1",
@@ -150,6 +150,28 @@
       "rephrase": {
         "note": "What would v1 lose without it?",
         "at": "2026-12-01T19:39:41Z"
+      }
+    },
+    {
+      "id": "p9",
+      "kind": "decision",
+      "summary": "Which checks should run before every push?",
+      "detail": "Each one adds time to a push: the view checks take about 20 seconds, the Nix check about four minutes.",
+      "from": { "agent": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55", "name": "Orchestrator" },
+      "createdAt": "2026-12-01T19:40:30Z",
+      "updatedAt": "2026-12-01T19:40:30Z",
+      "revision": 1,
+      "options": [
+        { "id": "vet", "label": "go vet" },
+        { "id": "test", "label": "go test" },
+        { "id": "view", "label": "View checks", "description": "typecheck and node tests" },
+        { "id": "nix", "label": "nix flake check", "description": "about four minutes" }
+      ],
+      "multiple": true,
+      "maxChoices": 3,
+      "draft": {
+        "revision": 1,
+        "choices": ["vet", "test"]
       }
     }
   ]

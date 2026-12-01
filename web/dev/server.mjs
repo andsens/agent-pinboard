@@ -33,7 +33,7 @@ const ACTIONS = {
   task: ["done", "answer", "rephrase", "dismiss"],
   html: ["answer", "rephrase", "dismiss"],
 };
-const CONTENT = ["summary", "detail", "links", "options", "attachments", "command", "paste", "warning", "source", "html"];
+const CONTENT = ["summary", "detail", "links", "options", "multiple", "maxChoices", "attachments", "command", "paste", "warning", "source", "html"];
 
 const boards = new Map();
 function reset() {
@@ -113,7 +113,9 @@ const none = (res) => res.writeHead(204).end();
 function wire(pin) {
   const a = pin.answer;
   const out = { pin: pin.id, kind: pin.kind, summary: pin.summary, action: a.action, revision: a.revision, pinRevision: pin.revision };
-  if (a.choice) Object.assign(out, { choice: a.choice, label: pin.options?.find((o) => o.id === a.choice)?.label ?? a.choice });
+  const label = (id) => pin.options?.find((o) => o.id === id)?.label ?? id;
+  if (a.choice) Object.assign(out, { choice: a.choice, label: label(a.choice) });
+  if (a.choices?.length) Object.assign(out, { choices: a.choices, labels: a.choices.map(label) });
   for (const k of ["text", "output", "value"]) if (a[k] !== undefined) out[k] = a[k];
   if (pin.source) out.source = pin.source;
   return out;
@@ -125,6 +127,7 @@ function flushText(b, answers) {
     const lines = [`${a.pin} ${a.kind} "${a.summary}": ${a.action}`];
     if (a.source) lines[0] = `${a.pin} ${a.kind} "${a.summary}" (relayed from ${a.source.agent}${a.source.name ? `, ${a.source.name}` : ""}): ${a.action}`;
     if (a.label) lines.push(`Option: ${a.label}`);
+    for (const l of a.labels ?? []) lines.push(`Option: ${l}`);
     if (a.text) lines.push(q(a.text));
     if (a.output) lines.push("Output:", q(a.output));
     if (a.value !== undefined) lines.push("Value:", q(JSON.stringify(a.value)));
@@ -149,7 +152,7 @@ function unflush(b, answers) {
     }
     if (!pin || pin.answer) continue;
     if (a.action === "rephrase") delete pin.rephrase;
-    pin.answer = { revision: a.revision, action: a.action, ...(a.choice ? { choice: a.choice } : {}), ...(a.text ? { text: a.text } : {}), ...(a.output ? { output: a.output } : {}), ...(a.value !== undefined ? { value: a.value } : {}), at: new Date().toISOString() };
+    pin.answer = { revision: a.revision, action: a.action, ...(a.choice ? { choice: a.choice } : {}), ...(a.choices ? { choices: a.choices } : {}), ...(a.text ? { text: a.text } : {}), ...(a.output ? { output: a.output } : {}), ...(a.value !== undefined ? { value: a.value } : {}), at: new Date().toISOString() };
     restored++;
   }
   taken.delete(b.id);
@@ -236,6 +239,10 @@ async function api(req, res, url) {
       const a = await body(req);
       if (!a || !ACTIONS[pin.kind].includes(a.action)) return json(res, 400, { error: `a ${pin.kind} takes no ${a?.action}` });
       if (a.choice && !pin.options?.some((o) => o.id === a.choice)) return json(res, 400, { error: "no such option" });
+      if (a.choice && pin.multiple) return json(res, 400, { error: "this pin takes choices" });
+      if (a.choices?.length && !pin.multiple) return json(res, 400, { error: "this pin takes one choice" });
+      if (a.choices?.some((c) => !pin.options?.some((o) => o.id === c))) return json(res, 400, { error: "no such option" });
+      if (pin.maxChoices && a.choices?.length > pin.maxChoices) return json(res, 400, { error: `at most ${pin.maxChoices} options` });
       if ((a.text?.length ?? 0) > 4000 || (a.output?.length ?? 0) > 16000) return json(res, 400, { error: "over the cap" });
       pin.answer = { ...a, revision: a.revision ?? pin.revision, at: new Date().toISOString() };
       delete pin.draft;

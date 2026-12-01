@@ -35,6 +35,8 @@ export interface Source {
 export interface Draft {
   revision: number;
   choice?: string;
+  /** The options picked on a pin with `multiple`, in place of `choice`. */
+  choices?: string[];
   text?: string;
   output?: string;
   value?: unknown;
@@ -54,6 +56,9 @@ export interface Wording {
   detail?: string;
   links?: Link[];
   options?: Option[];
+  /** Set by the agent: the user may pick several options, at most `maxChoices` when given. */
+  multiple?: boolean;
+  maxChoices?: number;
   attachments?: Attachment[];
   command?: string;
   paste?: boolean;

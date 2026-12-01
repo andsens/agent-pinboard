@@ -42,12 +42,27 @@ export function sections(pins: readonly Pin[]): Record<Section, Pin[]> {
   return out;
 }
 
-/**
- * The options a draft or answer picks. One at most today (contract open point 2); the view goes through this list so
- * that several options per pin need no other change.
- */
-export function picked(entry: { choice?: string } | undefined): string[] {
+/** The options a draft or answer picks: `choices` on a pin with `multiple`, else the one `choice`. */
+export function picked(entry: { choice?: string; choices?: string[] } | undefined): string[] {
+  if (entry?.choices?.length) return entry.choices;
   return entry?.choice ? [entry.choice] : [];
+}
+
+/** Whether a pin lets the user pick several options (set by the agent, the user 2026-12-01). */
+export function isMulti(pin: Pin): boolean {
+  return !!pin.multiple && (pin.kind === "decision" || pin.kind === "question");
+}
+
+/**
+ * The picks of a multiple-choice draft after a click on option `id`: on or off, in option order. Null when the pick
+ * would go past `maxChoices`.
+ */
+export function togglePick(pin: Pin, d: Draft | undefined, id: string): string[] | null {
+  const now = new Set(picked(d));
+  if (now.has(id)) now.delete(id);
+  else if (pin.maxChoices && now.size >= pin.maxChoices) return null;
+  else now.add(id);
+  return (pin.options ?? []).map((o) => o.id).filter((o) => now.has(o));
 }
 
 /** A bold lead-in: the text before a colon near the start of a summary, as in a terse chat list. */
@@ -104,7 +119,7 @@ export function waitingCount(board: Board): number {
 
 export function draftEmpty(d: Draft | undefined): boolean {
   if (!d) return true;
-  return !d.choice && !d.text?.trim() && !d.output?.trim() && (d.value === undefined || d.value === null);
+  return !d.choice && !d.choices?.length && !d.text?.trim() && !d.output?.trim() && (d.value === undefined || d.value === null);
 }
 
 /**
@@ -118,7 +133,8 @@ export function canSend(pin: Pin, action: Action, d: Draft | undefined): string 
   if (action !== "answer") return null;
   if (pin.kind === "html") return d?.value === undefined ? "nothing picked yet" : null;
   if (pin.kind === "task") return d?.text?.trim() ? null : "type what you did instead";
-  return d?.choice || d?.text?.trim() ? null : "pick an option or type an answer";
+  if (isMulti(pin) && pin.maxChoices && picked(d).length > pin.maxChoices) return `at most ${pin.maxChoices} options`;
+  return picked(d).length || d?.text?.trim() ? null : isMulti(pin) ? "tick options or type an answer" : "pick an option or type an answer";
 }
 
 /**
@@ -131,7 +147,10 @@ export function answerFrom(pin: Pin, action: Action, d: Draft | undefined): Answ
   const a: Answer = { revision, action };
   const text = d?.text?.trim();
   if (text) a.text = text;
-  if (action === "answer" && d?.choice && pin.options?.some((o) => o.id === d.choice)) a.choice = d.choice;
+  if (action === "answer" && isMulti(pin)) {
+    const choices = picked(d).filter((id) => pin.options?.some((o) => o.id === id));
+    if (choices.length) a.choices = choices;
+  } else if (action === "answer" && d?.choice && pin.options?.some((o) => o.id === d.choice)) a.choice = d.choice;
   if (action === "done" && d?.output?.trim()) a.output = d.output;
   if (action === "answer" && pin.kind === "html" && d?.value !== undefined) a.value = d.value;
   return a;
@@ -143,12 +162,12 @@ export function answerFrom(pin: Pin, action: Action, d: Draft | undefined): Answ
  */
 export function queuedLine(pin: Pin, a: Answer, withOption = true): string {
   const parts: string[] = [QUEUED_LABEL[a.action]];
-  const opt = a.choice ? (pin.options ?? pin.previous?.options)?.find((o) => o.id === a.choice) : undefined;
-  if (!withOption) {
-    // The marked option says it.
-  } else if (opt) parts.push(opt.label);
-  else if (a.label) parts.push(a.label);
-  else if (a.choice) parts.push(a.choice);
+  if (withOption) {
+    // Without it the marked options say it.
+    const label = (id: string) => (pin.options?.find((o) => o.id === id) ?? pin.previous?.options?.find((o) => o.id === id))?.label;
+    if (a.choice) parts.push(label(a.choice) ?? a.label ?? a.choice);
+    for (const id of a.choices ?? []) parts.push(label(id) ?? id);
+  }
   if (a.value !== undefined) parts.push(short(JSON.stringify(a.value), 80));
   if (a.text) parts.push(short(a.text, 120));
   if (a.output) parts.push(`output (${a.output.split("\n").length} lines)`);

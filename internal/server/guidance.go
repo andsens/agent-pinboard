@@ -40,9 +40,9 @@ func Instructions(host string) string {
 var descriptions = map[string]string{
 	"pin_decision": `Pin a question the user has to decide, with an answer box right on the board. Use it for any choice that blocks or steers your work: which approach to take, whether to go ahead, what a thing should be called.
 
-Phrase the summary as the question itself. Options are shortcuts (at most 6): the user may pick one, type an answer, or both, so a typed answer must be able to settle the question too. Put the tradeoffs in detail, a short paragraph per option, and what you'd pick and why.
+Phrase the summary as the question itself. Options are shortcuts (at most 6): the user may pick one, type an answer, or both, so a typed answer must be able to settle the question too. Set multiple when several options can hold at once (which checks to run, which platforms to cover): the user then ticks any number of them, at most maxChoices when you give it. Without multiple one click is the whole answer. Put the tradeoffs in detail, a short paragraph per option, and what you'd pick and why.
 
-The answer reaches you on Go or with board_take, as the option ID with the option label and any text. Don't ask the same thing in chat as well.
+The answer reaches you on Go or with board_take, as the option ID with the option label and any text; with multiple, as choices with their labels. Don't ask the same thing in chat as well.
 
 Example:
 {"summary": "Store boards as one JSON file each, or in one SQLite database?", "options": [{"id": "files", "label": "One file per board", "description": "Atomic writes, readable by hand"}, {"id": "sqlite", "label": "SQLite"}], "detail": "One file per board matches beads-graph. SQLite gives transactions across boards, which nothing needs yet.", "links": [{"kind": "issue", "target": "bd-7w3d3"}]}`,
@@ -79,7 +79,7 @@ the user answers done, with the pasted output and text, or answers with text whe
 Example:
 {"summary": "Rebuild and switch the host so the new Paseo plugin loads.", "command": "sudo nixos-rebuild switch --flake ~/Workspace/nixos#$(hostname)", "paste": true, "warning": "Check the output for private paths before pasting."}`,
 
-	"pin_question": `Relay a question a worker sent you onto your own board, as an orchestrator. source names the worker: agent ID, name and transcript. Phrase it as for pin_decision, with options where they help, and add in detail what the worker needs and what you'd answer.
+	"pin_question": `Relay a question a worker sent you onto your own board, as an orchestrator. source names the worker: agent ID, name and transcript. Phrase it as for pin_decision, with options (and multiple, maxChoices) where they help, and add in detail what the worker needs and what you'd answer.
 
 The answer comes to you, the board owner, like any other; route it back to the worker yourself.
 
@@ -125,7 +125,7 @@ Leaks can't be removed: a leak among the pins refuses the whole call. Only the u
 
 Call it before asking the user again about anything on the board, and when you resume work. Without a board, board is null.`,
 
-	"board_take": `Take queued answers off your board. Without arguments it takes every answer; pins takes those of the listed pins, count at most that many, in board order (both together: at most count of the listed pins). Each answer comes once, in answers: pin, kind, summary, action, revision (of the answer), pinRevision, and choice with the option label, text, output, value and source where they apply. left counts the answers still queued; missing lists given pins without a queued answer.
+	"board_take": `Take queued answers off your board. Without arguments it takes every answer; pins takes those of the listed pins, count at most that many, in board order (both together: at most count of the listed pins). Each answer comes once, in answers: pin, kind, summary, action, revision (of the answer), pinRevision, and choice with the option label (choices with labels for a pin with multiple), text, output, value and source where they apply. left counts the answers still queued; missing lists given pins without a queued answer.
 
 What you take is gone from the queue for good: act on each answer. Pins answered with answer, approve, reject, done, acknowledge or dismiss leave the board. A rephrase stays, with rephrase set, until you update the pin with pin_update. revision below pinRevision means the user answered an earlier wording.
 

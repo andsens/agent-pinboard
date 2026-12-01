@@ -163,6 +163,18 @@ pre code { background: none; padding: 0; }
 .option.picked { border-style: dashed; border-color: var(--accent); }
 .option.queued { border-color: var(--queued); background: color-mix(in srgb, var(--queued) 14%, transparent); }
 .option svg { width: 13px; height: 13px; align-self: center; color: var(--queued); flex: none; }
+/* Options of a pin with multiple: checkboxes, ticked in the draft and sent together with the answer icon. */
+.options.multi .option.picked { border-style: solid; }
+.option .box {
+  display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; flex: none; align-self: center;
+  border: 1px solid var(--muted); border-radius: 3px;
+}
+.option.picked .box { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.option.picked .box svg { color: var(--accent); }
+.option.queued .box { border-color: var(--queued); }
+.option .box svg { width: 11px; height: 11px; }
+.option:disabled { opacity: 0.5; cursor: not-allowed; }
+.options-hint { color: var(--muted); font-size: 11px; padding-left: 2px; }
 /* The text field reads as a line to write on, apart from the option buttons above it. */
 textarea.grow {
   display: block; width: 100%; margin: 4px 0 0; padding: 3px 8px; min-height: 0; max-height: 14em; resize: none; field-sizing: content;
