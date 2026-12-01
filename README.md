@@ -49,3 +49,20 @@ cd paseo
 npm ci
 npm run typecheck && npm test && npm run build
 ```
+
+## Nix
+
+The flake builds the parts:
+
+```sh
+nix build .#agent-pinboard   # the core, with the view at share/agent-pinboard/web, where serve finds it
+nix build .#paseo-plugin     # the Paseo plugin, starting the agent-pinboard of the same flake
+nix flake check              # builds both and the view; the Go tests run in the agent-pinboard build
+nix develop                  # go, gopls and nodejs
+```
+
+`packages.<system>.paseo-plugin` is the directory a Paseo plugins option takes, as in
+`plugins.agent-pinboard = inputs.agent-pinboard.packages.${system}.paseo-plugin;`. In it,
+`server/default-binary.ts` names the store path of the core. `server/default-paseo.ts` stays `paseo`, a name on
+the PATH of the daemon; where the daemon has no `paseo` on its PATH, point the setting Paseo CLI at one, or replace
+that file with the path of a paseo CLI in a copy of the package.
