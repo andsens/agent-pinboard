@@ -1,0 +1,33 @@
+// Small line icons for the pin buttons, drawn on a 24-unit grid with the text colour.
+
+const PATHS = {
+  check: ["M4.5 12.5l5 5L19.5 7"],
+  x: ["M6.5 6.5l11 11", "M17.5 6.5l-11 11"],
+  reject: ["M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z", "M6 6l12 12"],
+  rephrase: ["M20.5 12a8.5 8.5 0 0 1-12.4 7.5L3.5 20.5l1-4.4A8.5 8.5 0 1 1 20.5 12z", "M9.8 9.6a2.3 2.3 0 1 1 3.2 2.1c-.6.3-1 .8-1 1.4v.4", "M12 16.4v.1"],
+  note: ["M4 20h4L19 9l-4-4L4 16v4z", "M13.5 6.5l4 4"],
+  reply: ["M4 11.5l16-7.5-6.5 16-2.6-6.9z", "M10.9 13.1L20 4"],
+  undo: ["M9 14.5L4 9.5l5-5", "M4 9.5h10.5a5.5 5.5 0 0 1 0 11H12"],
+  copy: ["M9 9h11v11H9z", "M15 9V4H4v11h5"],
+} as const;
+
+export type Icon = keyof typeof PATHS;
+
+const NS = "http://www.w3.org/2000/svg";
+
+export function icon(name: Icon): SVGSVGElement {
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  for (const d of PATHS[name]) {
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", d);
+    svg.append(p);
+  }
+  return svg;
+}

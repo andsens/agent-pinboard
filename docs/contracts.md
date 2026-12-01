@@ -81,13 +81,17 @@ open links; without that it shows the target as text with a copy button.
 | `question` | `options` as for a decision; `source`: `agent` (the worker agent ID, at most 200), optional `name` (at most 60) and `transcript` (a link target as for `transcript`) | as for a decision |
 | `html` | `html`: one HTML document, at most 64 kB (section 5) | `answer` with a JSON value from the controls in the pin HTML; `rephrase`; `dismiss` |
 
-Every text the user sends with an answer is at most 4,000 characters, apart from task `output`.
+Every text the user sends with an answer is at most 4,000 characters, apart from task `output`. Every action carries
+the text the user typed on the pin, if any: a dismiss, a reject or a rephrase as much as an answer (for a rephrase it is
+the note on what is unclear).
 
-- **decision**: a question with an answer box right there. Options are a shortcut; a typed answer is always taken.
+- **decision**: a question with an answer line right there. A click on an option is the whole answer and queues at
+  once, with whatever was typed; typed text alone is one more answer.
 - **leak**: something the agent let out that it shouldn't have (a secret in a log, a private detail in a commit).
   Free-form with expandable detail. It stays until the user acknowledges it; agents can't remove it (section 4).
-- **status**: an update that the agent overwrites in place with `pin_update` (a test run, a worker reporting in),
-  and removes when it no longer matters. the user may dismiss it.
+- **status**: an update that the agent overwrites in place with `pin_update` (a test run, a worker reporting in).
+  Finished status pins may stay: the view lists them newest update first in a section of their own, where older ones
+  scroll out of view. The agent removes one that turned out wrong; the user may dismiss it.
 - **approval**: an exact change waiting on a go, with what it changes attached. Attachments:
   `{"name": "…", "type": "diff" | "text" | "image", …}`, `name` at most 80. `diff` and `text` carry `content`
   (at most 32,000 characters). `image` carries `path`, the absolute path of a PNG, JPEG, WebP or GIF file of at
@@ -330,8 +334,8 @@ The server instructions cover:
 - What the board is: the place for what needs the user, in view while other output scrolls past. Put asks there
   instead of only in chat; a chat reply can point at the pin.
 - One board per session; a session taking over from another claims the board of that session first (`board_claim`).
-- Keep the board clean: retract what went stale or got answered some other way, overwrite status pins instead of
-  adding new ones, never leave a pin that no longer needs the user.
+- Keep the board clean: retract what went stale or got answered some other way, overwrite a status pin instead of
+  adding another on the same subject, never leave an ask that no longer needs the user. Finished status pins may stay.
 - Answers arrive as one message on Go, or with `board_take`; `board_read` shows which pins have a queued answer.
   When the user types "go pinboard" in the chat, the agent takes every queued answer with `board_take`. Read the board
   before asking again. An unanswered pin is not a "no".
@@ -384,10 +388,32 @@ writes of the writer itself. Error answers carry `{"error": "<message>"}`.
 | `board` | a board ID | none: the view lists the boards, a click opens one |
 | `theme` | `light`, `dark` | `prefers-color-scheme` of the browser |
 
-The view shows the pins of the board in board order in a list that scrolls. Each pin shows the kind, summary and
-links, the detail folded, the controls for the kind, the draft and the answer state. Go sits at the top or bottom of
-the board, always in view, with the number of queued answers; it is enabled while that number is above 0 and the host
-has the `go` capability. Without a host the view says that answers wait until the agent takes them, and that typing "go pinboard" in the chat
+The board fills its panel: a header with the board name, the counts and Go, then three regions that each scroll on
+their own.
+
+- Important, at the top, without a heading: the leaks. It takes no space while there are none and at most part of the
+  panel while there are.
+- The middle region, most of the space: decisions, questions, approvals, tasks and free-form pins, in board order.
+- Status, at the bottom: status pins, newest update first, so older ones scroll out of view. It stays on the board,
+  empty or not, for now.
+
+Pins are compact, about as dense as a terse numbered list in a chat. A pin shows no kind label, pin ID or session
+name (the board header names the session); the coloured left edge tells the kind. Its first line is the summary, with
+a lead-in before a colon in bold, then the relative age (`now`, `5m`, `3h`, `2d`, then the date), and on the right the
+actions of the kind as small icon buttons with tooltips and accessible names: done, approve, reject, rephrase,
+dismiss. A leak has one dismiss button (the `acknowledge` action), plus a note button that opens the optional note. A small row below holds links,
+where a relayed question came from, and toggles for the detail, attachments and earlier wording, all folded. In front
+of the summary is room for small markers (reworded, written against an earlier wording; later perhaps a decision
+class).
+
+Options are buttons. A click on one queues it as the answer at once, with any typed text; a click on the queued option
+takes it back, a click on another replaces it. Typed text is one more option: a one-line field that grows as the user
+types, sent with Enter. Every icon action carries the typed text too. There is no Send button and no row of buttons
+under a pin. The view picks options through a list, so several options per pin need only a contract change (open
+point 2).
+
+Go sits at the top of the board, always in view, with the number of queued answers; it is enabled while that number is above 0 and the host
+has the `go` capability. Without a host the header says in place of Go that answers wait until the agent takes them, and that typing "go pinboard" in the chat
 asks it to (the user agreed, 2026-12-01).
 
 A pin with a queued answer can leave the board between two presses of Go, when the agent takes the answer; the view
@@ -485,7 +511,7 @@ works; correct any of them.
 3. Attachments only on approvals. Tasks carry a command, decisions options; any pin can link.
 4. One MCP tool per kind (`pin_decision` … `pin_html`), so each schema carries the caps and fields of one kind.
 5. Answered pins stay on the board, shown as queued and revocable, until Go or `board_take`; then they leave. A status pin
-   the user dismisses goes the same way.
+   the user dismisses goes the same way. Status pins the agent leaves stay, with no limit on how many.
 6. Drafts live in the core (so a reload and a second view keep them), never in the browser alone.
 7. A relayed answer goes to the owner of the board (the orchestrator), which routes it back to the worker; the
    bridge doesn't deliver to the worker directly.
@@ -526,5 +552,10 @@ works; correct any of them.
 28. WebRTC in the embedded view stays on: Paseo gives a plugin no way to turn it off for its iframe (no iframe
     attribute or permissions policy covers `RTCPeerConnection`, and the WebRTC policy of Electron is app-wide). Section
     5 lists what that leaves open.
-29. The pill counts pins without a queued answer, status pins included; it doesn't put leaks first, since the board
+29. The pill counts pins without a queued answer, status pins included (the header of the view leaves status pins out of
+    "waiting", since they ask nothing); it doesn't put leaks first, since the board
     list of the core has counts only.
+30. Decision classes (the user, bd-dkvlu.8: some block work, some don't need an answer now): which classes, and
+    whether they group the middle region or only mark pins, is open. The view leaves room for a marker per pin.
+31. "Multiselect" in the steering of bd-dkvlu.8 may mean several options per pin; until the user says so, open point 2
+    stands and a click on an option is the whole answer.

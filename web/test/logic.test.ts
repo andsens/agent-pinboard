@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { answerFrom, canSend, draftEmpty, isBehind, queuedCount, queuedLine, waitingCount } from "../src/logic.ts";
+import { ago, answerFrom, canSend, draftEmpty, isBehind, leadIn, picked, queuedCount, queuedLine, sections, waitingCount } from "../src/logic.ts";
 import type { Board, Pin } from "../src/types.ts";
 
 const board = JSON.parse(readFileSync(new URL("../../docs/fixtures/board.json", import.meta.url), "utf8")) as Board;
@@ -10,7 +10,7 @@ const pin = (id: string) => board.pins.find((p) => p.id === id)!;
 
 test("counts on the fixture", () => {
   assert.equal(queuedCount(board), 1);
-  assert.equal(waitingCount(board), board.pins.length - 1);
+  assert.equal(waitingCount(board), board.pins.length - 2);
 });
 
 test("a draft against an earlier revision is behind", () => {
@@ -32,13 +32,14 @@ test("what each kind can send", () => {
   assert.equal(canSend(pin("p1"), "answer", { revision: 1, text: "x".repeat(4001) }), "text is over 4000 characters");
 });
 
-test("answers carry only the fields of their action, against the draft revision", () => {
+test("answers carry the typed text and only the other fields of their action, against the draft revision", () => {
   const q = pin("p6");
   assert.deepEqual(answerFrom(q, "answer", { revision: 1, text: " Keep ", choice: "keep" }), { revision: 1, action: "answer", text: "Keep", choice: "keep" });
   assert.deepEqual(answerFrom(q, "answer", { revision: 2, choice: "gone" }), { revision: 2, action: "answer" });
-  assert.deepEqual(answerFrom(q, "dismiss", { revision: 1, text: "x" }), { revision: 1, action: "dismiss" });
-  assert.deepEqual(answerFrom(q, "rephrase", undefined, "  why? "), { revision: 2, action: "rephrase", text: "why?" });
-  assert.deepEqual(answerFrom(q, "rephrase", undefined, ""), { revision: 2, action: "rephrase" });
+  assert.deepEqual(answerFrom(q, "dismiss", { revision: 1, text: "x", choice: "keep" }), { revision: 1, action: "dismiss", text: "x" });
+  assert.deepEqual(answerFrom(q, "rephrase", { revision: 2, text: "  why? " }), { revision: 2, action: "rephrase", text: "why?" });
+  assert.deepEqual(answerFrom(q, "rephrase", undefined), { revision: 2, action: "rephrase" });
+  assert.deepEqual(answerFrom(pin("p4"), "reject", { revision: 1, text: "not now" }), { revision: 1, action: "reject", text: "not now" });
   const t = pin("p5");
   assert.deepEqual(answerFrom(t, "done", { revision: 1, output: "ok\n", text: "" }), { revision: 1, action: "done", output: "ok\n" });
   assert.deepEqual(answerFrom(t, "answer", { revision: 1, output: "ok", text: "couldn't" }), { revision: 1, action: "answer", text: "couldn't" });
@@ -48,7 +49,37 @@ test("answers carry only the fields of their action, against the draft revision"
 test("queued line names the option label", () => {
   const p = pin("p1");
   assert.equal(queuedLine(p, p.answer!), "Answer · One file per board · Files. Keep it simple.");
-  assert.equal(queuedLine(pin("p2"), { revision: 1, action: "acknowledge" }), "Acknowledged");
+  assert.equal(queuedLine(pin("p2"), { revision: 1, action: "acknowledge" }), "Dismissed");
+  assert.equal(queuedLine(p, p.answer!, false), "Answer · Files. Keep it simple.");
+});
+
+test("sections: leaks up top, status newest first at the bottom, the rest in board order", () => {
+  const s = sections(board.pins);
+  assert.deepEqual(s.important.map((p) => p.id), ["p2"]);
+  assert.deepEqual(s.main.map((p) => p.id), ["p1", "p4", "p5", "p6", "p7", "p8"]);
+  const mk = (id: string, updatedAt: string) => ({ ...pin("p3"), id, updatedAt });
+  assert.deepEqual(sections([mk("a", "2026-12-01T10:00:00Z"), mk("b", "2026-12-01T12:00:00Z"), mk("c", "2026-12-01T11:00:00Z")]).status.map((p) => p.id), ["b", "c", "a"]);
+});
+
+test("lead-in before a colon near the start", () => {
+  assert.deepEqual(leadIn("Port: free or fixed?"), ["Port:", "free or fixed?"]);
+  assert.equal(leadIn("Ship the Claude Desktop bridge in v1, or leave it for later?"), null);
+  assert.equal(leadIn("See http://x"), null);
+  assert.equal(leadIn("A rather long opening that runs well past the limit for a lead: rest"), null);
+});
+
+test("ages", () => {
+  const now = Date.parse("2026-12-01T20:00:00Z");
+  assert.equal(ago("2026-12-01T19:59:40Z", now), "now");
+  assert.equal(ago("2026-12-01T19:55:00Z", now), "5m");
+  assert.equal(ago("2026-12-01T17:30:00Z", now), "2h");
+  assert.equal(ago("2026-11-29T20:00:00Z", now), "2d");
+  assert.equal(ago("nonsense", now), "nonsense");
+});
+
+test("picked options", () => {
+  assert.deepEqual(picked(undefined), []);
+  assert.deepEqual(picked({ choice: "a" }), ["a"]);
 });
 
 test("empty drafts", () => {

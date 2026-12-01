@@ -2,10 +2,10 @@
 // from /api/events. Talks to a host only through host.ts (section 8).
 import * as api from "./api";
 import { h, time } from "./dom";
-import { mountDevControls, updateDevControls } from "./dev-controls";
+import { devControl, mountDevControls, updateDevControls } from "./dev-controls";
 import { frameTheme } from "./frame";
 import { Host } from "./host";
-import { answerFrom, boardTitle, draftEmpty, queuedCount, waitingCount } from "./logic";
+import { ago, answerFrom, boardTitle, draftEmpty, queuedCount, type Section, sections, waitingCount } from "./logic";
 import { type PinContext, renderPin } from "./pins";
 import type { Action, Board, BoardSummary, Draft, Pin, ThemeMode } from "./types";
 
@@ -96,11 +96,11 @@ function editDraft(pin: Pin, change: Partial<Draft>): void {
   if (pin.kind !== "html") renderPinInPlace(pin, true);
 }
 
-function send(pin: Pin, action: Action, note?: string): void {
+function send(pin: Pin, action: Action, from?: Draft): void {
   const id = boardId!;
   clearTimeout(saveTimers.get(pin.id));
   saveTimers.delete(pin.id);
-  const answer = answerFrom(pin, action, ctx.draft(pin), note);
+  const answer = answerFrom(pin, action, from ?? ctx.draft(pin));
   act(async () => {
     await api.putAnswer(id, pin.id, answer);
     local.delete(pin.id);
@@ -182,13 +182,16 @@ function header(): HTMLElement {
   const queued = queuedCount(board);
   const waiting = waitingCount(board);
   const canGo = host.can("go");
-  const go = h(
+  // Without a host there is no Go: the agent takes the answers, and "go pinboard" in the chat asks it to.
+  const go = !canGo
+    ? h("span", { class: "hostless", title: "No host: answers wait here until the agent takes them. Typing “go pinboard” in the chat asks it to." }, "Go: say “go pinboard”")
+    : h(
     "button",
     {
       class: "primary go",
       type: "button",
-      disabled: !canGo || queued === 0 || goState.busy,
-      title: canGo ? "Send the queued answers to the agent as one message" : "Go needs a host; answers wait until the agent takes them",
+      disabled: queued === 0 || goState.busy,
+      title: "Send the queued answers to the agent as one message",
       onclick: () => {
         if (!boardId || !host.go(boardId)) return;
         goState = { busy: true, ok: true, message: "Sending…" };
@@ -237,9 +240,36 @@ function boardList(): HTMLElement {
 }
 
 const bar = h("div", { class: "top" });
-const notes = h("div");
-const list = h("main", { class: "pins" });
-root.append(bar, notes, list);
+const notes = h("div", { class: "notes" });
+/** The three regions of a board, each its own scroll container: leaks, the rest, status. */
+const regions: Record<Section, HTMLElement> = {
+  important: h("section", { class: "region region-important pins", "aria-label": "Leaks", hidden: true }),
+  main: h("main", { class: "region region-main pins" }),
+  status: h("section", { class: "region region-status pins", "aria-label": "Status", hidden: true }),
+};
+root.append(bar, notes, regions.important, regions.main, regions.status);
+
+// Region sizes and pin spacing, as CSS variables. Dev controls for bd-dkvlu.8 while the user tunes them.
+const LAYOUT = { importantMax: 30, statusHeight: 22, gap: 6, pad: 6 };
+const css = (name: string, v: string) => document.documentElement.style.setProperty(name, v);
+const JOB = "bd-dkvlu.8";
+devControl({ kind: "slider", id: "region.important.max", job: JOB, label: "Leaks region, max height (%)", min: 10, max: 60, step: 1, default: LAYOUT.importantMax, set: (v) => css("--important-max", `${v}%`) });
+devControl({ kind: "slider", id: "region.status.height", job: JOB, label: "Status region height (%)", min: 8, max: 50, step: 1, default: LAYOUT.statusHeight, set: (v) => css("--status-height", `${v}%`) });
+devControl({ kind: "slider", id: "pin.gap", job: JOB, label: "Space between pins (px)", min: 0, max: 16, step: 1, default: LAYOUT.gap, set: (v) => css("--pin-gap", `${v}px`) });
+devControl({ kind: "slider", id: "pin.pad", job: JOB, label: "Padding in a pin (px)", min: 2, max: 14, step: 1, default: LAYOUT.pad, set: (v) => css("--pin-pad", `${v}px`) });
+
+/** Places the pins of one region in order, moving no element it keeps in place. */
+function place(region: HTMLElement, pins: Pin[]): void {
+  // renderPinInPlace may swap an element, so the place is worked out after it.
+  let prev: ChildNode | null = null;
+  for (const pin of pins) {
+    const el = renderPinInPlace(pin);
+    const at: ChildNode | null = prev ? prev.nextSibling : region.firstChild;
+    if (el !== at) region.insertBefore(el, at);
+    prev = el;
+  }
+  while (prev ? prev.nextSibling : region.firstChild) (prev ? prev.nextSibling : region.firstChild)!.remove();
+}
 
 /**
  * Draws the page. Pins whose state didn't change keep their element, and the list moves no element it keeps: a
@@ -253,28 +283,31 @@ function render(all = false): void {
   if (!boardId) msgs.push(boardList());
   else if (missing) msgs.push(h("p", { class: "empty" }, `Board ${boardId} is gone.`));
   else if (!board) msgs.push(h("p", { class: "empty" }, "Loading…"));
-  else {
-    if (!host.can("go")) msgs.push(h("p", { class: "note hostless" }, "No host: answers wait here until the agent takes them. Typing “go pinboard” in the chat asks it to."));
-    if (!board.pins.length) msgs.push(h("p", { class: "empty" }, "Nothing pinned."));
-  }
+  else if (!board.pins.some((p) => p.kind !== "status" && p.kind !== "leak")) msgs.push(h("p", { class: "empty" }, "Nothing waiting on you."));
+  // The board list stands in the notes, which then take the space of the regions.
+  const onBoard = !!(boardId && board);
   notes.replaceChildren(...msgs);
-  const pins = boardId && board ? board.pins : [];
+  root.classList.toggle("listing", !onBoard);
+  const pins = onBoard ? board!.pins : [];
   for (const id of [...rendered.keys()]) {
     if (!pins.some((p) => p.id === id)) {
       rendered.get(id)!.el.remove();
       rendered.delete(id);
     }
   }
-  // renderPinInPlace may swap an element, so the place is worked out after it.
-  let prev: ChildNode | null = null;
-  for (const pin of pins) {
-    const el = renderPinInPlace(pin);
-    const at: ChildNode | null = prev ? prev.nextSibling : list.firstChild;
-    if (el !== at) list.insertBefore(el, at);
-    prev = el;
-  }
-  while (prev ? prev.nextSibling : list.firstChild) (prev ? prev.nextSibling : list.firstChild)!.remove();
+  const s = sections(pins);
+  place(regions.important, s.important);
+  place(regions.main, s.main);
+  place(regions.status, s.status);
+  // Leaks take space only while there are some; the status region stays on a board.
+  regions.important.hidden = !s.important.length;
+  regions.status.hidden = !onBoard;
 }
+
+// Ages run on without a redraw.
+setInterval(() => {
+  for (const t of document.querySelectorAll<HTMLTimeElement>("time.age[datetime]")) t.textContent = ago(t.dateTime);
+}, 30_000);
 
 async function refresh(): Promise<void> {
   try {
@@ -338,7 +371,7 @@ function listen(): void {
   // Dev mode (section 7): the view was rebuilt. Come back where it was; drafts already live in the core.
   es.addEventListener("reload", () => {
     try {
-      sessionStorage.setItem(RESTORE_KEY, JSON.stringify({ board: boardId, scroll: window.scrollY, ui: [...ui].map(([id, s]) => [id, [...s]]) }));
+      sessionStorage.setItem(RESTORE_KEY, JSON.stringify({ board: boardId, scroll: scrollState(), ui: [...ui].map(([id, s]) => [id, [...s]]) }));
     } catch {
       // Storage blocked: reload all the same.
     }
@@ -348,13 +381,14 @@ function listen(): void {
 
 const RESTORE_KEY = "agent-pinboard.reload";
 /** Takes what a dev reload saved: expanded parts now, the scroll position after the first render of the board. */
-let restoreScroll: number | null = null;
+let restoreScroll: Record<Section, number> | null = null;
+const scrollState = (): Record<Section, number> => ({ important: regions.important.scrollTop, main: regions.main.scrollTop, status: regions.status.scrollTop });
 try {
-  const saved = JSON.parse(sessionStorage.getItem(RESTORE_KEY) ?? "null") as { board: string | null; scroll: number; ui: [string, string[]][] } | null;
+  const saved = JSON.parse(sessionStorage.getItem(RESTORE_KEY) ?? "null") as { board: string | null; scroll: Record<Section, number>; ui: [string, string[]][] } | null;
   sessionStorage.removeItem(RESTORE_KEY);
   if (saved && saved.board === boardId) {
     for (const [id, flags] of saved.ui) ui.set(id, new Set(flags));
-    restoreScroll = saved.scroll;
+    if (saved.scroll && typeof saved.scroll === "object") restoreScroll = saved.scroll;
   }
 } catch {
   // Nothing to restore.
@@ -372,7 +406,8 @@ async function detectDev(): Promise<void> {
 
 render();
 refresh().then(() => {
-  if (restoreScroll !== null) requestAnimationFrame(() => window.scrollTo(0, restoreScroll!));
+  const r = restoreScroll;
+  if (r) requestAnimationFrame(() => (Object.keys(regions) as Section[]).forEach((k) => (regions[k].scrollTop = r[k] ?? 0)));
   restoreScroll = null;
 });
 listen();

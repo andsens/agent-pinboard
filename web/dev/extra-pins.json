@@ -1,0 +1,87 @@
+[
+  {
+    "id": "p9",
+    "kind": "decision",
+    "summary": "Status pins: keep finished ones on the board, or remove them once done?",
+    "detail": "Kept, they scroll out of view in the status region. Removed, the region stays short.",
+    "from": { "agent": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55", "name": "Orchestrator" },
+    "createdAt": "2026-12-01T19:41:10Z",
+    "updatedAt": "2026-12-01T19:41:10Z",
+    "revision": 1,
+    "options": [
+      { "id": "keep", "label": "Keep them" },
+      { "id": "remove", "label": "Remove when done" }
+    ]
+  },
+  {
+    "id": "p10",
+    "kind": "decision",
+    "summary": "Port: let the core pick a free port, or fix one in the Paseo plugin settings?",
+    "from": { "agent": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55", "name": "Orchestrator" },
+    "createdAt": "2026-12-01T19:42:30Z",
+    "updatedAt": "2026-12-01T19:42:30Z",
+    "revision": 1,
+    "options": [
+      { "id": "free", "label": "Free port", "description": "The plugin reads it from the first line" },
+      { "id": "fixed", "label": "Fixed port" }
+    ]
+  },
+  {
+    "id": "p11",
+    "kind": "decision",
+    "summary": "Board names: the session title, or the repo plus the role?",
+    "from": { "agent": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55", "name": "Orchestrator" },
+    "createdAt": "2026-12-01T19:43:05Z",
+    "updatedAt": "2026-12-01T19:43:05Z",
+    "revision": 1
+  },
+  {
+    "id": "p12",
+    "kind": "decision",
+    "summary": "Keep a board after its session is archived?",
+    "from": { "agent": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55", "name": "Orchestrator" },
+    "createdAt": "2026-12-01T19:44:00Z",
+    "updatedAt": "2026-12-01T19:44:00Z",
+    "revision": 1,
+    "options": [
+      { "id": "yes", "label": "Keep it until I delete it" },
+      { "id": "no", "label": "Delete it with the session" }
+    ]
+  },
+  {
+    "id": "p13",
+    "kind": "status",
+    "summary": "Core worker: store and HTTP API done, MCP tools in review.",
+    "from": { "agent": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55", "name": "Orchestrator" },
+    "createdAt": "2026-12-01T19:15:00Z",
+    "updatedAt": "2026-12-01T19:38:20Z",
+    "revision": 4
+  },
+  {
+    "id": "p14",
+    "kind": "status",
+    "summary": "Bridge worker: waiting on the core and the view.",
+    "from": { "agent": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55", "name": "Orchestrator" },
+    "createdAt": "2026-12-01T19:16:00Z",
+    "updatedAt": "2026-12-01T19:30:02Z",
+    "revision": 2
+  },
+  {
+    "id": "p15",
+    "kind": "status",
+    "summary": "Contracts landed in ab744bd; 18 open points for you.",
+    "from": { "agent": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55", "name": "Orchestrator" },
+    "createdAt": "2026-12-01T19:02:30Z",
+    "updatedAt": "2026-12-01T19:02:30Z",
+    "revision": 1
+  },
+  {
+    "id": "p16",
+    "kind": "status",
+    "summary": "Research on pin kinds done: six kinds plus free-form.",
+    "from": { "agent": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55", "name": "Orchestrator" },
+    "createdAt": "2026-12-01T18:50:00Z",
+    "updatedAt": "2026-12-01T18:50:00Z",
+    "revision": 1
+  }
+]

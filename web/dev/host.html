@@ -38,6 +38,9 @@
   <label>pin <input id="upPin" type="text" value="p8"></label>
   <label>new summary <input id="upSummary" type="text" value="Ship the Claude Desktop bridge in v1? Without it v1 runs in Paseo only."></label>
   <button id="update">pin_update</button><button id="reset">reset fixture</button>
+  <label>kind <select id="newKind"><option>status</option><option>decision</option><option>leak</option><option>approval</option><option>task</option></select></label>
+  <label>summary <input id="newSummary" type="text" value="Tests: 42 of 42 green."></label>
+  <button id="pin">pin_&lt;kind&gt;</button>
 
   <h2>Last message to the agent</h2>
   <div id="sent" style="white-space: pre-wrap; font: 11px ui-monospace, monospace"></div>
@@ -83,6 +86,7 @@ for (const b of document.querySelectorAll("[data-theme]")) b.onclick = () => {
   send("theme", { mode: b.dataset.theme });
 };
 $("#update").onclick = () => fetch("/dev/update", { method: "POST", body: JSON.stringify({ pin: $("#upPin").value, summary: $("#upSummary").value }) });
+$("#pin").onclick = () => fetch("/dev/pin", { method: "POST", body: JSON.stringify({ kind: $("#newKind").value, summary: $("#newSummary").value }) });
 $("#reset").onclick = () => fetch("/dev/reset", { method: "POST" });
 load();
 </script>

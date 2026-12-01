@@ -6,8 +6,10 @@
 //   http://127.0.0.1:8000/dev/host.html      the view in a stub host (Go, open-link, open-session, theme)
 //
 // Dev only, not part of the contract: POST /dev/update plays an agent calling pin_update ({"pin", and the fields to
-// replace}), POST /dev/reset reloads the fixture. A rebuild sends `event: reload` and the open view reloads.
-// PORT, HOST and BOARD (another board file) override the defaults.
+// replace}), POST /dev/pin plays pin_<kind> ({"kind", "summary", and the fields of the kind}), POST /dev/reset
+// reloads the fixture. A rebuild sends `event: reload` and the open view reloads.
+// PORT, HOST and BOARD (another board file) override the defaults. The fixture board gets the pins of
+// dev/extra-pins.json (more decisions and statuses, so the regions scroll) unless EXTRA=0.
 import { context } from "esbuild";
 import { createHash } from "node:crypto";
 import { readFileSync, watch } from "node:fs";
@@ -37,6 +39,10 @@ const boards = new Map();
 function reset() {
   boards.clear();
   const b = JSON.parse(readFileSync(fixture, "utf8"));
+  if (process.env.EXTRA !== "0" && !process.env.BOARD) {
+    b.pins.push(...JSON.parse(readFileSync(join(here, "extra-pins.json"), "utf8")));
+    b.lastPin = b.pins.length;
+  }
   boards.set(b.id, b);
   // A second board, so the board list has a choice.
   boards.set("b-0dev01", {
@@ -265,6 +271,19 @@ function devUpdate(op) {
   return false;
 }
 
+/** Plays an agent pinning a new pin on the fixture board (or `op.board`). */
+function devPin(op) {
+  const b = boards.get(op.board ?? [...boards.keys()][0]);
+  if (!b || !ACTIONS[op.kind] || typeof op.summary !== "string") return false;
+  const now = new Date().toISOString();
+  b.lastPin = (b.lastPin ?? b.pins.length) + 1;
+  const pin = { id: `p${b.lastPin}`, kind: op.kind, summary: op.summary, from: { agent: b.owner ?? "dev" }, createdAt: now, updatedAt: now, revision: 1 };
+  for (const k of CONTENT) if (op[k] !== undefined) pin[k] = op[k];
+  b.pins.push(pin);
+  changed(b);
+  return true;
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   if (url.pathname.startsWith("/api/boards")) return api(req, res, url);
@@ -278,6 +297,7 @@ const server = http.createServer(async (req, res) => {
   // Dev mode, as the core gives it with --dev (section 7).
   if (url.pathname === "/api/dev" && req.method === "GET") return json(res, 200, { dev: true });
   if (url.pathname === "/dev/update" && req.method === "POST") return devUpdate((await body(req)) ?? {}) ? none(res) : json(res, 404, { error: "no such pin" });
+  if (url.pathname === "/dev/pin" && req.method === "POST") return devPin((await body(req)) ?? {}) ? none(res) : json(res, 400, { error: "needs a kind and a summary" });
   if (url.pathname === "/dev/reset" && req.method === "POST") {
     reset();
     broadcast("boards");

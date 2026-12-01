@@ -15,8 +15,8 @@ One board per session. Your first pin creates the board of your session. A sessi
 
 Keep the board clean:
 - Remove with pin_remove what went stale or got answered some other way, including asks that later answers made moot.
-- Overwrite a status pin with pin_update instead of adding a new one, and remove it once it no longer matters.
-- Never leave a pin that no longer needs the user.
+- Overwrite a status pin with pin_update instead of adding a new one on the same subject. Finished status pins may stay: the view lists status newest first and older ones scroll out of view.
+- Never leave an ask that no longer needs the user.
 - Leaks are the exception: only the user removes a leak, by acknowledging it.
 
 Answers are queued. When the user presses Go, the whole queue reaches you as one message. Between those, board_read shows the board and which pins have a queued answer without taking anything, and board_take takes the answers you pick: each answer you take is handed over once and the pin leaves the board, so act on it. When the user types "go pinboard" in the chat, call board_take for every queued answer. Read the board before asking again. An unanswered pin means the user hasn't got to it yet; he may answer it later, so don't read silence as a refusal.
@@ -56,7 +56,7 @@ The leak stays until the user acknowledges it. pin_remove and pin_update refuse 
 Example:
 {"summary": "A worker printed GH_TOKEN from the environment into a log.", "detail": "The worker ran env while debugging the build. The log holds the token in full; nothing was pushed or posted.", "links": [{"kind": "transcript", "target": "d41c0a77-58b2-4c0e-8f3a-6b1e2c9d7a10", "label": "Worker transcript"}]}`,
 
-	"pin_status": `Pin a status the user should see at a glance: a test run, the state of workers, a long job. Keep one status pin per subject and overwrite it in place with pin_update as things move; an update of a status pin isn't highlighted, overwriting is what it is for. Remove it with pin_remove once it no longer matters. the user may dismiss it.
+	"pin_status": `Pin a status the user should see at a glance: a test run, the state of workers, a long job. Keep one status pin per subject and overwrite it in place with pin_update as things move; an update of a status pin isn't highlighted, overwriting is what it is for. A finished status may stay on the board: the view shows status pins in a section of their own, newest update first, and older ones scroll out of view. Remove one that turned out wrong. the user may dismiss it.
 
 A status pin asks nothing. When you need something from the user, use another kind.
 

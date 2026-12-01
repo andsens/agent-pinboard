@@ -13,30 +13,65 @@ export const ACTIONS: Record<Kind, Action[]> = {
   html: ["answer", "rephrase", "dismiss"],
 };
 
-export const KIND_LABEL: Record<Kind, string> = {
-  decision: "Decision",
-  question: "Question",
-  leak: "Leak",
-  status: "Status",
-  approval: "Approval",
-  task: "Task for you",
-  html: "Pin",
-};
-
+/** The tooltip and accessible name of each action button. A leak is acknowledged with the dismiss button. */
 export const ACTION_LABEL: Record<Action, string> = {
   answer: "Send",
-  acknowledge: "Acknowledge",
+  acknowledge: "Dismiss",
   dismiss: "Dismiss",
   approve: "Approve",
   reject: "Reject",
   done: "Done",
-  rephrase: "Rephrase…",
+  rephrase: "Ask for a rephrase",
 };
+
+/** The three regions of a board: leaks up top, status at the bottom, the rest in the middle. */
+export type Section = "important" | "main" | "status";
+
+export function sectionOf(kind: Kind): Section {
+  return kind === "leak" ? "important" : kind === "status" ? "status" : "main";
+}
+
+/**
+ * The pins of each section in the order the view shows them: board order, apart from status, which goes newest
+ * update first so older ones scroll out of view.
+ */
+export function sections(pins: readonly Pin[]): Record<Section, Pin[]> {
+  const out: Record<Section, Pin[]> = { important: [], main: [], status: [] };
+  for (const p of pins) out[sectionOf(p.kind)].push(p);
+  out.status.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+  return out;
+}
+
+/**
+ * The options a draft or answer picks. One at most today (contract open point 2); the view goes through this list so
+ * that several options per pin need no other change.
+ */
+export function picked(entry: { choice?: string } | undefined): string[] {
+  return entry?.choice ? [entry.choice] : [];
+}
+
+/** A bold lead-in: the text before a colon near the start of a summary, as in a terse chat list. */
+export function leadIn(summary: string): [string, string] | null {
+  const m = /^([^:\n]{2,48}):\s+(\S[\s\S]*)$/.exec(summary);
+  return m ? [m[1]! + ":", m[2]!] : null;
+}
+
+/** How long ago `iso` was, in the shortest form: now, 5m, 3h, 2d, or the date. */
+export function ago(iso: string, now = Date.now()): string {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return iso;
+  const s = Math.max(0, (now - t) / 1000);
+  if (s < 45) return "now";
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  if (s < 7 * 86400) return `${Math.floor(s / 86400)}d`;
+  return new Date(t).toLocaleDateString([], { month: "short", day: "numeric" });
+}
 
 /** What a queued action is called in the queued line of a pin. */
 export const QUEUED_LABEL: Record<Action, string> = {
   answer: "Answer",
-  acknowledge: "Acknowledged",
+  acknowledge: "Dismissed",
   dismiss: "Dismissed",
   approve: "Approved",
   reject: "Rejected",
@@ -62,9 +97,9 @@ export function queuedCount(board: Board): number {
   return board.pins.filter((p) => p.answer).length;
 }
 
-/** Pins that still wait on the user: no answer queued. */
+/** Pins that still wait on the user: no answer queued, and not a status, which asks nothing. */
 export function waitingCount(board: Board): number {
-  return board.pins.filter((p) => !p.answer).length;
+  return board.pins.filter((p) => !p.answer && p.kind !== "status").length;
 }
 
 export function draftEmpty(d: Draft | undefined): boolean {
@@ -88,12 +123,11 @@ export function canSend(pin: Pin, action: Action, d: Draft | undefined): string 
 
 /**
  * The answer to send for `action` from the draft: only the fields the action takes, against the revision the draft
- * was written against (or the pin revision without a draft). A rephrase carries its note as `text`.
+ * was written against (or the pin revision without a draft). Every action carries the typed text; a rephrase carries
+ * it as its note.
  */
-export function answerFrom(pin: Pin, action: Action, d: Draft | undefined, note?: string): Answer {
+export function answerFrom(pin: Pin, action: Action, d: Draft | undefined): Answer {
   const revision = d?.revision ?? pin.revision;
-  if (action === "rephrase") return { revision, action, ...(note?.trim() ? { text: note.trim() } : {}) };
-  if (action === "dismiss") return { revision, action };
   const a: Answer = { revision, action };
   const text = d?.text?.trim();
   if (text) a.text = text;
@@ -103,11 +137,16 @@ export function answerFrom(pin: Pin, action: Action, d: Draft | undefined, note?
   return a;
 }
 
-/** One line on what is queued for a pin, for the queued state. */
-export function queuedLine(pin: Pin, a: Answer): string {
+/**
+ * One line on what is queued for a pin, for the queued state. `withOption` false leaves out the option, for a pin
+ * that shows its options marked.
+ */
+export function queuedLine(pin: Pin, a: Answer, withOption = true): string {
   const parts: string[] = [QUEUED_LABEL[a.action]];
   const opt = a.choice ? (pin.options ?? pin.previous?.options)?.find((o) => o.id === a.choice) : undefined;
-  if (opt) parts.push(opt.label);
+  if (!withOption) {
+    // The marked option says it.
+  } else if (opt) parts.push(opt.label);
   else if (a.label) parts.push(a.label);
   else if (a.choice) parts.push(a.choice);
   if (a.value !== undefined) parts.push(short(JSON.stringify(a.value), 80));

@@ -1,4 +1,5 @@
 // Small DOM helpers. Text goes in as text nodes only.
+import { icon } from "./icons";
 import { type Block, type Inline, parse } from "./markdown";
 
 type Child = Node | string | null | undefined | false;
@@ -39,6 +40,18 @@ export function copyButton(text: () => string, label = "Copy"): HTMLButtonElemen
     const ok = await copyText(text());
     b.textContent = ok ? "Copied" : "Copy failed";
     setTimeout(() => (b.textContent = label), 1200);
+  });
+  return b;
+}
+
+/** A small copy button with an icon that turns into a check for a moment. */
+export function copyIcon(text: () => string, what = "Copy"): HTMLButtonElement {
+  const b = h("button", { class: "icon-btn", type: "button", title: what, "aria-label": what }, icon("copy"));
+  b.addEventListener("click", async () => {
+    const ok = await copyText(text());
+    b.replaceChildren(icon(ok ? "check" : "x"));
+    b.title = ok ? "Copied" : "Copy failed";
+    setTimeout(() => (b.replaceChildren(icon("copy")), (b.title = what)), 1200);
   });
   return b;
 }
