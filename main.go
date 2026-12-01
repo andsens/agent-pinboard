@@ -17,7 +17,7 @@ import (
 const usage = `agent-pinboard - a board where agents pin what needs the user
 
 Usage:
-  agent-pinboard serve [--listen <addr>] [--state <dir>] [--web <dir>]
+  agent-pinboard serve [--listen <addr>] [--state <dir>] [--web <dir> | --dev <web-dir>]
   agent-pinboard -h | --help
 
 Options:
@@ -25,6 +25,9 @@ Options:
   --state <dir>    State directory [default: $XDG_STATE_HOME/agent-pinboard].
   --web <dir>      Directory of the built view [default: ../share/agent-pinboard/web
                    beside the binary, else web/dist in the working directory].
+  --dev <web-dir>  Dev mode: serve <web-dir>/dist, rebuild it with npm run build
+                   on every change under <web-dir>/src or <web-dir>/static, and
+                   send event: reload to open views after each rebuild.
 
 serve prints "listening <url>" as its first line on stdout.
 `
@@ -44,6 +47,7 @@ func main() {
 	listen := fs.String("listen", "127.0.0.1:0", "")
 	state := fs.String("state", "", "")
 	web := fs.String("web", "", "")
+	devDir := fs.String("dev", "", "")
 	fs.Parse(os.Args[2:])
 	if fs.NArg() > 0 {
 		fs.Usage()
@@ -52,7 +56,16 @@ func main() {
 	if *state == "" {
 		*state = defaultState()
 	}
-	if *web == "" {
+	if *web != "" && *devDir != "" {
+		fs.Usage()
+		os.Exit(2)
+	}
+	var dev *server.Dev
+	if *devDir != "" {
+		d := server.NewDev(*devDir)
+		dev = &d
+		*web = d.Dist()
+	} else if *web == "" {
 		*web = defaultWeb()
 	}
 	store, err := pinboard.Open(*state)
@@ -63,9 +76,16 @@ func main() {
 	if err != nil {
 		log.Fatalf("agent-pinboard: %v", err)
 	}
+	srv := server.New(store, *web)
+	if dev != nil {
+		srv.EnableDev()
+		if err := dev.Watch(srv.Reload); err != nil {
+			log.Fatalf("agent-pinboard: %v", err)
+		}
+	}
 	fmt.Printf("listening http://%s\n", ln.Addr())
 	os.Stdout.Sync()
-	log.Fatal(http.Serve(ln, server.New(store, *web)))
+	log.Fatal(http.Serve(ln, srv))
 }
 
 func defaultState() string {

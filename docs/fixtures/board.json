@@ -133,7 +133,7 @@
       "createdAt": "2026-12-01T19:31:55Z",
       "updatedAt": "2026-12-01T19:31:55Z",
       "revision": 1,
-      "html": "<!doctype html><html><body><form id=f><label><input type=checkbox value=agent-pinboard> agent-pinboard</label><br><label><input type=checkbox value=pinboard> pinboard</label><br><label><input type=checkbox value=pind> pind</label><br><button>Send</button></form><script>const f=document.getElementById('f');const boxes=[...f.querySelectorAll('input')];const picked=()=>boxes.filter(b=>b.checked).map(b=>b.value);for(const b of boxes){b.checked=(pinboard.draft||[]).includes(b.value);b.onchange=()=>pinboard.save(picked());}f.onsubmit=e=>{e.preventDefault();pinboard.submit(picked());};pinboard.resize(document.body.scrollHeight);</script></body></html>",
+      "html": "<!doctype html><html><body><div id=f><label><input type=checkbox value=agent-pinboard> agent-pinboard</label><br><label><input type=checkbox value=pinboard> pinboard</label><br><label><input type=checkbox value=pind> pind</label><br><button id=send>Send</button></div><script>const f=document.getElementById('f');const boxes=[...f.querySelectorAll('input')];const picked=()=>boxes.filter(b=>b.checked).map(b=>b.value);for(const b of boxes){b.checked=(pinboard.draft||[]).includes(b.value);b.onchange=()=>pinboard.save(picked());}document.getElementById('send').onclick=()=>pinboard.submit(picked());pinboard.resize(document.body.scrollHeight);</script></body></html>",
       "draft": {
         "revision": 1,
         "value": ["agent-pinboard"]

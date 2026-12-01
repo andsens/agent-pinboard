@@ -1,0 +1,99 @@
+// Board JSON and its parts, docs/contracts.md sections 2 to 4.
+
+export type Kind = "decision" | "leak" | "status" | "approval" | "task" | "question" | "html";
+export type Action = "answer" | "acknowledge" | "dismiss" | "approve" | "reject" | "done" | "rephrase";
+export type LinkKind = "issue" | "commit" | "file" | "message" | "transcript" | "url";
+export type ThemeMode = "light" | "dark";
+export type Capability = "go" | "open-link" | "open-session";
+
+export interface Link {
+  kind: LinkKind;
+  target: string;
+  label?: string;
+}
+
+export interface Option {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+export interface Attachment {
+  name: string;
+  type: "diff" | "text" | "image";
+  content?: string;
+  size?: number;
+}
+
+export interface Source {
+  agent: string;
+  name?: string;
+  transcript?: string;
+}
+
+/** What the user typed or picked and hasn't sent (section 4). */
+export interface Draft {
+  revision: number;
+  choice?: string;
+  text?: string;
+  output?: string;
+  value?: unknown;
+}
+
+/** What the user sent, queued until the flush (section 4). */
+export interface Answer extends Draft {
+  action: Action;
+  /** The label of the chosen option, where the core gives it. */
+  label?: string;
+  at?: string;
+}
+
+/** The content fields of a pin, as they are now or as they were before the latest update. */
+export interface Wording {
+  summary?: string;
+  detail?: string;
+  links?: Link[];
+  options?: Option[];
+  attachments?: Attachment[];
+  command?: string;
+  paste?: boolean;
+  warning?: string;
+  source?: Source;
+  html?: string;
+}
+
+export interface Pin extends Wording {
+  id: string;
+  kind: Kind;
+  summary: string;
+  from: { agent: string; name?: string };
+  createdAt: string;
+  updatedAt: string;
+  revision: number;
+  previous?: Wording & { revision: number };
+  changed?: boolean;
+  draft?: Draft;
+  answer?: Answer;
+  rephrase?: { note?: string; at: string };
+}
+
+export interface Board {
+  id: string;
+  owner?: string;
+  name?: string;
+  createdAt: string;
+  updatedAt: string;
+  /** When answers last left the queue (Go or board_take). */
+  flushedAt?: string;
+  lastPin?: number;
+  pins: Pin[];
+}
+
+export interface BoardSummary {
+  id: string;
+  owner?: string;
+  name?: string;
+  pins: number;
+  queued: number;
+  updatedAt: string;
+}

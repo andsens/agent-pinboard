@@ -100,10 +100,10 @@ The view defines window.pinboard before your HTML:
 - pinboard.resize(height): asks for that height in CSS pixels, at most 1,200
 - pinboard.on("theme", fn): calls fn(mode) when the theme changes
 
-Restore the controls from pinboard.answer or pinboard.draft on load. The answer reaches you as value. Rephrase and Dismiss sit outside the frame.
+Restore the controls from pinboard.answer or pinboard.draft on load. Forms don't submit in the frame: call submit from a click handler. The answer reaches you as value. Rephrase and Dismiss sit outside the frame.
 
 Example html:
-<!doctype html><form id=f><label><input type=checkbox value=a> a</label><label><input type=checkbox value=b> b</label><button>Send</button></form><script>const f=document.getElementById('f');const bs=[...f.querySelectorAll('input')];const v=()=>bs.filter(b=>b.checked).map(b=>b.value);for(const b of bs){b.checked=(pinboard.answer||pinboard.draft||[]).includes(b.value);b.onchange=()=>pinboard.save(v());}f.onsubmit=e=>{e.preventDefault();pinboard.submit(v());};pinboard.resize(document.body.scrollHeight);</script>`,
+<!doctype html><div id=f><label><input type=checkbox value=a> a</label><label><input type=checkbox value=b> b</label><button id=s>Send</button></div><script>const f=document.getElementById('f');const bs=[...f.querySelectorAll('input')];const v=()=>bs.filter(b=>b.checked).map(b=>b.value);for(const b of bs){b.checked=(pinboard.answer||pinboard.draft||[]).includes(b.value);b.onchange=()=>pinboard.save(v());}document.getElementById('s').onclick=()=>pinboard.submit(v());pinboard.resize(document.body.scrollHeight);</script>`,
 
 	"pin_update": `Change a pin of your board in place: give pin and the fields to change. Each given field replaces the old one whole (links, options and attachments too); fields you leave out stay. The fields are those of the kind of the pin.
 

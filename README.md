@@ -22,3 +22,22 @@ go build -o agent-pinboard .
 ./agent-pinboard serve        # prints: listening http://127.0.0.1:<port>
 go test ./... && go vet ./...
 ```
+
+The view is TypeScript bundled by esbuild, in `web/` (details in [web/README.md](web/README.md)):
+
+```sh
+cd web
+npm ci
+npm run build        # web/dist, which serve finds when run from the repo root
+npm run typecheck && npm test
+```
+
+Dev mode, for working on the view while agents use the board:
+
+```sh
+./agent-pinboard serve --dev web    # builds web/dist, rebuilds on every change under web/src or web/static
+```
+
+Open views reload themselves after each rebuild and come back to the same board, scroll position and expanded
+details. Without a core, `cd web && npm run dev` serves the view against the fixture board, with a stub host at
+`/dev/host.html` that plays the Paseo bridge side (Go, open-link, open-session) and logs every message.

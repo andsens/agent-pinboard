@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>agent-pinboard · stub host</title>
+<!-- Plays the host side of docs/contracts.md, section 8, against the dev server. Dev only. -->
+<style>
+  body { margin: 0; display: grid; grid-template-columns: 300px 1fr; height: 100vh; font: 13px/1.4 system-ui, sans-serif; }
+  body.dark { background: #0f1115; color: #e5e7eb; }
+  aside { overflow: auto; padding: 10px 12px; border-right: 1px solid #8884; }
+  h1 { font-size: 14px; margin: 0 0 8px; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #888; margin: 14px 0 4px; }
+  iframe { border: 0; width: 100%; height: 100%; }
+  label { display: block; }
+  input[type=text], textarea { font: inherit; width: 100%; box-sizing: border-box; margin: 2px 0; }
+  button { font: inherit; margin: 2px 2px 2px 0; }
+  #log { font: 11px ui-monospace, monospace; white-space: pre-wrap; max-height: 320px; overflow: auto; background: #8881; padding: 4px; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Stub host</h1>
+  <h2>Board</h2>
+  <input id="board" type="text" value="b-7k2m9q">
+  <button id="load">Load in view</button><button id="sendBoard">Send board message</button>
+
+  <h2>Capabilities (sent in hello)</h2>
+  <label><input type="checkbox" class="cap" value="go" checked> go</label>
+  <label><input type="checkbox" class="cap" value="open-link" checked> open-link</label>
+  <label><input type="checkbox" class="cap" value="open-session" checked> open-session</label>
+  <label><input type="checkbox" id="failGo"> Go fails (unflush)</label>
+  <button id="hello">Send hello</button>
+
+  <h2>Theme</h2>
+  <button data-theme="light">light</button><button data-theme="dark">dark</button>
+
+  <h2>Agent (dev server only)</h2>
+  <label>pin <input id="upPin" type="text" value="p8"></label>
+  <label>new summary <input id="upSummary" type="text" value="Ship the Claude Desktop bridge in v1? Without it v1 runs in Paseo only."></label>
+  <button id="update">pin_update</button><button id="reset">reset fixture</button>
+
+  <h2>Last message to the agent</h2>
+  <div id="sent" style="white-space: pre-wrap; font: 11px ui-monospace, monospace"></div>
+
+  <h2>Messages from the view</h2>
+  <div id="log"></div>
+</aside>
+<iframe id="view" title="pinboard"></iframe>
+<script>
+const $ = (s) => document.querySelector(s);
+const frame = $("#view");
+const SRC = "agent-pinboard";
+function log(dir, m) { $("#log").textContent = `${dir} ${JSON.stringify(m)}\n` + $("#log").textContent; }
+function send(type, fields = {}) {
+  const m = { source: SRC, version: 1, type, ...fields };
+  log("→", m);
+  frame.contentWindow.postMessage(m, "*");
+}
+const caps = () => [...document.querySelectorAll(".cap:checked")].map((c) => c.value);
+const load = () => (frame.src = `/?board=${encodeURIComponent($("#board").value)}`);
+
+window.addEventListener("message", async (e) => {
+  if (e.source !== frame.contentWindow || e.data?.source !== SRC) return;
+  const m = e.data;
+  log("←", m);
+  if (m.type === "ready") send("hello", { host: "stub", capabilities: caps() });
+  if (m.type === "go") {
+    const r = await (await fetch(`/api/boards/${encodeURIComponent(m.board)}/flush`, { method: "POST" })).json();
+    if ($("#failGo").checked && r.answers.length) {
+      const u = await (await fetch(`/api/boards/${encodeURIComponent(m.board)}/unflush`, { method: "POST", body: JSON.stringify({ answers: r.answers }) })).json().catch(() => ({}));
+      send("go-result", { board: m.board, ok: false, count: 0, message: `stub send failed; ${u.restored ?? 0} answers back in the queue` });
+      return;
+    }
+    $("#sent").textContent = r.text || "(nothing queued)";
+    send("go-result", { board: m.board, ok: true, count: r.answers.length, message: "" });
+  }
+});
+$("#load").onclick = load;
+$("#sendBoard").onclick = () => send("board", { id: $("#board").value });
+$("#hello").onclick = () => send("hello", { host: "stub", capabilities: caps() });
+for (const b of document.querySelectorAll("[data-theme]")) b.onclick = () => {
+  document.body.classList.toggle("dark", b.dataset.theme === "dark");
+  send("theme", { mode: b.dataset.theme });
+};
+$("#update").onclick = () => fetch("/dev/update", { method: "POST", body: JSON.stringify({ pin: $("#upPin").value, summary: $("#upSummary").value }) });
+$("#reset").onclick = () => fetch("/dev/reset", { method: "POST" });
+load();
+</script>
+</body>
+</html>

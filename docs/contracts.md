@@ -220,8 +220,10 @@ the user wrote is lost. Drafts on a removed pin are dropped.
 
 An `html` pin carries one HTML document written by the agent. The view renders it in an iframe with
 `sandbox="allow-scripts"` (no same origin, no forms, no popups, no top navigation) from `srcdoc`, with a CSP meta tag
-put first in the document: `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src
-data:`. The document can load nothing and reach nothing; it talks only to the view.
+put first in the document, after a `<!doctype html>` that keeps the frame in standards mode: `default-src 'none';
+script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:`. The document can load nothing and reach
+nothing; it talks only to the view. Without `allow-forms` a form doesn't submit and fires no `submit` event, so the
+agent HTML calls `pinboard.submit` from a click handler (the `pin_html` example does).
 
 The view puts a small script before the agent HTML that defines `window.pinboard`:
 
@@ -305,7 +307,7 @@ The server instructions cover:
 
 The core listens on `127.0.0.1` with a port it picks, or the one given with `--listen <addr>`, and prints
 `listening <url>` as the first line on stdout, so a bridge that starts it can read the URL. Command line:
-`agent-pinboard serve [--listen <addr>] [--state <dir>] [--web <dir>]`, `--state` replacing
+`agent-pinboard serve [--listen <addr>] [--state <dir>] [--web <dir> | --dev <web-dir>]`, `--state` replacing
 `$XDG_STATE_HOME/agent-pinboard` and `--web` naming the directory of the built view. Without `--web` the core looks for
 `../share/agent-pinboard/web` beside the binary (where a Nix package puts it), then `web/dist` in the working
 directory, each holding an `index.html`; without either, `GET /` serves a short page saying the view isn't built.
@@ -328,7 +330,8 @@ refused with `403`, for `/mcp` and for every write under `/api`.
 | `GET /api/boards/{board}/attachments/{pin}/{n}` | the image of that attachment, with the matching content type |
 | `POST /api/boards/{board}/flush` | takes the queue out (section 4): `{"text": "…", "answers": [<as in board_take>]}`; `answers` empty and `text` empty when nothing was queued |
 | `POST /api/boards/{board}/unflush` | `{"answers": [<as flush gave them>]}`: puts answers of the latest flush back after a send failed, bringing back pins the flush took off, for pins without a newer answer; `{"restored": <n>}` |
-| `GET /api/events` | server-sent events: `event: board` with `{"id": "<board>"}` after every change to that board; `event: boards` with an empty data line after a board was created, deleted, renamed or changed owner. A client that fell behind gets `event: boards` and refetches what it shows |
+| `GET /api/events` | server-sent events: `event: board` with `{"id": "<board>"}` after every change to that board; `event: boards` with an empty data line after a board was created, deleted, renamed or changed owner. A client that fell behind gets `event: boards` and refetches what it shows. In dev mode also `event: reload` with an empty data line after every rebuild of the view (below) |
+| `GET /api/dev` | dev mode only: `{"dev": true}`; `404` without `--dev` |
 | `POST /mcp` | the MCP server (section 6) |
 
 Pins with an unknown board or pin answer `404`. A write that changes a board sends `event: board`, including the
@@ -346,6 +349,21 @@ links, the detail folded, the controls for the kind, the draft and the answer st
 the board, always in view, with the number of queued answers; it is enabled while that number is above 0 and the host
 has the `go` capability. Without a host the view says that answers wait until the agent takes them, and that typing "go pinboard" in the chat
 asks it to (the user agreed, 2026-12-01).
+
+A pin with a queued answer can leave the board between two presses of Go, when the agent takes the answer; the view
+drops it on the next `event: board` like any other change. Editing a draft makes it current: the view saves it with the
+revision of the pin as shown, so the mark "written against an earlier wording" stays only on a draft the user hasn't
+touched since the update.
+
+### Dev mode
+
+For working on the view while agents use the board: `agent-pinboard serve --dev <web-dir>` serves the view from
+`<web-dir>/dist` on disk, runs `npm run --silent build` in `<web-dir>` once at start and again after every change under
+`<web-dir>/src` or `<web-dir>/static` (polled), and sends `event: reload` after each build that succeeded. A failed
+build is logged on stderr and sends nothing. The view reloads itself on that event and comes back where it was: the
+board from its URL, the scroll position and the expanded details from `sessionStorage`, drafts from the core. In dev
+mode `GET /api/dev` answers, and the view shows its dev controls box (web/README.md). `web/`'s own `npm run dev` does
+the same against the fixture, without a core.
 
 ## 8. View ↔ host messages
 
@@ -432,3 +450,7 @@ works; correct any of them.
     the Go build doesn't depend on the view build.
 19. The pins of the latest flush, kept for `unflush`, live in memory only: a restart of the core between a flush and its
     unflush brings back only answers of pins still on the board.
+20. Free-form pins get no `allow-forms`: a form posting to any URL would get past the CSP, which `default-src` doesn't
+    cover for `form-action`. Agent HTML submits from click handlers.
+21. An edited draft takes the current revision; only an untouched draft keeps the mark of an earlier wording.
+22. Dev mode reports itself through `GET /api/dev`; without `--dev` the endpoint doesn't exist.
