@@ -59,3 +59,11 @@ One difference from beads-graph: the board has no issue graph, so the view can't
 registered control shows in dev mode. The rule stays: before a job closes, it writes the settled values into the code
 as defaults and removes its `devControl` calls. The box is for trying values, not a place for settings. None are
 registered now.
+
+## Hostile frame check
+
+`node dev/hostile-check.mjs <core-url> <chromium-binary>` pins hostile free-form pins on a running core (one per
+way out of the frame, one that abuses the messages), opens the board in headless Chromium over CDP, clicks a link and
+a button in them, and checks that no request reaches a canary server, that only the clicked submit is queued, and
+that oversize saves and resizes are refused or clamped. Run it inside a memory-capped scope against
+`agent-pinboard serve --dev web`; it removes its pins at the end.

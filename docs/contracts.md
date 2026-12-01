@@ -218,30 +218,69 @@ the user wrote is lost. Drafts on a removed pin are dropped.
 
 ## 5. Free-form pins
 
-An `html` pin carries one HTML document written by the agent. The view renders it in an iframe with
-`sandbox="allow-scripts"` (no same origin, no forms, no popups, no top navigation) from `srcdoc`, with a CSP meta tag
-put first in the document, after a `<!doctype html>` that keeps the frame in standards mode: `default-src 'none';
-script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:`. The document can load nothing and reach
-nothing; it talks only to the view. Without `allow-forms` a form doesn't submit and fires no `submit` event, so the
-agent HTML calls `pinboard.submit` from a click handler (the `pin_html` example does).
+An `html` pin carries one HTML document written by the agent. The agent may be prompt-injected, so the document is
+treated as hostile: it must not reach anything beyond its own frame, send anything out, or answer for the user.
+
+The view renders it in an iframe with `sandbox="allow-scripts"` (opaque origin, no forms, popups, modals, top
+navigation or navigation of other frames) from `srcdoc`. The document starts with `<!doctype html>`, which keeps the
+frame in standards mode, then a CSP meta tag: `default-src 'none'; script-src 'unsafe-inline'; style-src
+'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'`, then `<meta http-equiv="x-dns-prefetch-control"
+content="off">`. `default-src` covers fetch, XHR, WebSocket, beacons, subresources, workers (through `script-src`,
+which allows no URL, so no `blob:` worker either) and nested frames; `base-uri` and `form-action` close what it leaves
+open. No `eval`. Without `allow-forms` a form doesn't submit and fires no `submit` event, so the agent HTML calls
+`pinboard.submit` from a click handler (the `pin_html` example does).
+
+The frame can't navigate. The page of the view carries its own CSP, `frame-src 'none'; object-src 'none'; base-uri
+'none'; form-action 'none'` (a meta tag in `index.html`). `frame-src` of the parent governs every navigation of a
+child frame, including one the child starts itself, while `about:srcdoc` stays allowed (checked in Chromium by
+`web/dev/hostile-check.mjs`; other engines unchecked). So `location` changes, a
+meta refresh, a clicked link and a `data:` or `blob:` document all end on an error page in that frame without a
+request. Without it, a frame could load any URL into itself and leave the CSP behind. The view frames nothing else.
 
 The view puts a small script before the agent HTML that defines `window.pinboard`:
 
 | Member | Meaning |
 |---|---|
-| `pinboard.draft` | the saved draft value, or `null` |
+| `pinboard.draft` | the draft value to start from (the one typed in this view when the core hasn't caught up yet, else the saved one), or `null` |
 | `pinboard.answer` | the queued answer value, or `null` |
 | `pinboard.revision` | the revision of the pin |
 | `pinboard.theme` | `light` or `dark` |
 | `pinboard.save(value)` | stores `value` as the draft of the pin (a JSON value, at most 16 kB serialized) |
-| `pinboard.submit(value)` | queues `value` as the answer (`action: answer`), same limit |
-| `pinboard.resize(height)` | asks the view for that height in CSS pixels, at most 1,200; the view scrolls beyond |
+| `pinboard.submit(value)` | queues `value` as the answer (`action: answer`), same limit; counts only from a click or key press of the user in the frame |
+| `pinboard.resize(height)` | asks the view for that height in CSS pixels, 40 to 1,200; the frame scrolls beyond |
 | `pinboard.on("theme", fn)` | calls `fn(mode)` when the theme changes |
+
+The frame sets `color-scheme` on its root to the theme, so system colors (`Canvas`, `CanvasText`) follow light and dark.
 
 Under that API, frame and view exchange `postMessage` objects `{"source": "agent-pinboard-pin", "version": 1,
 "type": "…"}`: from the frame `save` (`value`), `submit` (`value`) and `resize` (`height`); from the view `theme`
-(`mode`). The view accepts messages only from the window of the frame of that pin. Rephrase and Dismiss of the pin
-sit outside the frame, in the view.
+(`mode`). Rephrase and Dismiss of the pin sit outside the frame, in the view. The view:
+
+- accepts a message only with origin `"null"` and from the window of a frame that is on the board at that moment;
+  a frame replaced by an update or a removal has no window there any more, so nothing it sent late counts;
+- takes a `value` only as JSON: it copies it through `JSON.stringify` and refuses it when that fails or gives more
+  than 16 kB, so nothing else the structured clone brings goes further;
+- counts a `submit` only while the frame has the focus of the view and the view has a transient user activation
+  (a click or key press in a frame activates its parents too; browsers without `navigator.userActivation` are judged
+  by focus alone), and at most once a second per frame. A submit on load, from a timer or forged by another script
+  is dropped. `save` needs no gesture: a draft answers nothing;
+- clamps `resize` to 40 to 1,200 pixels and ignores anything that isn't a finite number;
+- rebuilds a frame only when the pin itself changes (new revision, answer, rephrase); a draft it saved or a theme
+  change doesn't reload it. A rebuilt frame starts from the newest draft.
+
+Messages it drops it logs to the console of the view. The core checks value, size and action again (section 2).
+
+What a browser sandbox can't close, and stays open:
+
+- WebRTC: `RTCPeerConnection` is not governed by CSP or the sandbox, and a STUN or TURN server named in it can carry
+  data out. Removing the constructor before the agent HTML doesn't hold: a nested `about:blank` frame has it again.
+- DNS: a resource hint (`dns-prefetch`, `preconnect`) may still resolve a name chosen by the frame in some browsers,
+  leaking what it encodes in the name; the prefetch meta tag turns off what the browser lets it.
+- Resources: a frame can loop or allocate until its renderer stalls, which takes the view with it when the browser
+  runs both in one process.
+- Deception inside its box: the frame can draw what looks like other pins or Go within its own up to 1,200 pixels.
+
+A host that can turn WebRTC off for the view (Paseo through Electron settings, for example) should.
 
 ## 6. MCP server
 
@@ -299,7 +338,8 @@ The server instructions cover:
 - A rephrase request means `pin_update` with clearer wording on the same pin.
 - Be short: the caps are hard, the summary fits on a card, the rest goes in `detail`.
 - Which tool description holds what: each `pin_*` tool says when to use that kind and gives one example; `pin_html`
-  holds the callback API of section 5.
+  holds the callback API of section 5, a working example, and the shape of the value in `board_take` and the Go
+  message.
 - How to link to the board in chat: `http://<host>/?board=<board>`, with `<host>` the `Host` header of the request
   when it is a loopback address.
 
@@ -395,6 +435,11 @@ Receivers ignore messages with another `source`, a `version` they don't know, an
 
 The view sends only the types the host listed in `capabilities`.
 
+The host takes a message only when `source` of the event is the window of the iframe of the view. A free-form pin
+(section 5) runs in a frame inside the view and can post to `top` too, with `source: "agent-pinboard"`; a host that
+checked only the fields would let it press Go or open links. The view checks the same the other way: it reads only
+messages from its parent.
+
 ## 9. Paseo bridge
 
 The bridge is a Paseo plugin in `paseo/`, shipped through the `plugins` option of agent-sandbox (bd-qeaa0). It
@@ -439,7 +484,8 @@ works; correct any of them.
 11. Removing a pin with a queued answer hands the answer to the agent in the `pin_remove` result.
 12. Go goes through the bridge as one Paseo message, sent however Paseo handles a message to a running agent; a
     failed send puts the answers back in the queue.
-13. Free-form pins get no network and no same origin; images in them only as `data:` URLs.
+13. Free-form pins get no network, no same origin and no navigation; images in them only as `data:` URLs. WebRTC,
+    DNS through resource hints and resource exhaustion stay open (section 5).
 14. The Origin check of `/mcp` covers every write under `/api` as well.
 15. Link targets for `message` and `transcript` are whatever ID the harness uses; the host decides whether it can
     open them.
@@ -450,7 +496,13 @@ works; correct any of them.
     the Go build doesn't depend on the view build.
 19. The pins of the latest flush, kept for `unflush`, live in memory only: a restart of the core between a flush and its
     unflush brings back only answers of pins still on the board.
-20. Free-form pins get no `allow-forms`: a form posting to any URL would get past the CSP, which `default-src` doesn't
-    cover for `form-action`. Agent HTML submits from click handlers.
+20. Free-form pins get no `allow-forms`, and their CSP has `form-action 'none'` as well: a form posting to any URL
+    would otherwise get past `default-src`, which doesn't cover form targets. Agent HTML submits from click handlers.
 21. An edited draft takes the current revision; only an untouched draft keeps the mark of an earlier wording.
 22. Dev mode reports itself through `GET /api/dev`; without `--dev` the endpoint doesn't exist.
+23. A free-form submit counts only during a click or key press of the user in that frame. Agent HTML that submits on
+    its own (after a timer, on load) is dropped; an agent wanting that uses `save` and asks the user to send.
+24. The view drops frame messages it refuses without telling the frame; agent HTML can't tell a refused submit from
+    a slow one. A `refused` message to the frame would fix that if agents need it.
+25. The view itself gets a CSP of four directives only (`frame-src`, `object-src`, `base-uri`, `form-action`); a
+    full policy for its scripts and styles waits until something needs it.

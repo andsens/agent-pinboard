@@ -212,7 +212,8 @@ function textBox(pin: Pin, ctx: PinContext, field: "text" | "output", value: str
 }
 
 function frameEl(pin: Pin, ctx: PinContext): HTMLElement {
-  return pinFrame(pin, ctx.theme, {
+  // The draft typed here wins over the saved one: a forced render rebuilds the frame before the core catches up.
+  return pinFrame(pin, { theme: ctx.theme, draft: ctx.draft(pin)?.value ?? null }, {
     save: (value) => ctx.editDraft(pin, { value }),
     submit: (value) => {
       ctx.editDraft(pin, { value });

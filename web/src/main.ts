@@ -146,7 +146,11 @@ window.addEventListener("focus", () => {
 
 function signature(pin: Pin): string {
   const { draft, ...rest } = pin;
-  return JSON.stringify([rest, local.has(pin.id) ? local.get(pin.id) : draft, [...(ui.get(pin.id) ?? [])], host.caps.size, theme()]);
+  const d = local.has(pin.id) ? local.get(pin.id) : draft;
+  // A free-form frame keeps its own state and hears the theme by message: a draft it saved, or a new theme, must not
+  // rebuild it. Only the revision of the draft shows outside the frame.
+  if (pin.kind === "html") return JSON.stringify([rest, d?.revision, [...(ui.get(pin.id) ?? [])], host.caps.size]);
+  return JSON.stringify([rest, d, [...(ui.get(pin.id) ?? [])], host.caps.size, theme()]);
 }
 
 /** Renders one pin again, keeping focus and caret in the box they were in. */

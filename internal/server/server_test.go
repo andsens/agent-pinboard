@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -167,6 +169,31 @@ func TestGuidanceLengths(t *testing.T) {
 	}
 	if !strings.Contains(Description("pin_html"), "pinboard.submit") {
 		t.Error("pin_html should hold the callback API")
+	}
+}
+
+// The pin_html description tells agents the CSP the view puts in the frame, the value cap of the core and the shape
+// of the answer they get back.
+func TestPinHTMLGuidanceMatchesView(t *testing.T) {
+	src, err := os.ReadFile("../../web/src/frame.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?s)export const CSP =\s*"([^"]+)"`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("no CSP in web/src/frame.ts")
+	}
+	d := Description("pin_html")
+	if !strings.Contains(d, string(m[1])) {
+		t.Errorf("pin_html should give the CSP of the frame, %s", m[1])
+	}
+	if pinboard.ValueBytesMax != 16<<10 || !strings.Contains(string(src), "VALUE_BYTES_MAX = 16 << 10") || !strings.Contains(d, "16 kB") {
+		t.Error("the value cap differs between core, view and pin_html")
+	}
+	for _, want := range []string{"pinboard.save", "pinboard.on(\"theme\"", "onclick", "Value:", "board_take"} {
+		if !strings.Contains(d, want) {
+			t.Errorf("pin_html lacks %q", want)
+		}
 	}
 }
 
