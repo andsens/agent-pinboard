@@ -1,0 +1,874 @@
+package pinboard
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Store keeps every board in memory and in a file of its own under <state>/boards (contracts section 3). One mutex
+// guards everything: boards are small and writes are rare.
+type Store struct {
+	mu     sync.Mutex
+	dir    string
+	boards map[string]*Board
+	// stash holds, per board, the pins with answers as they were before the latest flush that took any, so unflush
+	// can put back what a failed send lost. Memory only: a send fails within seconds of its flush.
+	stash map[string]map[string]*Pin
+
+	// OnChange is called after every change to a board, with list set when a board was created, deleted, renamed or
+	// changed owner. It runs under the store lock and must not block.
+	OnChange func(board string, list bool)
+	// Now gives the current time; tests replace it
+	Now func() time.Time
+}
+
+// Open reads every board under <state>/boards, creating the directory when missing
+func Open(state string) (*Store, error) {
+	dir := filepath.Join(state, "boards")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	s := &Store{
+		dir:    dir,
+		boards: map[string]*Board{},
+		stash:  map[string]map[string]*Pin{},
+		Now:    func() time.Time { return time.Now().UTC().Truncate(time.Second) },
+	}
+	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			return nil, err
+		}
+		var b Board
+		if err := json.Unmarshal(data, &b); err != nil {
+			log.Printf("agent-pinboard: skipping %s: %v", f, err)
+			continue
+		}
+		if b.ID+".json" != filepath.Base(f) {
+			log.Printf("agent-pinboard: skipping %s: it holds board %q", f, b.ID)
+			continue
+		}
+		for _, p := range b.Pins {
+			b.LastPin = max(b.LastPin, pinNumber(p.ID))
+		}
+		if b.Pins == nil {
+			b.Pins = []*Pin{}
+		}
+		s.boards[b.ID] = &b
+	}
+	return s, nil
+}
+
+func pinNumber(id string) int {
+	n, _ := strconv.Atoi(strings.TrimPrefix(id, "p"))
+	return n
+}
+
+func clone[T any](v *T) *T {
+	data, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	out := new(T)
+	if err := json.Unmarshal(data, out); err != nil {
+		panic(err)
+	}
+	return out
+}
+
+// writeAtomic writes a file beside its final place, syncs it, renames it over the old one and syncs the directory
+func writeAtomic(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp) // a no-op after the rename
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
+}
+
+func (s *Store) boardFile(id string) string { return filepath.Join(s.dir, id+".json") }
+func (s *Store) imageDir(id string) string  { return filepath.Join(s.dir, id) }
+
+// changed saves a board and reports the change
+func (s *Store) changed(b *Board, list bool) error {
+	b.UpdatedAt = s.Now()
+	data, err := json.MarshalIndent(b, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := writeAtomic(s.boardFile(b.ID), append(data, '\n')); err != nil {
+		return fmt.Errorf("saving board %s: %w", b.ID, err)
+	}
+	s.notify(b.ID, list)
+	return nil
+}
+
+func (s *Store) notify(id string, list bool) {
+	if s.OnChange != nil {
+		s.OnChange(id, list)
+	}
+}
+
+func (s *Store) ownerBoard(agent string) *Board {
+	if agent == "" {
+		return nil
+	}
+	for _, b := range s.boards {
+		if b.Owner == agent {
+			return b
+		}
+	}
+	return nil
+}
+
+func (s *Store) board(id string) (*Board, error) {
+	b := s.boards[id]
+	if b == nil {
+		return nil, notFound("no board %s", id)
+	}
+	return b, nil
+}
+
+func findPin(b *Board, id string) (int, *Pin) {
+	for i, p := range b.Pins {
+		if p.ID == id {
+			return i, p
+		}
+	}
+	return -1, nil
+}
+
+func (s *Store) pin(board, pin string) (*Board, *Pin, error) {
+	b, err := s.board(board)
+	if err != nil {
+		return nil, nil, err
+	}
+	_, p := findPin(b, pin)
+	if p == nil {
+		return nil, nil, notFound("no pin %s on board %s", pin, board)
+	}
+	return b, p, nil
+}
+
+const idChars = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+func (s *Store) newBoard(owner string) *Board {
+	for {
+		raw := make([]byte, 6)
+		rand.Read(raw)
+		id := []byte("b-")
+		for _, c := range raw {
+			id = append(id, idChars[int(c)%len(idChars)])
+		}
+		if s.boards[string(id)] == nil {
+			now := s.Now()
+			b := &Board{ID: string(id), Owner: owner, CreatedAt: now, UpdatedAt: now, Pins: []*Pin{}}
+			s.boards[b.ID] = b
+			return b
+		}
+	}
+}
+
+func (s *Store) deleteLocked(b *Board) error {
+	delete(s.boards, b.ID)
+	delete(s.stash, b.ID)
+	err := os.Remove(s.boardFile(b.ID))
+	if os.IsNotExist(err) {
+		err = nil
+	}
+	if e := os.RemoveAll(s.imageDir(b.ID)); err == nil {
+		err = e
+	}
+	s.notify(b.ID, true)
+	return err
+}
+
+// List gives every board, newest update first
+func (s *Store) List() []Summary {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []Summary{}
+	for _, b := range s.boards {
+		sum := Summary{ID: b.ID, Owner: b.Owner, Name: b.Name, Pins: len(b.Pins), UpdatedAt: b.UpdatedAt}
+		for _, p := range b.Pins {
+			if p.Answer != nil {
+				sum.Queued++
+			}
+		}
+		out = append(out, sum)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].UpdatedAt.Equal(out[j].UpdatedAt) {
+			return out[i].UpdatedAt.After(out[j].UpdatedAt)
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+// Get gives a copy of a board
+func (s *Store) Get(id string) (*Board, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.board(id)
+	if err != nil {
+		return nil, err
+	}
+	return clone(b), nil
+}
+
+// OwnedBy gives the ID of the board an agent owns, or ""
+func (s *Store) OwnedBy(agent string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if b := s.ownerBoard(agent); b != nil {
+		return b.ID
+	}
+	return ""
+}
+
+// Delete removes a board with its file and attachments
+func (s *Store) Delete(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.board(id)
+	if err != nil {
+		return err
+	}
+	return s.deleteLocked(b)
+}
+
+// readImages reads the image files of fresh attachments (those with a path), checking type and size
+func readImages(atts []Attachment) ([][]byte, error) {
+	out := make([][]byte, len(atts))
+	for i, a := range atts {
+		if a.Type != "image" || a.Path == "" {
+			continue
+		}
+		f := fmt.Sprintf("attachments[%d].path", i)
+		if !filepath.IsAbs(a.Path) {
+			return nil, invalid("%s: an absolute path", f)
+		}
+		st, err := os.Stat(a.Path)
+		if err != nil {
+			return nil, invalid("%s: %v", f, err)
+		}
+		if st.Size() > ImageBytesMax {
+			return nil, invalid("%s: at most %d bytes (got %d)", f, ImageBytesMax, st.Size())
+		}
+		data, err := os.ReadFile(a.Path)
+		if err != nil {
+			return nil, invalid("%s: %v", f, err)
+		}
+		switch http.DetectContentType(data) {
+		case "image/png", "image/jpeg", "image/webp", "image/gif":
+		default:
+			return nil, invalid("%s: a PNG, JPEG, WebP or GIF file", f)
+		}
+		out[i] = data
+	}
+	return out, nil
+}
+
+func (s *Store) writeImages(b *Board, pin string, atts []Attachment, imgs [][]byte) error {
+	for i, data := range imgs {
+		if data == nil {
+			continue
+		}
+		if err := os.MkdirAll(s.imageDir(b.ID), 0o700); err != nil {
+			return err
+		}
+		if err := writeAtomic(filepath.Join(s.imageDir(b.ID), fmt.Sprintf("%s.%d", pin, i)), data); err != nil {
+			return err
+		}
+		atts[i].Path = ""
+		atts[i].Size = int64(len(data))
+	}
+	return nil
+}
+
+// gcImages removes image files of pins that are neither on the board nor in the stash
+func (s *Store) gcImages(b *Board) {
+	files, _ := os.ReadDir(s.imageDir(b.ID))
+	for _, f := range files {
+		pin, _, _ := strings.Cut(f.Name(), ".")
+		if _, p := findPin(b, pin); p == nil && s.stash[b.ID][pin] == nil {
+			os.Remove(filepath.Join(s.imageDir(b.ID), f.Name()))
+		}
+	}
+}
+
+// AttachmentFile gives the path of the stored image of attachment n of a pin
+func (s *Store) AttachmentFile(board, pin string, n int) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, p, err := s.pin(board, pin)
+	if err != nil {
+		return "", err
+	}
+	if n < 0 || n >= len(p.Attachments) || p.Attachments[n].Type != "image" {
+		return "", notFound("pin %s has no image attachment %d", pin, n)
+	}
+	return filepath.Join(s.imageDir(board), fmt.Sprintf("%s.%d", pin, n)), nil
+}
+
+// AddPin pins a content on the board of an agent, creating the board when the agent owns none
+func (s *Store) AddPin(agent, kind string, c Content, name string) (board, pin string, err error) {
+	if err := ValidateContent(kind, &c); err != nil {
+		return "", "", err
+	}
+	if err := capText("name", name, NameMax); err != nil {
+		return "", "", err
+	}
+	imgs, err := readImages(c.Attachments)
+	if err != nil {
+		return "", "", err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b := s.ownerBoard(agent)
+	created := b == nil
+	if created {
+		b = s.newBoard(agent)
+	}
+	b.LastPin++
+	id := fmt.Sprintf("p%d", b.LastPin)
+	if err := s.writeImages(b, id, c.Attachments, imgs); err != nil {
+		return "", "", err
+	}
+	now := s.Now()
+	b.Pins = append(b.Pins, &Pin{
+		ID: id, Kind: kind, Content: c, From: From{Agent: agent, Name: name},
+		CreatedAt: now, UpdatedAt: now, Revision: 1,
+	})
+	return b.ID, id, s.changed(b, created)
+}
+
+func (s *Store) agentBoard(agent string) (*Board, error) {
+	b := s.ownerBoard(agent)
+	if b == nil {
+		return nil, notFound("you own no board; pin something or claim one with board_claim")
+	}
+	return b, nil
+}
+
+// UpdatePin replaces the given content fields of a pin (pin_update). stale reports a draft or queued answer
+// written against an older revision.
+func (s *Store) UpdatePin(agent, pin string, fields map[string]json.RawMessage) (rev int, stale bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.agentBoard(agent)
+	if err != nil {
+		return 0, false, err
+	}
+	_, p := findPin(b, pin)
+	if p == nil {
+		return 0, false, notFound("no pin %s on board %s", pin, b.ID)
+	}
+	if p.Kind == KindLeak {
+		return 0, false, invalid("%s is a leak: only the user removes or changes a leak, by acknowledging it", pin)
+	}
+	if len(fields) == 0 {
+		return 0, false, invalid("give at least one field to change")
+	}
+	c := clone(&p.Content)
+	if err := ParseContent(p.Kind, fields, c); err != nil {
+		return 0, false, err
+	}
+	if err := ValidateContent(p.Kind, c); err != nil {
+		return 0, false, err
+	}
+	imgs, err := readImages(c.Attachments)
+	if err != nil {
+		return 0, false, err
+	}
+	if err := s.writeImages(b, p.ID, c.Attachments, imgs); err != nil {
+		return 0, false, err
+	}
+	p.Previous = &Previous{Revision: p.Revision, Content: p.Content}
+	p.Content = *c
+	p.Revision++
+	p.Changed = p.Kind != KindStatus
+	p.Rephrase = nil
+	p.UpdatedAt = s.Now()
+	if p.Draft != nil && p.Draft.Choice != "" && option(p, p.Draft.Choice) == nil {
+		p.Draft.Choice = ""
+	}
+	stale = (p.Draft != nil && p.Draft.Revision < p.Revision) || (p.Answer != nil && p.Answer.Revision < p.Revision)
+	return p.Revision, stale, s.changed(b, false)
+}
+
+// RemovePins retracts pins of the board of an agent (pin_remove), handing over their queued answers. A leak among
+// them refuses the whole call.
+func (s *Store) RemovePins(agent string, ids []string, reason string) (removed []string, answers []AnswerOut, missing []string, err error) {
+	if err := capText("reason", reason, ReasonMax); err != nil {
+		return nil, nil, nil, err
+	}
+	if len(ids) == 0 {
+		return nil, nil, nil, invalid("pins: give at least one pin ID")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.agentBoard(agent)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for _, id := range ids {
+		if _, p := findPin(b, id); p != nil && p.Kind == KindLeak {
+			return nil, nil, nil, invalid("%s is a leak: only the user removes a leak, by acknowledging it", id)
+		}
+	}
+	for _, id := range ids {
+		i, p := findPin(b, id)
+		if p == nil {
+			missing = append(missing, id)
+			continue
+		}
+		if p.Answer != nil {
+			answers = append(answers, answerOut(p))
+		}
+		b.Pins = append(b.Pins[:i], b.Pins[i+1:]...)
+		removed = append(removed, id)
+	}
+	if len(removed) > 0 {
+		log.Printf("agent-pinboard: %s removed %s from %s: %s", agent, strings.Join(removed, " "), b.ID, reason)
+		s.gcImages(b)
+		err = s.changed(b, false)
+	}
+	return removed, answers, missing, err
+}
+
+func answerOut(p *Pin) AnswerOut {
+	a := p.Answer
+	out := AnswerOut{
+		Pin: p.ID, Kind: p.Kind, Summary: p.Summary, Action: a.Action, Revision: a.Revision,
+		PinRevision: p.Revision, Choice: a.Choice, Text: a.Text, Output: a.Output, Value: a.Value, Source: p.Source,
+	}
+	if o := option(p, a.Choice); o != nil {
+		out.Label = o.Label
+	} else if p.Previous != nil {
+		// the option went in an update after the user picked it
+		for _, o := range p.Previous.Options {
+			if o.ID == a.Choice {
+				out.Label = o.Label
+			}
+		}
+	}
+	return out
+}
+
+// takeLocked takes answers out of the queue of a board (contracts section 4): those of pins for which pick is true,
+// at most limit of them when limit > 0, in board order. Answered pins leave the board; a rephrase stays with
+// rephrase set. stash keeps what was taken for unflush (Go only). The caller saves.
+func (s *Store) takeLocked(b *Board, pick func(*Pin) bool, limit int, stash bool) []AnswerOut {
+	var answers []AnswerOut
+	stashed := map[string]*Pin{}
+	now := s.Now()
+	kept := b.Pins[:0]
+	for _, p := range b.Pins {
+		if p.Answer == nil || !pick(p) || (limit > 0 && len(answers) >= limit) {
+			kept = append(kept, p)
+			continue
+		}
+		answers = append(answers, answerOut(p))
+		stashed[p.ID] = clone(p)
+		if p.Answer.Action == "rephrase" {
+			p.Rephrase = &Rephrase{Note: p.Answer.Text, At: now}
+			p.Answer = nil
+			kept = append(kept, p)
+		}
+	}
+	for i := len(kept); i < len(b.Pins); i++ {
+		b.Pins[i] = nil
+	}
+	b.Pins = kept
+	if len(answers) > 0 {
+		if stash {
+			s.stash[b.ID] = stashed
+		} else {
+			// an agent took these: nothing it took can come back through unflush
+			for id := range stashed {
+				delete(s.stash[b.ID], id)
+			}
+		}
+		b.FlushedAt = &now
+		s.gcImages(b)
+	}
+	return answers
+}
+
+func all(*Pin) bool { return true }
+
+// Flush takes the queue out of a board for Go
+func (s *Store) Flush(board string) (text string, answers []AnswerOut, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.board(board)
+	if err != nil {
+		return "", nil, err
+	}
+	answers = s.takeLocked(b, all, 0, true)
+	if len(answers) == 0 {
+		return "", []AnswerOut{}, nil
+	}
+	return FlushText(b.ID, answers), answers, s.changed(b, false)
+}
+
+// Unflush puts answers back after a failed send, for pins without a newer answer. Pins the flush took off the board
+// come back in their place from the stash of that flush.
+func (s *Store) Unflush(board string, answers []AnswerOut) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.board(board)
+	if err != nil {
+		return 0, err
+	}
+	stash := s.stash[b.ID]
+	n := 0
+	for _, a := range answers {
+		st := stash[a.Pin]
+		_, p := findPin(b, a.Pin)
+		switch {
+		case p == nil && st != nil:
+			pos := sort.Search(len(b.Pins), func(i int) bool { return pinNumber(b.Pins[i].ID) > pinNumber(st.ID) })
+			b.Pins = append(b.Pins[:pos], append([]*Pin{st}, b.Pins[pos:]...)...)
+		case p == nil || p.Answer != nil:
+			continue
+		case st != nil && st.Answer != nil:
+			p.Answer = st.Answer
+			if st.Answer.Action == "rephrase" {
+				p.Rephrase = st.Rephrase
+			}
+		default:
+			r := &Reply{Revision: a.Revision, Action: a.Action, Choice: a.Choice, Text: a.Text, Output: a.Output, Value: a.Value}
+			if validateReply(p, r, true) != nil {
+				continue
+			}
+			now := s.Now()
+			r.At = &now
+			p.Answer = r
+			if r.Action == "rephrase" {
+				p.Rephrase = nil
+			}
+		}
+		delete(stash, a.Pin)
+		n++
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	return n, s.changed(b, false)
+}
+
+// ReadResult is the answer of board_read
+type ReadResult struct {
+	Board  *string    `json:"board"`
+	Name   string     `json:"name,omitempty"`
+	Pins   []PinBrief `json:"pins,omitempty"`
+	Queued int        `json:"queued"`
+}
+
+// Read gives the board of an agent without taking anything out of the queue (board_read)
+func (s *Store) Read(agent string) (ReadResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b := s.ownerBoard(agent)
+	if b == nil {
+		return ReadResult{}, nil
+	}
+	out := ReadResult{Board: &b.ID, Name: b.Name}
+	for _, p := range b.Pins {
+		out.Pins = append(out.Pins, PinBrief{
+			ID: p.ID, Kind: p.Kind, Summary: p.Summary, Revision: p.Revision,
+			Queued: p.Answer != nil, Draft: p.Draft != nil, Rephrase: p.Rephrase,
+		})
+		if p.Answer != nil {
+			out.Queued++
+		}
+	}
+	return out, nil
+}
+
+// TakeResult is the answer of board_take
+type TakeResult struct {
+	Board   *string     `json:"board"`
+	Answers []AnswerOut `json:"answers"`
+	Missing []string    `json:"missing,omitempty"`
+	Left    int         `json:"left"`
+}
+
+// Take hands queued answers of the board of an agent over once (board_take): those of pins (all when empty), at
+// most count of them when count > 0, in board order. Pins listed without a queued answer come back in missing.
+func (s *Store) Take(agent string, pins []string, count int) (TakeResult, error) {
+	if count < 0 {
+		return TakeResult{}, invalid("count: 0 or more")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b := s.ownerBoard(agent)
+	if b == nil {
+		return TakeResult{Answers: []AnswerOut{}}, nil
+	}
+	pick := all
+	var missing []string
+	if len(pins) > 0 {
+		want := map[string]bool{}
+		for _, id := range pins {
+			if _, p := findPin(b, id); p == nil || p.Answer == nil {
+				missing = append(missing, id)
+			}
+			want[id] = true
+		}
+		pick = func(p *Pin) bool { return want[p.ID] }
+	}
+	answers := s.takeLocked(b, pick, count, false)
+	out := TakeResult{Board: &b.ID, Answers: answers, Missing: missing}
+	if out.Answers == nil {
+		out.Answers = []AnswerOut{}
+	}
+	for _, p := range b.Pins {
+		if p.Answer != nil {
+			out.Left++
+		}
+	}
+	if len(answers) > 0 {
+		return out, s.changed(b, false)
+	}
+	return out, nil
+}
+
+// PutDraft stores what the user typed and hasn't sent
+func (s *Store) PutDraft(board, pin string, r Reply) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, p, err := s.pin(board, pin)
+	if err != nil {
+		return err
+	}
+	r.At = nil
+	if err := validateReply(p, &r, false); err != nil {
+		return err
+	}
+	if err := fixRevision(p, &r); err != nil {
+		return err
+	}
+	p.Draft = &r
+	return s.changed(b, false)
+}
+
+func fixRevision(p *Pin, r *Reply) error {
+	if r.Revision == 0 {
+		r.Revision = p.Revision
+	}
+	if r.Revision < 1 || r.Revision > p.Revision {
+		return invalid("revision: between 1 and %d", p.Revision)
+	}
+	return nil
+}
+
+// DeleteDraft drops a draft
+func (s *Store) DeleteDraft(board, pin string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, p, err := s.pin(board, pin)
+	if err != nil {
+		return err
+	}
+	if p.Draft == nil {
+		return nil
+	}
+	p.Draft = nil
+	return s.changed(b, false)
+}
+
+// PutAnswer queues an answer, replacing a queued one, and clears the draft
+func (s *Store) PutAnswer(board, pin string, r Reply) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, p, err := s.pin(board, pin)
+	if err != nil {
+		return err
+	}
+	if err := validateReply(p, &r, true); err != nil {
+		return err
+	}
+	if err := fixRevision(p, &r); err != nil {
+		return err
+	}
+	now := s.Now()
+	r.At = &now
+	p.Answer = &r
+	p.Draft = nil
+	p.Changed = false
+	return s.changed(b, false)
+}
+
+// DeleteAnswer takes a queued answer back and makes it the draft again
+func (s *Store) DeleteAnswer(board, pin string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, p, err := s.pin(board, pin)
+	if err != nil {
+		return err
+	}
+	if p.Answer == nil {
+		return nil
+	}
+	a := p.Answer
+	p.Draft = &Reply{Revision: a.Revision, Choice: a.Choice, Text: a.Text, Output: a.Output, Value: a.Value}
+	p.Answer = nil
+	return s.changed(b, false)
+}
+
+// Seen clears the highlight of a pin
+func (s *Store) Seen(board, pin string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, p, err := s.pin(board, pin)
+	if err != nil {
+		return err
+	}
+	if !p.Changed {
+		return nil
+	}
+	p.Changed = false
+	return s.changed(b, false)
+}
+
+// setOwnerLocked moves a board to an agent by the rules of a claim (contracts section 3); "" leaves it unowned
+func (s *Store) setOwnerLocked(b *Board, agent string) (prev string, err error) {
+	if b.Owner == agent {
+		return "", nil
+	}
+	if other := s.ownerBoard(agent); other != nil {
+		if len(other.Pins) > 0 {
+			return "", conflict("agent %s owns board %s with %d pins; it can't take another board", agent, other.ID, len(other.Pins))
+		}
+		if err := s.deleteLocked(other); err != nil {
+			return "", err
+		}
+	}
+	prev = b.Owner
+	b.Owner = agent
+	return prev, s.changed(b, true)
+}
+
+// SetOwner claims or transfers a board for the API; agent "" leaves it without an owner
+func (s *Store) SetOwner(board, agent string) (*Board, error) {
+	if err := capText("agent", agent, AgentMax); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.board(board)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.setOwnerLocked(b, agent); err != nil {
+		return nil, err
+	}
+	return clone(b), nil
+}
+
+// ClaimResult is the answer of board_claim
+type ClaimResult struct {
+	Board string `json:"board"`
+	Name  string `json:"name,omitempty"`
+	Pins  int    `json:"pins"`
+	From  string `json:"from,omitempty"`
+}
+
+// Claim takes over a board (board_claim). Without a board ID it creates the board of the agent, or names it.
+func (s *Store) Claim(agent, board, name string) (ClaimResult, error) {
+	if err := capText("name", name, BoardNameMax); err != nil {
+		return ClaimResult{}, err
+	}
+	if strings.ContainsAny(name, "\r\n") {
+		return ClaimResult{}, invalid("name: one line, no line breaks")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var b *Board
+	var prev string
+	list := false
+	if board == "" {
+		b = s.ownerBoard(agent)
+		if b == nil {
+			b = s.newBoard(agent)
+			list = true
+		}
+	} else {
+		var err error
+		if b, err = s.board(board); err != nil {
+			return ClaimResult{}, err
+		}
+		if prev, err = s.setOwnerLocked(b, agent); err != nil {
+			return ClaimResult{}, err
+		}
+	}
+	if name != "" && name != b.Name {
+		b.Name = name
+		list = true
+	}
+	if list {
+		if err := s.changed(b, true); err != nil {
+			return ClaimResult{}, err
+		}
+	}
+	return ClaimResult{Board: b.ID, Name: b.Name, Pins: len(b.Pins), From: prev}, nil
+}
+
+// Transfer hands the board of an agent to another agent (board_transfer)
+func (s *Store) Transfer(agent, to string) (string, error) {
+	if strings.TrimSpace(to) == "" {
+		return "", invalid("agent: required")
+	}
+	if err := capText("agent", to, AgentMax); err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.agentBoard(agent)
+	if err != nil {
+		return "", err
+	}
+	if _, err := s.setOwnerLocked(b, to); err != nil {
+		return "", err
+	}
+	return b.ID, nil
+}

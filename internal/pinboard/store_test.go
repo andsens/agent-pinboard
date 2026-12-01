@@ -1,0 +1,485 @@
+package pinboard
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const me = "agent-1"
+
+func open(t *testing.T) (*Store, string) {
+	t.Helper()
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, dir
+}
+
+// must gives v, failing the test run on err (Go passes a multi-value call only as the whole argument list)
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+func ok(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func refused(t *testing.T, err error, want string) {
+	t.Helper()
+	var pe *Error
+	if !errors.As(err, &pe) {
+		t.Fatalf("want a refusal containing %q, got %v", want, err)
+	}
+	if !strings.Contains(pe.Msg, want) {
+		t.Fatalf("want a refusal containing %q, got %q", want, pe.Msg)
+	}
+}
+
+func pin(t *testing.T, s *Store, agent, kind string, c Content) (string, string) {
+	t.Helper()
+	b, p, err := s.AddPin(agent, kind, c, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b, p
+}
+
+func decision(summary string) Content {
+	return Content{Summary: summary, Options: []Option{{ID: "a", Label: "A"}, {ID: "b", Label: "B"}}}
+}
+
+func fields(t *testing.T, v map[string]any) map[string]json.RawMessage {
+	out := map[string]json.RawMessage{}
+	for k, x := range v {
+		data, err := json.Marshal(x)
+		ok(t, err)
+		out[k] = data
+	}
+	return out
+}
+
+func pinIDs(b *Board) []string {
+	var ids []string
+	for _, p := range b.Pins {
+		ids = append(ids, p.ID)
+	}
+	return ids
+}
+
+func TestQueueAndFlush(t *testing.T) {
+	s, _ := open(t)
+	board, p1 := pin(t, s, me, KindDecision, decision("Which one?"))
+	_, p2 := pin(t, s, me, KindDecision, decision("Unanswered"))
+	_, p3 := pin(t, s, me, KindStatus, Content{Summary: "3/5 green"})
+	ok(t, s.PutDraft(board, p1, Reply{Text: "maybe a"}))
+	ok(t, s.PutAnswer(board, p1, Reply{Action: "answer", Choice: "a", Text: "A, keep it simple"}))
+	ok(t, s.PutAnswer(board, p3, Reply{Action: "dismiss"}))
+
+	b := must(s.Get(board))
+	if b.Pins[0].Draft != nil || b.Pins[0].Answer == nil || b.Pins[0].Answer.At == nil {
+		t.Fatalf("answer should clear the draft and be queued: %+v", b.Pins[0])
+	}
+	if l := s.List(); l[0].Queued != 2 || l[0].Pins != 3 {
+		t.Fatalf("list: %+v", l)
+	}
+
+	text, answers, err := s.Flush(board)
+	ok(t, err)
+	if len(answers) != 2 || answers[0].Pin != p1 || answers[0].Label != "A" || answers[1].Pin != p3 {
+		t.Fatalf("answers: %+v", answers)
+	}
+	want := "Pinboard answers (2), board " + board + ":\n\n" +
+		"p1 decision \"Which one?\": answer\nOption: A\n> A, keep it simple\n\n" +
+		"p3 status \"3/5 green\": dismiss\n\nThe rest of the board: board_read.\n"
+	if text != want {
+		t.Fatalf("flush text:\n%s\nwant:\n%s", text, want)
+	}
+	b = must(s.Get(board))
+	if got := pinIDs(b); len(got) != 1 || got[0] != p2 {
+		t.Fatalf("answered pins should leave, unanswered stay: %v", got)
+	}
+	if b.FlushedAt == nil {
+		t.Fatal("flush time not recorded")
+	}
+	text, answers, err = s.Flush(board)
+	ok(t, err)
+	if text != "" || len(answers) != 0 {
+		t.Fatalf("second flush should be empty: %q %v", text, answers)
+	}
+}
+
+func TestReadAndTake(t *testing.T) {
+	s, _ := open(t)
+	if r := must(s.Read(me)); r.Board != nil || r.Pins != nil {
+		t.Fatalf("no board: %+v", r)
+	}
+	board, p1 := pin(t, s, me, KindTask, Content{Summary: "Rebuild", Command: "make", Paste: true})
+	_, p2 := pin(t, s, me, KindDecision, decision("Later"))
+	_, p3 := pin(t, s, me, KindDecision, decision("Third"))
+	_, p4 := pin(t, s, me, KindDecision, decision("Fourth"))
+	ok(t, s.PutAnswer(board, p1, Reply{Action: "done", Output: "built\nok"}))
+	ok(t, s.PutDraft(board, p2, Reply{Choice: "b"}))
+	ok(t, s.PutAnswer(board, p3, Reply{Action: "answer", Choice: "a"}))
+	ok(t, s.PutAnswer(board, p4, Reply{Action: "rephrase", Text: "shorter"}))
+
+	// reading consumes nothing
+	for range 2 {
+		r := must(s.Read(me))
+		if *r.Board != board || r.Queued != 3 || len(r.Pins) != 4 || !r.Pins[0].Queued || !r.Pins[1].Draft || r.Pins[1].Queued {
+			t.Fatalf("read: %+v", r)
+		}
+	}
+
+	// take one by pin ID, then one by count
+	tk := must(s.Take(me, []string{p3, p2}, 0))
+	if len(tk.Answers) != 1 || tk.Answers[0].Pin != p3 || tk.Left != 2 || len(tk.Missing) != 1 || tk.Missing[0] != p2 {
+		t.Fatalf("take by pin: %+v", tk)
+	}
+	tk = must(s.Take(me, nil, 1))
+	if len(tk.Answers) != 1 || tk.Answers[0].Pin != p1 || tk.Answers[0].Output != "built\nok" || tk.Left != 1 {
+		t.Fatalf("take by count: %+v", tk)
+	}
+	tk = must(s.Take(me, nil, 0))
+	if len(tk.Answers) != 1 || tk.Answers[0].Action != "rephrase" || tk.Left != 0 {
+		t.Fatalf("take the rest: %+v", tk)
+	}
+	if got := strings.Join(pinIDs(must(s.Get(board))), " "); got != p2+" "+p4 {
+		t.Fatalf("taken pins leave, a rephrase stays: %s", got)
+	}
+	if tk = must(s.Take(me, nil, 0)); len(tk.Answers) != 0 {
+		t.Fatal("an answer is taken once")
+	}
+	// Go after an agent take: nothing the agent took can come back
+	if _, answers, _ := s.Flush(board); len(answers) != 0 {
+		t.Fatal("queue should be empty")
+	}
+	if n := must(s.Unflush(board, []AnswerOut{{Pin: p3, Action: "answer", Choice: "a", Revision: 1}})); n != 0 {
+		t.Fatal("no requeuing of what an agent took")
+	}
+}
+
+func TestFlushTextMarksStaleAndSource(t *testing.T) {
+	text := FlushText("b-1", []AnswerOut{{
+		Pin: "p6", Kind: KindQuestion, Summary: "Keep?", Action: "answer", Revision: 1, PinRevision: 2,
+		Text: "Keep,\nbut grey", Source: &Source{Agent: "w1", Name: "Worker"},
+	}, {
+		Pin: "p7", Kind: KindHTML, Summary: "Pick", Action: "answer", Revision: 1, PinRevision: 1,
+		Value: json.RawMessage(`[ "x" ]`),
+	}})
+	for _, want := range []string{
+		`p6 question "Keep?" (relayed from w1, Worker): answer`,
+		"> Keep,\n> but grey\n(answered against revision 1, now 2)\n",
+		"Value:\n> [\"x\"]\n",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("flush text lacks %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestRephraseWithDraft(t *testing.T) {
+	s, _ := open(t)
+	board, p := pin(t, s, me, KindDecision, decision("Unclear question"))
+	ok(t, s.PutAnswer(board, p, Reply{Action: "rephrase", Text: "What would v1 lose?"}))
+	_, answers, err := s.Flush(board)
+	ok(t, err)
+	if len(answers) != 1 || answers[0].Action != "rephrase" || answers[0].Text != "What would v1 lose?" {
+		t.Fatalf("answers: %+v", answers)
+	}
+	b := must(s.Get(board))
+	if len(b.Pins) != 1 || b.Pins[0].Rephrase == nil || b.Pins[0].Rephrase.Note != "What would v1 lose?" {
+		t.Fatalf("rephrase should stay with the note: %+v", b.Pins[0])
+	}
+	// the user starts typing against the old wording
+	ok(t, s.PutDraft(board, p, Reply{Text: "Half typed", Choice: "a"}))
+
+	rev, stale, err := s.UpdatePin(me, p, fields(t, map[string]any{"summary": "Clear question"}))
+	ok(t, err)
+	if rev != 2 || !stale {
+		t.Fatalf("rev %d stale %v", rev, stale)
+	}
+	b = must(s.Get(board))
+	q := b.Pins[0]
+	if q.ID != p || q.Summary != "Clear question" || !q.Changed || q.Rephrase != nil {
+		t.Fatalf("updated pin: %+v", q)
+	}
+	if q.Previous == nil || q.Previous.Revision != 1 || q.Previous.Summary != "Unclear question" || len(q.Previous.Options) != 2 {
+		t.Fatalf("previous: %+v", q.Previous)
+	}
+	if q.Draft == nil || q.Draft.Revision != 1 || q.Draft.Text != "Half typed" {
+		t.Fatalf("draft should be kept against revision 1: %+v", q.Draft)
+	}
+	if len(q.Options) != 2 {
+		t.Fatal("options not given should stay")
+	}
+	ok(t, s.Seen(board, p))
+	if must(s.Get(board)).Pins[0].Changed {
+		t.Fatal("seen should clear changed")
+	}
+}
+
+func TestQueuedAnswerSurvivesUpdate(t *testing.T) {
+	s, _ := open(t)
+	board, p := pin(t, s, me, KindApproval, Content{Summary: "Bind it", Attachments: []Attachment{{Name: "d", Type: "diff", Content: "+x"}}})
+	ok(t, s.PutAnswer(board, p, Reply{Action: "approve"}))
+	_, stale, err := s.UpdatePin(me, p, fields(t, map[string]any{"detail": "more"}))
+	ok(t, err)
+	if !stale {
+		t.Fatal("queued answer under an update is stale")
+	}
+	text, _, err := s.Flush(board)
+	ok(t, err)
+	if !strings.Contains(text, "(answered against revision 1, now 2)") {
+		t.Fatalf("flush text:\n%s", text)
+	}
+}
+
+func TestStatusUpdateIsNotHighlighted(t *testing.T) {
+	s, _ := open(t)
+	board, p := pin(t, s, me, KindStatus, Content{Summary: "1/5"})
+	for i := 0; i < 3; i++ {
+		_, _, err := s.UpdatePin(me, p, fields(t, map[string]any{"summary": "more"}))
+		ok(t, err)
+	}
+	q := must(s.Get(board)).Pins[0]
+	if q.Revision != 4 || q.Changed {
+		t.Fatalf("status: %+v", q)
+	}
+	_, _, err := s.UpdatePin(me, p, fields(t, map[string]any{"options": []Option{{ID: "a", Label: "A"}}}))
+	refused(t, err, "options: a status pin doesn't take")
+}
+
+func TestLeakRules(t *testing.T) {
+	s, _ := open(t)
+	board, leak := pin(t, s, me, KindLeak, Content{Summary: "Token in the log"})
+	_, other := pin(t, s, me, KindStatus, Content{Summary: "x"})
+
+	_, _, _, err := s.RemovePins(me, []string{other, leak}, "")
+	refused(t, err, "leak")
+	if len(must(s.Get(board)).Pins) != 2 {
+		t.Fatal("a refused remove must change nothing")
+	}
+	_, _, err = s.UpdatePin(me, leak, fields(t, map[string]any{"summary": "never mind"}))
+	refused(t, err, "leak")
+	refused(t, s.PutAnswer(board, leak, Reply{Action: "dismiss"}), "acknowledge")
+
+	ok(t, s.PutAnswer(board, leak, Reply{Action: "acknowledge", Text: "rotated"}))
+	_, _, err = s.Flush(board)
+	ok(t, err)
+	if got := pinIDs(must(s.Get(board))); len(got) != 1 || got[0] != other {
+		t.Fatalf("acknowledged leak should leave: %v", got)
+	}
+}
+
+func TestRemoveHandsOverAnswer(t *testing.T) {
+	s, _ := open(t)
+	board, p1 := pin(t, s, me, KindDecision, decision("One"))
+	_, p2 := pin(t, s, me, KindDecision, decision("Two"))
+	ok(t, s.PutAnswer(board, p1, Reply{Action: "answer", Choice: "b"}))
+	ok(t, s.PutDraft(board, p2, Reply{Text: "x"}))
+	removed, answers, missing, err := s.RemovePins(me, []string{p1, p2, "p99"}, "moot")
+	ok(t, err)
+	if len(removed) != 2 || len(answers) != 1 || answers[0].Choice != "b" || answers[0].Label != "B" || len(missing) != 1 {
+		t.Fatalf("removed %v answers %+v missing %v", removed, answers, missing)
+	}
+	_, p3 := pin(t, s, me, KindStatus, Content{Summary: "x"})
+	if p3 != "p3" {
+		t.Fatalf("pin IDs are never reused: got %s", p3)
+	}
+}
+
+func TestClaimAndTransfer(t *testing.T) {
+	s, _ := open(t)
+	old, p1 := pin(t, s, "old", KindDecision, decision("Q"))
+	ok(t, s.PutAnswer(old, p1, Reply{Action: "answer", Text: "yes"}))
+
+	// a new session with an empty board of its own claims the board of the old one
+	empty := must(s.Claim("new", "", "scratch")).Board
+	r := must(s.Claim("new", old, ""))
+	if r.Board != old || r.From != "old" || r.Pins != 1 {
+		t.Fatalf("claim: %+v", r)
+	}
+	if _, err := s.Get(empty); err == nil {
+		t.Fatal("the empty board of the claimant should be deleted")
+	}
+	b := must(s.Get(old))
+	if b.Owner != "new" || b.Pins[0].Answer == nil {
+		t.Fatalf("board should move whole: %+v", b)
+	}
+	if s.OwnedBy("old") != "" {
+		t.Fatal("old owner owns no board after a claim")
+	}
+	fresh, _ := pin(t, s, "old", KindStatus, Content{Summary: "back"})
+	if fresh == old {
+		t.Fatal("next pin of the old owner creates a new board")
+	}
+
+	// old now owns a board with pins: it can't claim or receive another
+	_, err := s.Claim("old", old, "")
+	refused(t, err, fresh)
+	_, err = s.Transfer("new", "old")
+	refused(t, err, fresh)
+	var pe *Error
+	if errors.As(err, &pe); pe.Status != 409 {
+		t.Fatalf("status %d", pe.Status)
+	}
+
+	to := must(s.Transfer("new", "third"))
+	if to != old || must(s.Get(old)).Owner != "third" || s.OwnedBy("new") != "" {
+		t.Fatal("transfer")
+	}
+	_, err = s.Transfer("new", "x")
+	refused(t, err, "own no board")
+
+	b = must(s.SetOwner(old, ""))
+	if b.Owner != "" || s.OwnedBy("third") != "" {
+		t.Fatal("unowned")
+	}
+	r = must(s.Claim("third", "", "renamed"))
+	if r.Board == old || r.Name != "renamed" {
+		t.Fatalf("claim without board creates one: %+v", r)
+	}
+}
+
+func TestPersistenceAcrossRestart(t *testing.T) {
+	s, dir := open(t)
+	board, p1 := pin(t, s, me, KindDecision, decision("Q"))
+	_, p2 := pin(t, s, me, KindTask, Content{Summary: "Do it"})
+	ok(t, s.PutAnswer(board, p1, Reply{Action: "answer", Choice: "a"}))
+	ok(t, s.PutDraft(board, p2, Reply{Text: "half"}))
+	_, _, _, err := s.RemovePins(me, []string{p2}, "")
+	ok(t, err)
+	must(s.Claim(me, "", "named"))
+
+	files, _ := filepath.Glob(filepath.Join(dir, "boards", "*"))
+	if len(files) != 1 || filepath.Base(files[0]) != board+".json" {
+		t.Fatalf("one file per board, no temporaries: %v", files)
+	}
+
+	s2, err := Open(dir)
+	ok(t, err)
+	b := must(s2.Get(board))
+	if b.Owner != me || b.Name != "named" || len(b.Pins) != 1 || b.Pins[0].Answer == nil || b.Pins[0].Answer.Choice != "a" {
+		t.Fatalf("after restart: %+v", b)
+	}
+	if s2.OwnedBy(me) != board {
+		t.Fatal("ownership lost")
+	}
+	_, p3 := pin(t, s2, me, KindStatus, Content{Summary: "x"})
+	if p3 != "p3" {
+		t.Fatalf("pin counter lost: %s", p3)
+	}
+	text, _, err := s2.Flush(board)
+	ok(t, err)
+	if !strings.Contains(text, "Option: A") {
+		t.Fatalf("queue lost: %q", text)
+	}
+
+	ok(t, s2.Delete(board))
+	if _, err := os.Stat(filepath.Join(dir, "boards", board+".json")); !os.IsNotExist(err) {
+		t.Fatal("delete should remove the file")
+	}
+}
+
+func TestUnflush(t *testing.T) {
+	s, _ := open(t)
+	board, p1 := pin(t, s, me, KindDecision, decision("One"))
+	_, p2 := pin(t, s, me, KindDecision, decision("Two"))
+	_, p3 := pin(t, s, me, KindDecision, decision("Three"))
+	ok(t, s.PutAnswer(board, p1, Reply{Action: "answer", Choice: "a"}))
+	ok(t, s.PutAnswer(board, p2, Reply{Action: "rephrase", Text: "clearer"}))
+	_, answers, err := s.Flush(board)
+	ok(t, err)
+	n := must(s.Unflush(board, answers))
+	if n != 2 {
+		t.Fatalf("restored %d", n)
+	}
+	b := must(s.Get(board))
+	if got := strings.Join(pinIDs(b), " "); got != p1+" "+p2+" "+p3 {
+		t.Fatalf("pins should come back in place: %s", got)
+	}
+	if b.Pins[0].Answer == nil || b.Pins[1].Answer == nil || b.Pins[1].Rephrase != nil {
+		t.Fatalf("answers should be queued again: %+v %+v", b.Pins[0], b.Pins[1])
+	}
+	if n := must(s.Unflush(board, answers)); n != 0 {
+		t.Fatal("a pin with an answer keeps it")
+	}
+}
+
+func TestCaps(t *testing.T) {
+	s, _ := open(t)
+	long := strings.Repeat("x", 161)
+	_, _, err := s.AddPin(me, KindStatus, Content{Summary: long}, "")
+	refused(t, err, "summary: at most 160 characters (got 161)")
+	_, _, err = s.AddPin(me, KindStatus, Content{Summary: strings.Repeat("ø", 160)}, "")
+	ok(t, err) // characters, not bytes
+	_, _, err = s.AddPin(me, KindStatus, Content{Summary: "two\nlines"}, "")
+	refused(t, err, "one line")
+	_, _, err = s.AddPin(me, KindStatus, Content{Summary: "x", Detail: strings.Repeat("x", 4001)}, "")
+	refused(t, err, "detail: at most 4000")
+	opts := make([]Option, 7)
+	for i := range opts {
+		opts[i] = Option{ID: string(rune('a' + i)), Label: "l"}
+	}
+	_, _, err = s.AddPin(me, KindDecision, Content{Summary: "x", Options: opts}, "")
+	refused(t, err, "options: at most 6")
+	_, _, err = s.AddPin(me, KindStatus, Content{Summary: "x", Links: []Link{{Kind: "url", Target: "javascript:alert(1)"}}}, "")
+	refused(t, err, "http or https")
+	_, _, err = s.AddPin(me, KindQuestion, Content{Summary: "x"}, "")
+	refused(t, err, "source: required")
+	_, _, err = s.AddPin(me, KindHTML, Content{Summary: "x", HTML: strings.Repeat("x", 64<<10+1)}, "")
+	refused(t, err, "html: at most 65536 bytes")
+	_, _, err = s.AddPin(me, KindStatus, Content{Summary: "x"}, strings.Repeat("n", 61))
+	refused(t, err, "name: at most 60")
+	err = ParseContent(KindLeak, fields(t, map[string]any{"command": "ls"}), &Content{})
+	refused(t, err, "command: a leak pin doesn't take")
+
+	board, p := pin(t, s, me, KindDecision, decision("Q"))
+	refused(t, s.PutAnswer(board, p, Reply{Action: "answer", Text: strings.Repeat("x", 4001)}), "text: at most 4000")
+	refused(t, s.PutAnswer(board, p, Reply{Action: "answer", Choice: "zzz"}), "isn't an option")
+	refused(t, s.PutAnswer(board, p, Reply{Action: "answer"}), "an option, text or both")
+	refused(t, s.PutAnswer(board, p, Reply{Action: "done"}), "takes answer, rephrase, dismiss")
+	_, h := pin(t, s, me, KindHTML, Content{Summary: "x", HTML: "<p>"})
+	big, _ := json.Marshal(strings.Repeat("x", 16<<10))
+	refused(t, s.PutDraft(board, h, Reply{Value: big}), "value: at most 16384 bytes")
+	ok(t, s.PutAnswer(board, h, Reply{Action: "answer", Value: json.RawMessage(`["a"]`)}))
+}
+
+func TestImageAttachment(t *testing.T) {
+	s, dir := open(t)
+	img := filepath.Join(t.TempDir(), "shot.png")
+	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 100)...)
+	ok(t, os.WriteFile(img, png, 0o600))
+	board, p := pin(t, s, me, KindApproval, Content{Summary: "Look", Attachments: []Attachment{{Name: "shot", Type: "image", Path: img}}})
+	a := must(s.Get(board)).Pins[0].Attachments[0]
+	if a.Path != "" || a.Size != int64(len(png)) {
+		t.Fatalf("attachment: %+v", a)
+	}
+	path := must(s.AttachmentFile(board, p, 0))
+	if got, _ := os.ReadFile(path); len(got) != len(png) || !strings.HasPrefix(path, filepath.Join(dir, "boards", board)) {
+		t.Fatalf("stored image at %s", path)
+	}
+	txt := filepath.Join(t.TempDir(), "x.png")
+	ok(t, os.WriteFile(txt, []byte("not an image"), 0o600))
+	_, _, err := s.AddPin(me, KindApproval, Content{Summary: "x", Attachments: []Attachment{{Name: "x", Type: "image", Path: txt}}}, "")
+	refused(t, err, "PNG, JPEG, WebP or GIF")
+
+	ok(t, s.PutAnswer(board, p, Reply{Action: "approve"}))
+	_, _, err = s.Flush(board)
+	ok(t, err)
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal("image should stay while the flush can be undone")
+	}
+}

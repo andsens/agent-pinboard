@@ -13,4 +13,12 @@ Parts:
   the agent on Go.
 
 The interfaces between them are in [docs/contracts.md](docs/contracts.md), with a fixture board in
-[docs/fixtures/board.json](docs/fixtures/board.json). Nothing is implemented yet.
+[docs/fixtures/board.json](docs/fixtures/board.json).
+
+The core is built and tested with Go:
+
+```sh
+go build -o agent-pinboard .
+./agent-pinboard serve        # prints: listening http://127.0.0.1:<port>
+go test ./... && go vet ./...
+```

@@ -4,6 +4,7 @@
   "name": "agent-pinboard orchestrator",
   "createdAt": "2026-12-01T19:02:11Z",
   "updatedAt": "2026-12-01T19:40:57Z",
+  "lastPin": 8,
   "pins": [
     {
       "id": "p1",

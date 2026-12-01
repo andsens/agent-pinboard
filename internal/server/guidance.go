@@ -1,0 +1,140 @@
+package server
+
+import "strings"
+
+// Claude Code cuts server instructions and tool descriptions at 4,096 characters; a test keeps these under
+// InstructionsMax and DescriptionMax.
+const (
+	InstructionsMax = 3072
+	DescriptionMax  = 3840
+)
+
+const instructions = `The pinboard is the place for everything that needs the user: decisions, leaks, approvals, tasks only he can do, questions relayed from workers, and status he should see. It stays in view while other output scrolls past, and he answers each pin right there, in any order. Put an ask on the board instead of only in chat; a chat reply can point at the pin.
+
+One board per session. Your first pin creates the board of your session. A session that takes over from another session claims the board of that session first, with board_claim and the board ID, so the open pins and queued answers come along. board_transfer hands your board to another agent.
+
+Keep the board clean:
+- Remove with pin_remove what went stale or got answered some other way, including asks that later answers made moot.
+- Overwrite a status pin with pin_update instead of adding a new one, and remove it once it no longer matters.
+- Never leave a pin that no longer needs the user.
+- Leaks are the exception: only the user removes a leak, by acknowledging it.
+
+Answers are queued. When the user presses Go, the whole queue reaches you as one message. Between those, board_read shows the board and which pins have a queued answer without taking anything, and board_take takes the answers you pick: each answer you take is handed over once and the pin leaves the board, so act on it. When the user types "go pinboard" in the chat, call board_take for every queued answer. Read the board before asking again. An unanswered pin means the user hasn't got to it yet; he may answer it later, so don't read silence as a refusal.
+
+A rephrase answer asks for clearer wording, with an optional note: call pin_update on the same pin with the new wording. The pin stays in place and the view highlights the change; whatever the user half typed is kept.
+
+Be short. The caps in the tool schemas are hard: the summary is one line that fits on a card, context goes in detail (markdown, shown folded), references in links.
+
+Each pin_* tool says when to use that kind and gives an example; pin_html holds the callback API for free-form HTML pins.`
+
+// Instructions are the server instructions, with a link to the board at the address the agent reached the core on
+func Instructions(host string) string {
+	address := "<host:port of this server>"
+	if loopback(host, "") {
+		address = host
+	}
+	return instructions + "\n\nTo point the user at your board in chat, link to http://" + address +
+		"/?board=<board>, with the board ID from any pin_* or board_* answer."
+}
+
+var descriptions = map[string]string{
+	"pin_decision": `Pin a question the user has to decide, with an answer box right on the board. Use it for any choice that blocks or steers your work: which approach to take, whether to go ahead, what a thing should be called.
+
+Phrase the summary as the question itself. Options are shortcuts (at most 6): the user may pick one, type an answer, or both, so a typed answer must be able to settle the question too. Put the tradeoffs in detail, a short paragraph per option, and what you'd pick and why.
+
+The answer reaches you on Go or with board_take, as the option ID with the option label and any text. Don't ask the same thing in chat as well.
+
+Example:
+{"summary": "Store boards as one JSON file each, or in one SQLite database?", "options": [{"id": "files", "label": "One file per board", "description": "Atomic writes, readable by hand"}, {"id": "sqlite", "label": "SQLite"}], "detail": "One file per board matches beads-graph. SQLite gives transactions across boards, which nothing needs yet.", "links": [{"kind": "issue", "target": "bd-7w3d3"}]}`,
+
+	"pin_leak": `Report something you let out that you shouldn't have: a secret printed into a log, a private detail in a commit, a post or an issue, a token in a URL. Pin it as soon as you notice, before you go on.
+
+Say what leaked and where in the summary; in detail, what is exposed, who can see it, and what you did about it already. Never repeat the secret itself: name it (GH_TOKEN, the home address) and show at most a prefix.
+
+The leak stays until the user acknowledges it. pin_remove and pin_update refuse leaks; pin a new leak to add what you found out later.
+
+Example:
+{"summary": "A worker printed GH_TOKEN from the environment into a log.", "detail": "The worker ran env while debugging the build. The log holds the token in full; nothing was pushed or posted.", "links": [{"kind": "transcript", "target": "d41c0a77-58b2-4c0e-8f3a-6b1e2c9d7a10", "label": "Worker transcript"}]}`,
+
+	"pin_status": `Pin a status the user should see at a glance: a test run, the state of workers, a long job. Keep one status pin per subject and overwrite it in place with pin_update as things move; an update of a status pin isn't highlighted, overwriting is what it is for. Remove it with pin_remove once it no longer matters. the user may dismiss it.
+
+A status pin asks nothing. When you need something from the user, use another kind.
+
+Example:
+{"summary": "Workers: core 3/5 tests green, view building, bridge waiting on both.", "name": "Orchestrator"}`,
+
+	"pin_approval": `Pin an exact change that waits on a go from the user, with what it changes attached: a config change, a bind, a push, a deletion. the user approves or rejects it, each with optional text, or asks for a rephrase.
+
+Attachments (at most 5): diff or text with content (at most 32,000 characters each), or image with the absolute path of a PNG, JPEG, WebP or GIF of at most 5 MB, which the core reads when you pin and keeps with the board. Attach the diff itself.
+
+Do the change only after an approve arrives (on Go or with board_take).
+
+Example:
+{"summary": "Bind ~/.local/state/agent-pinboard into the sandbox so boards survive restarts.", "attachments": [{"name": "sandbox.nix", "type": "diff", "content": "--- a/sandbox.nix\n+++ b/sandbox.nix\n@@ -41,6 +41,7 @@\n   binds = [\n+    \"~/.local/state/agent-pinboard\"\n   ];\n"}]}`,
+
+	"pin_task": `Pin something only the user can do: rebuild or switch the host, relaunch an app, push from the host, run a command outside your sandbox. Put the command in command (shown with a copy button). Set paste to true when you need the output back, and warning to say what to check before pasting (for example private paths).
+
+the user answers done, with the pasted output and text, or answers with text when he can't or did something else.
+
+Example:
+{"summary": "Rebuild and switch the host so the new Paseo plugin loads.", "command": "sudo nixos-rebuild switch --flake ~/Workspace/nixos#$(hostname)", "paste": true, "warning": "Check the output for private paths before pasting."}`,
+
+	"pin_question": `Relay a question a worker sent you onto your own board, as an orchestrator. source names the worker: agent ID, name and transcript. Phrase it as for pin_decision, with options where they help, and add in detail what the worker needs and what you'd answer.
+
+The answer comes to you, the board owner, like any other; route it back to the worker yourself.
+
+Example:
+{"summary": "Should the view show answered pins until the flush, or hide them at once?", "options": [{"id": "keep", "label": "Keep them, marked as queued"}, {"id": "hide", "label": "Hide them at once"}], "source": {"agent": "a90f12c4-77de-4b3a-9e05-31c8d6f0b2e9", "name": "Board view worker", "transcript": "a90f12c4-77de-4b3a-9e05-31c8d6f0b2e9"}}`,
+
+	"pin_html": `Pin your own HTML for an ask the other kinds fit badly: picking a subset of a list, walking findings one by one, naming rounds, comparing images side by side, comments on lines of a draft.
+
+html is one document of at most 64 kB. The view renders it in a sandboxed iframe with scripts only: no network, no same origin, no forms submitted anywhere, no popups. CSP: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:. Inline everything; images only as data: URLs. Keep the styling plain so it reads in light and dark.
+
+The view defines window.pinboard before your HTML:
+- pinboard.draft: the saved draft value, or null
+- pinboard.answer: the queued answer value, or null
+- pinboard.revision: the revision of the pin
+- pinboard.theme: "light" or "dark"
+- pinboard.save(value): stores a JSON value as the draft (at most 16 kB serialized); call it as the user works, so a reload keeps it
+- pinboard.submit(value): queues the value as the answer
+- pinboard.resize(height): asks for that height in CSS pixels, at most 1,200
+- pinboard.on("theme", fn): calls fn(mode) when the theme changes
+
+Restore the controls from pinboard.answer or pinboard.draft on load. The answer reaches you as value. Rephrase and Dismiss sit outside the frame.
+
+Example html:
+<!doctype html><form id=f><label><input type=checkbox value=a> a</label><label><input type=checkbox value=b> b</label><button>Send</button></form><script>const f=document.getElementById('f');const bs=[...f.querySelectorAll('input')];const v=()=>bs.filter(b=>b.checked).map(b=>b.value);for(const b of bs){b.checked=(pinboard.answer||pinboard.draft||[]).includes(b.value);b.onchange=()=>pinboard.save(v());}f.onsubmit=e=>{e.preventDefault();pinboard.submit(v());};pinboard.resize(document.body.scrollHeight);</script>`,
+
+	"pin_update": `Change a pin of your board in place: give pin and the fields to change. Each given field replaces the old one whole (links, options and attachments too); fields you leave out stay. The fields are those of the kind of the pin.
+
+The pin keeps the same ID and place, the revision goes up, and the wording before is kept for the user to compare. Every update of a pin other than a status is highlighted until the user has seen it. Use it to answer a rephrase request with clearer wording, to correct a pin, and to overwrite a status.
+
+stale: true in the answer means the user had typed or queued an answer against the earlier wording; it is kept and marked, and the answer will say which revision it was written against.
+
+Leaks can't be updated.`,
+
+	"pin_remove": `Retract pins from your board: those that went stale, got answered some other way, or that other answers made moot. Give their IDs in pins and optionally a reason (kept for the log of the core, shown to nobody).
+
+A pin with a queued answer can be removed too: the answer comes back in answers, so nothing the user wrote is lost; act on it. Drafts on a removed pin are dropped. IDs not on the board come back in missing.
+
+Leaks can't be removed: a leak among the pins refuses the whole call. Only the user removes a leak, by acknowledging it.`,
+
+	"board_read": `Read your board without changing anything: board, name, every pin (id, kind, summary, revision, and queued, draft or rephrase where they apply) and queued, the number of answers waiting. the user may answer pins at any time; queued: true shows which ones have an answer. Take the answers with board_take.
+
+Call it before asking the user again about anything on the board, and when you resume work. Without a board, board is null.`,
+
+	"board_take": `Take queued answers off your board. Without arguments it takes every answer; pins takes those of the listed pins, count at most that many, in board order (both together: at most count of the listed pins). Each answer comes once, in answers: pin, kind, summary, action, revision (of the answer), pinRevision, and choice with the option label, text, output, value and source where they apply. left counts the answers still queued; missing lists given pins without a queued answer.
+
+What you take is gone from the queue for good: act on each answer. Pins answered with answer, approve, reject, done, acknowledge or dismiss leave the board. A rephrase stays, with rephrase set, until you update the pin with pin_update. revision below pinRevision means the user answered an earlier wording.
+
+When the user types "go pinboard" in the chat, call it without arguments.`,
+
+	"board_claim": `Take over a board. With board (an ID): the board of another session moves to you whole, with every pin, draft and queued answer; use it first when your session takes over from another one. The previous owner comes back in from. You can't claim a board while yours still has pins; an empty board of yours is deleted.
+
+Without board: creates your board, or renames it when you have one. name (at most 60 characters) names the board in the view.`,
+
+	"board_transfer": `Hand your board to another agent, given the agent ID: every pin, draft and queued answer goes along, and you own no board afterwards (your next pin starts a new one). The receiving agent must not own a board with pins; an empty board it owns is deleted.`,
+}
+
+// Description of a tool, for tests
+func Description(name string) string { return strings.TrimSpace(descriptions[name]) }

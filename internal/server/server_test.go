@@ -1,0 +1,311 @@
+package server
+
+import (
+	"bufio"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/andsens/agent-pinboard/internal/pinboard"
+)
+
+func start(t *testing.T) (*httptest.Server, string) {
+	t.Helper()
+	dir := t.TempDir()
+	store, err := pinboard.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(New(store, ""))
+	t.Cleanup(ts.Close)
+	return ts, dir
+}
+
+func do(t *testing.T, method, url, origin, body string) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest(method, url, strings.NewReader(body))
+	if origin != "" {
+		req.Header.Set("Origin", origin)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	data, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(data)
+}
+
+type rpcResult struct {
+	Result struct {
+		ProtocolVersion   string          `json:"protocolVersion"`
+		Instructions      string          `json:"instructions"`
+		Tools             []obj           `json:"tools"`
+		IsError           bool            `json:"isError"`
+		StructuredContent json.RawMessage `json:"structuredContent"`
+		Content           []struct {
+			Text string `json:"text"`
+		} `json:"content"`
+	} `json:"result"`
+	Error *struct {
+		Code int `json:"code"`
+	} `json:"error"`
+}
+
+func rpc(t *testing.T, ts *httptest.Server, agent, method string, params any) rpcResult {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+	url := ts.URL + "/mcp"
+	if agent != "" {
+		url += "?agent=" + agent
+	}
+	code, out := do(t, "POST", url, "", string(body))
+	if code != 200 {
+		t.Fatalf("%s: %d %s", method, code, out)
+	}
+	var r rpcResult
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func tool(t *testing.T, ts *httptest.Server, agent, name string, args any) (map[string]any, bool) {
+	t.Helper()
+	r := rpc(t, ts, agent, "tools/call", map[string]any{"name": name, "arguments": args})
+	if r.Error != nil {
+		t.Fatalf("%s: JSON-RPC error %d", name, r.Error.Code)
+	}
+	var out map[string]any
+	json.Unmarshal(r.Result.StructuredContent, &out)
+	if len(r.Result.Content) != 1 || !json.Valid([]byte(r.Result.Content[0].Text)) {
+		t.Fatalf("%s: answer should come as a JSON text block too", name)
+	}
+	return out, r.Result.IsError
+}
+
+func TestOriginCheck(t *testing.T) {
+	ts, _ := start(t)
+	init := `{"jsonrpc":"2.0","id":1,"method":"ping"}`
+	for _, c := range []struct {
+		method, path, origin string
+		want                 int
+	}{
+		{"POST", "/mcp", "http://evil.example", 403},
+		{"POST", "/mcp", "http://127.0.0.1.evil.example", 403},
+		{"POST", "/mcp", "https://localhost", 403},
+		{"POST", "/mcp", "null", 403},
+		{"POST", "/mcp", "http://localhost:5173", 200},
+		{"POST", "/mcp", "http://127.0.0.1", 200},
+		{"POST", "/mcp", "http://[::1]:8080", 200},
+		{"POST", "/mcp", "", 200},
+		{"DELETE", "/api/boards/b-nope", "http://evil.example", 403},
+		{"POST", "/api/boards/b-nope/flush", "http://evil.example", 403},
+		{"DELETE", "/api/boards/b-nope", "http://localhost:1", 404},
+		{"GET", "/api/boards", "http://evil.example", 200},
+	} {
+		code, _ := do(t, c.method, ts.URL+c.path, c.origin, init)
+		if code != c.want {
+			t.Errorf("%s %s Origin %q: %d, want %d", c.method, c.path, c.origin, code, c.want)
+		}
+	}
+}
+
+func TestProtocol(t *testing.T) {
+	ts, _ := start(t)
+	for asked, want := range map[string]string{"2025-06-18": "2025-06-18", "2024-11-05": "2024-11-05", "1999-01-01": Versions[0]} {
+		r := rpc(t, ts, "a", "initialize", map[string]any{"protocolVersion": asked})
+		if r.Result.ProtocolVersion != want {
+			t.Errorf("asked %s, got %s", asked, r.Result.ProtocolVersion)
+		}
+	}
+	if code, _ := do(t, "GET", ts.URL+"/mcp", "", ""); code != 405 {
+		t.Errorf("GET /mcp: %d", code)
+	}
+	if code, _ := do(t, "POST", ts.URL+"/mcp", "", `{"jsonrpc":"2.0","method":"notifications/initialized"}`); code != 202 {
+		t.Errorf("notification: %d", code)
+	}
+	if code, out := do(t, "POST", ts.URL+"/mcp", "", `[{"jsonrpc":"2.0","id":1,"method":"ping"},{"jsonrpc":"2.0","method":"x"}]`); code != 200 || !strings.HasPrefix(out, "[") {
+		t.Errorf("batch: %d %s", code, out)
+	}
+	if r := rpc(t, ts, "a", "nope", nil); r.Error == nil || r.Error.Code != -32601 {
+		t.Error("unknown method should be a JSON-RPC error")
+	}
+	if r := rpc(t, ts, "a", "tools/call", map[string]any{"name": "nope"}); r.Error == nil {
+		t.Error("unknown tool should be a JSON-RPC error")
+	}
+	if _, isErr := tool(t, ts, "", "board_read", nil); !isErr {
+		t.Error("a call without ?agent= is a tool error")
+	}
+	r := rpc(t, ts, "a", "initialize", nil)
+	if host := strings.TrimPrefix(ts.URL, "http://"); !strings.Contains(r.Result.Instructions, "http://"+host+"/?board=") {
+		t.Errorf("instructions should link the board at %s", host)
+	}
+}
+
+func TestGuidanceLengths(t *testing.T) {
+	if n := utf8.RuneCountInString(Instructions("127.0.0.1:65535")); n >= InstructionsMax {
+		t.Errorf("instructions: %d characters, the limit is %d", n, InstructionsMax)
+	}
+	for _, name := range toolNames() {
+		d := Description(name)
+		if d == "" {
+			t.Errorf("%s has no description", name)
+		}
+		if n := utf8.RuneCountInString(d); n >= DescriptionMax {
+			t.Errorf("%s: %d characters, the limit is %d", name, n, DescriptionMax)
+		}
+	}
+	if !strings.Contains(Instructions(""), "go pinboard") {
+		t.Error("instructions should say what to do on \"go pinboard\"")
+	}
+	if !strings.Contains(Description("pin_html"), "pinboard.submit") {
+		t.Error("pin_html should hold the callback API")
+	}
+}
+
+func TestSchemasCarryCaps(t *testing.T) {
+	ts, _ := start(t)
+	tools := rpc(t, ts, "a", "tools/list", nil).Result.Tools
+	if len(tools) != len(toolNames()) {
+		t.Fatalf("%d tools", len(tools))
+	}
+	byName := map[string]obj{}
+	for _, tl := range tools {
+		byName[tl["name"].(string)] = tl
+	}
+	props := func(name string) map[string]any {
+		return byName[name]["inputSchema"].(map[string]any)["properties"].(map[string]any)
+	}
+	summary := props("pin_decision")["summary"].(map[string]any)
+	if summary["maxLength"].(float64) != 160 {
+		t.Error("summary cap missing from the schema")
+	}
+	if props("pin_decision")["options"].(map[string]any)["maxItems"].(float64) != 6 {
+		t.Error("options cap missing")
+	}
+	if _, ok := props("pin_leak")["options"]; ok {
+		t.Error("pin_leak should not take options")
+	}
+	if props("pin_task")["command"].(map[string]any)["maxLength"].(float64) != 2000 {
+		t.Error("command cap missing")
+	}
+}
+
+func TestMCPEndToEnd(t *testing.T) {
+	ts, _ := start(t)
+	out, isErr := tool(t, ts, "ag", "pin_decision", map[string]any{
+		"summary": "Files or SQLite?", "name": "Orchestrator",
+		"options": []map[string]string{{"id": "files", "label": "Files"}, {"id": "sqlite", "label": "SQLite"}},
+	})
+	if isErr {
+		t.Fatalf("pin_decision: %v", out)
+	}
+	board, pin := out["board"].(string), out["pin"].(string)
+
+	out, isErr = tool(t, ts, "ag", "pin_status", map[string]any{"summary": strings.Repeat("x", 161)})
+	if !isErr || !strings.Contains(out["error"].(string), "summary: at most 160") {
+		t.Errorf("cap breach should be a tool error naming field and cap: %v", out)
+	}
+	if out, isErr = tool(t, ts, "ag", "pin_leak", map[string]any{"summary": "x", "options": []any{}}); !isErr {
+		t.Errorf("a field the kind doesn't take is a tool error: %v", out)
+	}
+
+	code, body := do(t, "PUT", ts.URL+"/api/boards/"+board+"/pins/"+pin+"/answer", "http://localhost", `{"action":"answer","choice":"files","text":"Keep it simple"}`)
+	if code != 204 {
+		t.Fatalf("answer: %d %s", code, body)
+	}
+	code, body = do(t, "PUT", ts.URL+"/api/boards/"+board+"/pins/"+pin+"/answer", "", `{"action":"approve"}`)
+	if code != 400 {
+		t.Errorf("an action the kind doesn't take: %d %s", code, body)
+	}
+
+	out, _ = tool(t, ts, "ag", "board_read", nil)
+	if out["queued"].(float64) != 1 {
+		t.Fatalf("board_read: %v", out)
+	}
+	out, _ = tool(t, ts, "ag", "board_take", map[string]any{"pins": []string{pin}})
+	answers := out["answers"].([]any)
+	if len(answers) != 1 || answers[0].(map[string]any)["label"] != "Files" {
+		t.Fatalf("board_take: %v", out)
+	}
+	if code, _ := do(t, "GET", ts.URL+"/api/boards/"+board, "", ""); code != 200 {
+		t.Fatal("board should be served")
+	}
+
+	// Go through the API
+	out, _ = tool(t, ts, "ag", "pin_task", map[string]any{"summary": "Rebuild", "command": "make", "paste": true})
+	pin = out["pin"].(string)
+	do(t, "PUT", ts.URL+"/api/boards/"+board+"/pins/"+pin+"/answer", "", `{"action":"done","output":"ok"}`)
+	code, body = do(t, "POST", ts.URL+"/api/boards/"+board+"/flush", "", "")
+	var flush struct {
+		Text    string            `json:"text"`
+		Answers []json.RawMessage `json:"answers"`
+	}
+	json.Unmarshal([]byte(body), &flush)
+	if code != 200 || len(flush.Answers) != 1 || !strings.HasPrefix(flush.Text, "Pinboard answers (1), board "+board+":") {
+		t.Fatalf("flush: %d %s", code, body)
+	}
+	unflush, _ := json.Marshal(map[string]any{"answers": flush.Answers})
+	if code, body = do(t, "POST", ts.URL+"/api/boards/"+board+"/unflush", "", string(unflush)); body != "{\"restored\":1}\n" {
+		t.Fatalf("unflush: %d %s", code, body)
+	}
+
+	// claim and transfer
+	if out, isErr = tool(t, ts, "other", "board_claim", map[string]any{"board": board, "name": "taken over"}); isErr || out["from"] != "ag" {
+		t.Fatalf("board_claim: %v", out)
+	}
+	if out, isErr = tool(t, ts, "other", "board_transfer", map[string]any{"agent": "ag"}); isErr || out["owner"] != "ag" {
+		t.Fatalf("board_transfer: %v", out)
+	}
+	code, body = do(t, "PUT", ts.URL+"/api/boards/"+board+"/owner", "", `{"agent":null}`)
+	if code != 200 || strings.Contains(body, `"owner"`) {
+		t.Fatalf("unowned: %d %s", code, body)
+	}
+}
+
+func TestEvents(t *testing.T) {
+	ts, _ := start(t)
+	res, err := http.Get(ts.URL + "/api/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("content type %q", res.Header.Get("Content-Type"))
+	}
+	lines := make(chan string, 16)
+	go func() {
+		sc := bufio.NewScanner(res.Body)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+	}()
+	<-lines // ": connected"
+	out, _ := tool(t, ts, "ag", "pin_status", map[string]any{"summary": "x"})
+	want := map[string]bool{"event: board": false, `data: {"id":"` + out["board"].(string) + `"}`: false, "event: boards": false}
+	deadline := time.After(2 * time.Second)
+	for {
+		missing := false
+		for _, seen := range want {
+			missing = missing || !seen
+		}
+		if !missing {
+			return
+		}
+		select {
+		case l := <-lines:
+			if _, ok := want[l]; ok {
+				want[l] = true
+			}
+		case <-deadline:
+			t.Fatalf("events missing: %v", want)
+		}
+	}
+}

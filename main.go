@@ -1,0 +1,98 @@
+// Command agent-pinboard serves the boards agents pin to: the view, the HTTP API and the MCP server.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+
+	"github.com/andsens/agent-pinboard/internal/pinboard"
+	"github.com/andsens/agent-pinboard/internal/server"
+)
+
+const usage = `agent-pinboard - a board where agents pin what needs the user
+
+Usage:
+  agent-pinboard serve [--listen <addr>] [--state <dir>] [--web <dir>]
+  agent-pinboard -h | --help
+
+Options:
+  --listen <addr>  Address to listen on [default: 127.0.0.1:0, a free port].
+  --state <dir>    State directory [default: $XDG_STATE_HOME/agent-pinboard].
+  --web <dir>      Directory of the built view [default: ../share/agent-pinboard/web
+                   beside the binary, else web/dist in the working directory].
+
+serve prints "listening <url>" as its first line on stdout.
+`
+
+func main() {
+	log.SetFlags(0)
+	if len(os.Args) < 2 || os.Args[1] != "serve" {
+		if len(os.Args) >= 2 && (os.Args[1] == "-h" || os.Args[1] == "--help") {
+			fmt.Print(usage)
+			return
+		}
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	fs.Usage = func() { fmt.Fprint(os.Stderr, usage) }
+	listen := fs.String("listen", "127.0.0.1:0", "")
+	state := fs.String("state", "", "")
+	web := fs.String("web", "", "")
+	fs.Parse(os.Args[2:])
+	if fs.NArg() > 0 {
+		fs.Usage()
+		os.Exit(2)
+	}
+	if *state == "" {
+		*state = defaultState()
+	}
+	if *web == "" {
+		*web = defaultWeb()
+	}
+	store, err := pinboard.Open(*state)
+	if err != nil {
+		log.Fatalf("agent-pinboard: %v", err)
+	}
+	ln, err := net.Listen("tcp", *listen)
+	if err != nil {
+		log.Fatalf("agent-pinboard: %v", err)
+	}
+	fmt.Printf("listening http://%s\n", ln.Addr())
+	os.Stdout.Sync()
+	log.Fatal(http.Serve(ln, server.New(store, *web)))
+}
+
+func defaultState() string {
+	if d := os.Getenv("XDG_STATE_HOME"); d != "" {
+		return filepath.Join(d, "agent-pinboard")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		log.Fatalf("agent-pinboard: no state directory: %v", err)
+	}
+	return filepath.Join(home, ".local", "state", "agent-pinboard")
+}
+
+// defaultWeb finds the built view: shipped beside the binary (Nix), else web/dist of a checkout; "" for none
+func defaultWeb() string {
+	var dirs []string
+	if exe, err := os.Executable(); err == nil {
+		if exe, err = filepath.EvalSymlinks(exe); err == nil {
+			dirs = append(dirs, filepath.Join(filepath.Dir(exe), "..", "share", "agent-pinboard", "web"))
+		}
+	}
+	dirs = append(dirs, filepath.Join("web", "dist"))
+	for _, d := range dirs {
+		if st, err := os.Stat(filepath.Join(d, "index.html")); err == nil && !st.IsDir() {
+			abs, _ := filepath.Abs(d)
+			return abs
+		}
+	}
+	return ""
+}
