@@ -392,8 +392,8 @@ writes of the writer itself. Error answers carry `{"error": "<message>"}`.
 | `board` | a board ID | none: the view lists the boards, a click opens one |
 | `theme` | `light`, `dark` | `prefers-color-scheme` of the browser |
 
-The board fills its panel: a header with the board name, the counts and Go, then three regions that each scroll on
-their own.
+The board fills its panel: a header with the board name and the counts (waiting, queued), then three regions that
+each scroll on their own. The header has no Go: a queued answer goes to the agent when it is idle (section 4).
 
 - Important, at the top, without a heading: the leaks. It takes no space while there are none and at most part of the
   panel while there are.
@@ -406,26 +406,25 @@ name (the board header names the session); the coloured left edge tells the kind
 a lead-in before a colon in bold, then the relative age (`now`, `5m`, `3h`, `2d`, then the date), and on the right the
 actions of the kind as small icon buttons with tooltips and accessible names: done, approve, reject, rephrase,
 dismiss. A leak has one dismiss button (the `acknowledge` action), plus a note button that opens the optional note. A small row below holds links,
-where a relayed question came from, and toggles for the detail, attachments and earlier wording, all folded. In front
-of the summary is room for small markers (reworded, written against an earlier wording; later perhaps a decision
-class).
+where a relayed question came from, and toggles for the detail, attachments and earlier wording, all folded. The last
+toggle on that row takes the rest of the line as the click area. In front of the summary sit small markers: the
+badge the agent set on a decision or question (`blocker`, `default`, `later`; bd-ok9cs), reworded, and written
+against an earlier wording. A badge changes nothing about where the pin sits.
 
 Options are buttons. A click on one queues it as the answer at once, with any typed text; a click on the queued option
 takes it back, a click on another replaces it. Typed text is one more option: a one-line field that grows as the user
 types, sent with Enter. Every icon action carries the typed text too. There is no Send button and no row of buttons
 under a pin.
 
-On a pin with `multiple` the options are checkboxes: a click ticks or unticks one in the draft, and once
-`maxChoices` are ticked the others are disabled. The typed text stays one more option. The answer icon among the
-icon actions (Send) sends the ticked set with the text, as does Enter in the field. A click on an option of a queued
-pin takes the answer back, so the set can change.
+On a pin with `multiple` the options are checkboxes, and a tick queues the ticked set at once with any typed text
+(bd-dkvlu.13). Each later tick or untick replaces the queued answer; unticking the last one with nothing typed takes
+the answer back. Once `maxChoices` are ticked the others are disabled. The typed text stays one more option: the field
+stays under a queued pin, and Enter in it queues the set with the text. Text typed there waits in the view until a tick
+or Enter queues it, so a half line never reaches the agent. There is no Send icon.
 
-Go sits at the top of the board, always in view, with the number of queued answers; it is enabled while that number is above 0 and the host
-has the `go` capability. Without a host the header says in place of Go that answers wait until the agent takes them, and that typing "go pinboard" in the chat
-asks it to (the user agreed, 2026-12-01).
-
-A pin with a queued answer can leave the board between two presses of Go, when the agent takes the answer; the view
-drops it on the next `event: board` like any other change. Editing a draft makes it current: the view saves it with the
+A queued answer stays on the pin, shown as queued (the pin dimmed, the chosen option marked, a line with what is queued),
+with a take-back icon, until it is delivered or the agent takes it. The view then drops the pin on the next
+`event: board` like any other change. Editing a draft makes it current: the view saves it with the
 revision of the pin as shown, so the mark "written against an earlier wording" stays only on a draft the user hasn't
 touched since the update.
 

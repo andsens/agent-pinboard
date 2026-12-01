@@ -4,7 +4,9 @@ export type Kind = "decision" | "leak" | "status" | "approval" | "task" | "quest
 export type Action = "answer" | "acknowledge" | "dismiss" | "approve" | "reject" | "done" | "rephrase";
 export type LinkKind = "issue" | "commit" | "file" | "message" | "transcript" | "url";
 export type ThemeMode = "light" | "dark";
-export type Capability = "go" | "open-link" | "open-session";
+export type Capability = "open-link" | "open-session";
+/** Set by the agent on a decision or question (bd-ok9cs). */
+export type Badge = "blocker" | "default" | "later";
 
 export interface Link {
   kind: LinkKind;
@@ -42,7 +44,7 @@ export interface Draft {
   value?: unknown;
 }
 
-/** What the user sent, queued until the flush (section 4). */
+/** What the user sent, queued until it is delivered or taken (section 4). */
 export interface Answer extends Draft {
   action: Action;
   /** The label of the chosen option, where the core gives it. */
@@ -59,6 +61,8 @@ export interface Wording {
   /** Set by the agent: the user may pick several options, at most `maxChoices` when given. */
   multiple?: boolean;
   maxChoices?: number;
+  /** Set by the agent on a decision or question: blocker, going with a default, or needed later. */
+  badge?: Badge;
   attachments?: Attachment[];
   command?: string;
   paste?: boolean;
@@ -88,7 +92,7 @@ export interface Board {
   name?: string;
   createdAt: string;
   updatedAt: string;
-  /** When answers last left the queue (Go or board_take). */
+  /** When answers last left the queue (delivered to the agent or taken with board_take). */
   flushedAt?: string;
   lastPin?: number;
   pins: Pin[];

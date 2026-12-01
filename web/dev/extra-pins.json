@@ -16,6 +16,7 @@
   {
     "id": "p10",
     "kind": "decision",
+    "badge": "default",
     "summary": "Port: let the core pick a free port, or fix one in the Paseo plugin settings?",
     "from": { "agent": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55", "name": "Orchestrator" },
     "createdAt": "2026-12-01T19:42:30Z",
@@ -29,6 +30,7 @@
   {
     "id": "p11",
     "kind": "decision",
+    "badge": "later",
     "summary": "Board names: the session title, or the repo plus the role?",
     "from": { "agent": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55", "name": "Orchestrator" },
     "createdAt": "2026-12-01T19:43:05Z",
@@ -38,6 +40,7 @@
   {
     "id": "p12",
     "kind": "decision",
+    "badge": "blocker",
     "summary": "Keep a board after its session is archived?",
     "from": { "agent": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55", "name": "Orchestrator" },
     "createdAt": "2026-12-01T19:44:00Z",

@@ -1,9 +1,9 @@
 // npm run dev: the view, rebuilt by esbuild on change, behind a stub of the core HTTP API (docs/contracts.md
 // section 7) that serves docs/fixtures/board.json and keeps every change in memory.
 //
-//   http://127.0.0.1:8000/                   the view without a host (Go off)
+//   http://127.0.0.1:8000/                   the view without a host
 //   http://127.0.0.1:8000/?board=b-7k2m9q    the fixture board
-//   http://127.0.0.1:8000/dev/host.html      the view in a stub host (Go, open-link, open-session, theme)
+//   http://127.0.0.1:8000/dev/host.html      the view in a stub host (delivery, open-link, open-session, theme)
 //
 // Dev only, not part of the contract: POST /dev/update plays an agent calling pin_update ({"pin", and the fields to
 // replace}), POST /dev/pin plays pin_<kind> ({"kind", "summary", and the fields of the kind}), POST /dev/reset
@@ -33,15 +33,17 @@ const ACTIONS = {
   task: ["done", "answer", "rephrase", "dismiss"],
   html: ["answer", "rephrase", "dismiss"],
 };
-const CONTENT = ["summary", "detail", "links", "options", "multiple", "maxChoices", "attachments", "command", "paste", "warning", "source", "html"];
+const CONTENT = ["summary", "detail", "links", "options", "multiple", "maxChoices", "badge", "attachments", "command", "paste", "warning", "source", "html"];
 
 const boards = new Map();
 function reset() {
   boards.clear();
   const b = JSON.parse(readFileSync(fixture, "utf8"));
   if (process.env.EXTRA !== "0" && !process.env.BOARD) {
-    b.pins.push(...JSON.parse(readFileSync(join(here, "extra-pins.json"), "utf8")));
-    b.lastPin = b.pins.length;
+    // Numbered after the pins of the fixture, so their IDs never clash with it.
+    let n = Math.max(b.lastPin ?? 0, ...b.pins.map((p) => Number(p.id.slice(1)) || 0));
+    for (const p of JSON.parse(readFileSync(join(here, "extra-pins.json"), "utf8"))) b.pins.push({ ...p, id: `p${++n}` });
+    b.lastPin = n;
   }
   boards.set(b.id, b);
   // A second board, so the board list has a choice.

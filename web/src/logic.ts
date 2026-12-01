@@ -1,6 +1,6 @@
 // The rules of the board that need no DOM: what each kind lets the user do, what counts as queued or behind, and the
 // labels the view shows. docs/contracts.md sections 2 and 4.
-import type { Action, Answer, Board, Draft, Kind, Pin } from "./types";
+import type { Action, Answer, Badge, Board, Draft, Kind, Pin } from "./types";
 
 /** The actions each kind takes (section 2), in the order the view shows their buttons. */
 export const ACTIONS: Record<Kind, Action[]> = {
@@ -63,6 +63,42 @@ export function togglePick(pin: Pin, d: Draft | undefined, id: string): string[]
   else if (pin.maxChoices && now.size >= pin.maxChoices) return null;
   else now.add(id);
   return (pin.options ?? []).map((o) => o.id).filter((o) => now.has(o));
+}
+
+/**
+ * The draft a pin with `multiple` shows while its answer is queued: the queued picks and text, so a tick or a line
+ * typed on the queued pin changes the queued answer. Other pins show their saved draft.
+ */
+export function shownDraft(pin: Pin): Draft | undefined {
+  if (!isMulti(pin) || !pin.answer) return pin.draft;
+  const d: Draft = { revision: pin.answer.revision };
+  if (pin.answer.choices?.length) d.choices = pin.answer.choices;
+  if (pin.answer.text) d.text = pin.answer.text;
+  return d;
+}
+
+/**
+ * What a tick on option `id` of a pin with `multiple` queues: the draft with the new picks, or null when the click
+ * leaves nothing to send (no picks, no text), which takes the answer back. Undefined past `maxChoices`.
+ */
+export function tickAnswer(pin: Pin, d: Draft | undefined, id: string): Draft | null | undefined {
+  const next = togglePick(pin, d, id);
+  if (!next) return undefined;
+  const out: Draft = { ...(d ?? {}), revision: d?.revision ?? pin.revision };
+  if (next.length) out.choices = next;
+  else delete out.choices;
+  return next.length || out.text?.trim() ? out : null;
+}
+
+/** The badges an agent sets on a decision or question (bd-ok9cs), with their label and tooltip. */
+export const BADGES: Record<Badge, { label: string; title: string }> = {
+  blocker: { label: "blocker", title: "Blocker: the agent can't go on without this" },
+  default: { label: "default", title: "Going with a default: the agent goes ahead as stated; answer to override" },
+  later: { label: "later", title: "Needed later, before the point the agent names" },
+};
+
+export function badgeOf(pin: Pin): Badge | null {
+  return (pin.kind === "decision" || pin.kind === "question") && pin.badge && pin.badge in BADGES ? pin.badge : null;
 }
 
 /** A bold lead-in: the text before a colon near the start of a summary, as in a terse chat list. */

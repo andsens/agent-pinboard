@@ -5,7 +5,7 @@ import { attachmentURL } from "./api";
 import { copyIcon, h, markdown } from "./dom";
 import { pinFrame } from "./frame";
 import { type Icon, icon } from "./icons";
-import { ACTION_LABEL, ACTIONS, ago, canSend, isBehind, isMulti, leadIn, OUTPUT_CAP, picked, queuedLine, TEXT_CAP, togglePick } from "./logic";
+import { ACTION_LABEL, ACTIONS, ago, BADGES, badgeOf, canSend, draftEmpty, isBehind, isMulti, leadIn, OUTPUT_CAP, picked, queuedLine, TEXT_CAP, tickAnswer } from "./logic";
 import type { Action, Attachment, Draft, Link, Pin, ThemeMode, Wording } from "./types";
 
 /** What a pin needs from the board around it. */
@@ -17,6 +17,8 @@ export interface PinContext {
   /** Sends `action` with the draft, or with `from` in its place (an option click, a queued answer replaced). */
   send(pin: Pin, action: Action, from?: Draft): void;
   takeBack(pin: Pin): void;
+  /** Takes the answer back and drops the draft: nothing stays queued or ticked. */
+  clear(pin: Pin): void;
   openLink(link: Link): boolean;
   openSession(agent: string): boolean;
   canOpenLink: boolean;
@@ -84,6 +86,11 @@ export function renderPin(pin: Pin, ctx: PinContext): HTMLElement {
   }
   if (pin.options?.length && (pin.kind === "decision" || pin.kind === "question")) el.append(optionsEl(pin, d, ctx));
 
+  if (pin.answer && isMulti(pin)) {
+    // Its ticks and text are the queued answer: a tick or Enter queues the change.
+    el.append(field(pin, ctx, "text", d?.text ?? "", "Other answer, queued with the ticked options · Enter queues", TEXT_CAP));
+    return el;
+  }
   if (pin.answer) {
     const q = queuedEl(pin);
     if (q) el.append(q);
@@ -97,7 +104,7 @@ export function renderPin(pin: Pin, ctx: PinContext): HTMLElement {
   if (showField(pin, d, ctx)) {
     const placeholder = FIELD_SHOWN.has(pin.kind)
       ? isMulti(pin)
-        ? "Other answer, sent with the ticked options · Enter sends"
+        ? "Other answer, queued with the ticked options · Enter queues"
         : pin.options?.length
           ? "Other answer · Enter sends"
           : "Your answer · Enter sends"
@@ -125,9 +132,11 @@ function summaryEl(pin: Pin, d: Draft | undefined): HTMLElement {
   );
 }
 
-/** Small markers before the summary. Room for more (a decision class, say); empty when there is nothing to mark. */
+/** Small markers before the summary: the badge the agent set, reworded, behind. Empty when there is nothing to mark. */
 function markersEl(pin: Pin, d: Draft | undefined): HTMLElement | null {
   const marks: HTMLElement[] = [];
+  const badge = badgeOf(pin);
+  if (badge) marks.push(h("span", { class: `marker badge-marker badge-${badge}`, title: BADGES[badge].title }, BADGES[badge].label));
   if (pin.changed) marks.push(h("span", { class: "marker changed-marker", title: `Reworded at revision ${pin.revision}` }, "reworded"));
   if (isBehind(d, pin) || isBehind(pin.answer, pin)) {
     const r = (pin.answer ?? d)!.revision;
@@ -182,13 +191,12 @@ function actionsEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElement
     );
   }
   for (const action of ACTIONS[pin.kind]) {
-    // Decisions and questions answer from their options and field, unless several options can be ticked: then this
-    // button sends the set. An html pin answers from inside its frame.
-    if (action === "answer" && pin.kind !== "task" && !isMulti(pin)) continue;
+    // Decisions and questions answer from their options and field, an html pin from inside its frame.
+    if (action === "answer" && pin.kind !== "task") continue;
     const why = canSend(pin, action, d);
     const over = why?.includes("over") || why?.startsWith("at most");
-    let label = pin.kind === "task" && action === "answer" ? "Reply instead (sends the note)" : isMulti(pin) && action === "answer" ? "Send the ticked options" : ACTION_LABEL[action];
-    if (text && (action !== "answer" || isMulti(pin)) && !NO_FIELD.has(pin.kind)) label += action === "rephrase" ? ", with the text as what is unclear" : ", with the text";
+    let label = pin.kind === "task" && action === "answer" ? "Reply instead (sends the note)" : ACTION_LABEL[action];
+    if (text && action !== "answer" && !NO_FIELD.has(pin.kind)) label += action === "rephrase" ? ", with the text as what is unclear" : ", with the text";
     if (why) label += ` (${why})`;
     row.append(
       iconButton(
@@ -281,7 +289,7 @@ function attachmentEl(pin: Pin, a: Attachment, n: number, ctx: PinContext): HTML
 /**
  * The options of a decision or question. A click is the whole answer: it queues at once, with any typed text. A
  * click on the queued option takes it back; on another one, replaces the queued answer. On a pin with `multiple` the
- * options are checkboxes: a click ticks one in the draft, and the answer icon sends the set.
+ * options are checkboxes, and each tick queues the ticked set.
  */
 function optionsEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElement {
   if (isMulti(pin)) return checkboxesEl(pin, d, ctx);
@@ -316,20 +324,21 @@ function optionsEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElement
 }
 
 /**
- * The options of a pin with `multiple`, as checkboxes. A click ticks or unticks one in the draft; past `maxChoices`
- * an unticked option is disabled. On a queued pin a click takes the answer back, so the set can change.
+ * The options of a pin with `multiple`, as checkboxes. A tick queues the ticked set at once, with any typed text, and
+ * every later tick replaces the queued answer; unticking the last one with no text takes it back. Past `maxChoices`
+ * an unticked option is disabled.
  */
 function checkboxesEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElement {
-  const ticked = picked(pin.answer ?? d);
-  const full = !pin.answer && !!pin.maxChoices && ticked.length >= pin.maxChoices;
-  const hint = pin.maxChoices ? `tick up to ${pin.maxChoices}` : "tick any";
+  const ticked = picked(d);
+  const full = !!pin.maxChoices && ticked.length >= pin.maxChoices;
+  const hint = `${pin.maxChoices ? `tick up to ${pin.maxChoices}` : "tick any"}; each tick queues`;
   return h(
     "div",
     { class: "options multi", role: "group", "aria-label": `Options, ${hint}` },
     ...(pin.options ?? []).map((o) => {
       const on = ticked.includes(o.id);
       const blocked = full && !on;
-      const title = pin.answer ? "Queued; click to take the answer back and change it" : blocked ? `At most ${pin.maxChoices} options` : on ? "Untick" : "Tick; the answer icon sends the ticked options";
+      const title = blocked ? `At most ${pin.maxChoices} options` : on ? (pin.answer ? "Queued; untick" : "Untick") : "Tick; queues the ticked options";
       return h(
         "button",
         {
@@ -340,9 +349,10 @@ function checkboxesEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElem
           title,
           disabled: blocked,
           onclick: () => {
-            if (pin.answer) return ctx.takeBack(pin);
-            const next = togglePick(pin, d, o.id);
-            if (next) ctx.editDraft(pin, { choices: next.length ? next : undefined });
+            const next = tickAnswer(pin, d, o.id);
+            if (next === undefined) return;
+            if (next === null) return ctx.clear(pin);
+            ctx.send(pin, "answer", next);
           },
         },
         h("span", { class: "box" }, on ? icon("check") : null),
@@ -365,7 +375,10 @@ function field(pin: Pin, ctx: PinContext, f: "text" | "output", value: string, p
     const sends = e.key === "Enter" && !e.shiftKey && (f === "text" || e.ctrlKey || e.metaKey);
     if (sends && primary) {
       e.preventDefault();
-      if (!canSend(pin, primary, ctx.draft(pin))) ctx.send(pin, primary);
+      const d = ctx.draft(pin);
+      if (!canSend(pin, primary, d)) ctx.send(pin, primary);
+      // Nothing ticked and the text cleared: nothing is left to queue.
+      else if (pin.answer && isMulti(pin) && draftEmpty(d)) ctx.clear(pin);
     }
     if (e.key === "Escape" && f === "text" && !ta.value && flag(ctx, pin, "note")) {
       toggle(ctx, pin, "note", false);

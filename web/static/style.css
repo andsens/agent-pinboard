@@ -60,11 +60,7 @@ pre code { background: none; padding: 0; }
 .bar h1 { font-size: 14px; margin: 0; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 .bar .back { text-decoration: none; }
 .bar .counts { color: var(--muted); font-size: 12px; }
-.bar .spacer { flex: 1; }
-.bar .go { font-weight: 600; padding: 3px 14px; }
-.bar .hostless { color: var(--muted); font-size: 12px; cursor: help; }
-.go-message { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.go-message.failed { color: var(--leak); }
+.bar .counts { cursor: help; }
 
 .notes { flex: none; }
 .notes:empty { display: none; }
@@ -101,6 +97,11 @@ pre code { background: none; padding: 0; }
 .marker { font-size: 10px; font-weight: 600; border-radius: 3px; padding: 0 4px; line-height: 15px; }
 .changed-marker { background: var(--changed); color: #000; }
 .behind-marker { color: var(--changed); border: 1px solid var(--changed); line-height: 13px; }
+/* Badges the agent sets on a decision or question (bd-ok9cs). */
+.badge-marker { text-transform: uppercase; letter-spacing: 0.03em; font-size: 9.5px; }
+.badge-blocker { background: var(--leak); color: var(--surface); }
+.badge-default { color: var(--muted); border: 1px solid var(--border); line-height: 13px; }
+.badge-later { color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); line-height: 13px; }
 
 .icons { display: flex; gap: 1px; flex: none; margin: -2px -5px -2px 0; }
 .icon-btn {
@@ -117,7 +118,9 @@ pre code { background: none; padding: 0; }
 .more { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; font-size: 11.5px; color: var(--muted); margin-top: 1px; }
 .more .icon-btn { width: 18px; height: 18px; vertical-align: middle; }
 .more .icon-btn svg { width: 12px; height: 12px; }
-.chip { background: none; border: 0; border-radius: 0; padding: 0; color: var(--muted); font-size: inherit; }
+.chip { background: none; border: 0; border-radius: 0; padding: 1px 0; color: var(--muted); font-size: inherit; text-align: left; }
+/* The last toggle takes the rest of its line, so the whole line opens it. */
+.more .chip:last-child { flex: 1 0 auto; }
 .chip::before { content: "▸ "; font-size: 9px; }
 .chip[aria-expanded="true"] { color: var(--text); }
 .chip[aria-expanded="true"]::before { content: "▾ "; }
@@ -163,7 +166,7 @@ pre code { background: none; padding: 0; }
 .option.picked { border-style: dashed; border-color: var(--accent); }
 .option.queued { border-color: var(--queued); background: color-mix(in srgb, var(--queued) 14%, transparent); }
 .option svg { width: 13px; height: 13px; align-self: center; color: var(--queued); flex: none; }
-/* Options of a pin with multiple: checkboxes, ticked in the draft and sent together with the answer icon. */
+/* Options of a pin with multiple: checkboxes; each tick queues the ticked set. */
 .options.multi .option.picked { border-style: solid; }
 .option .box {
   display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; flex: none; align-self: center;

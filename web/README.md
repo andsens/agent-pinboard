@@ -14,10 +14,10 @@ npm run dev        # http://127.0.0.1:8000/ and the stub host at /dev/host.html
 
 ## Files
 
-- `src/main.ts`: the board list, one board in three regions (leaks, the rest, status), Go, live updates from
+- `src/main.ts`: the board list, one board in three regions (leaks, the rest, status), live updates from
   `/api/events`, dev reload.
-- `src/pins.ts`: one compact pin: summary with age and markers, icon actions, a row of folded extras, options as
-  buttons, the growing text field, queued state.
+- `src/pins.ts`: one compact pin: summary with age and markers (badge, reworded, behind), icon actions, a row of
+  folded extras, options as buttons or checkboxes, the growing text field, queued state.
 - `src/logic.ts`: the rules without DOM: actions per kind, regions and their order, what can be sent, the answer built
   from a draft, ages.
 - `src/icons.ts`: the line icons of the pin buttons.
@@ -33,8 +33,9 @@ region never moves an element it keeps: a free-form frame would reload its docum
 The page fills its panel (contract section 7): the header, then the important region (leaks; hidden while there are
 none, at most 30% of the height), the middle region (everything else) and the status region (22% of the height,
 newest status first). Each region scrolls on its own. A pin is one line where it can be: summary, age, icon actions.
-Links, detail, attachments and earlier wording sit folded in a small row below. Options are buttons that queue at
-once; the text field is one line and grows (`field-sizing: content`). Enter sends from the text field: the answer of
+Links, detail, attachments and earlier wording sit folded in a small row below; the last toggle there spans the rest
+of the line. A badge the agent set (blocker, default, later) is a small marker before the summary. Options are buttons
+that queue at once, and on a pin with `multiple` checkboxes where each tick queues the ticked set; the text field is one line and grows (`field-sizing: content`). Enter sends from the text field: the answer of
 a decision or question, dismiss on a leak, done on a task. Approvals take the text with whichever icon is clicked.
 Pasted task output keeps its lines and sends with Ctrl+Enter.
 
@@ -45,13 +46,13 @@ in memory, with drafts, answers, seen, flush, unflush and `event: board`. `GET /
 dev mode. Two dev-only endpoints play an agent: `POST /dev/update` with `{"pin", ...fields}` acts as `pin_update`
 (revision up, `previous` kept, `changed` set, `rephrase` cleared), and `POST /dev/pin` with `{"kind", "summary", ...fields}` acts as
 `pin_<kind>`, and `POST /dev/reset` loads the fixture again. The fixture board also gets the pins of
-`dev/extra-pins.json` (more decisions and statuses, so the regions scroll) unless `EXTRA=0`. `PORT`, `HOST` and
+`dev/extra-pins.json` (more decisions, three of them with a badge, and statuses, so the regions scroll) unless `EXTRA=0`. `PORT`, `HOST` and
 `BOARD` (another board file, without the extra pins) change the defaults.
 
 `/dev/host.html` embeds the view and plays the host side of section 8: it answers `ready` with `hello` and the
-capabilities ticked, flushes on `go` and shows the text the agent would get, answers `go-result` (or, with "Go fails"
-ticked, calls unflush and reports the failure), sends `theme` and `board`, pins a new pin of any kind, and logs every
-message both ways.
+capabilities ticked, sends `theme` and `board`, pins a new pin of any kind, and logs every message both ways. It
+also plays the delivery of the bridge: "Deliver now" flushes and shows the text the agent would get, "agent idle"
+flushes on every change to the board, and "sending fails" calls unflush instead.
 
 Like the core's `serve --dev`, the dev server rebuilds on every change under `src/` or `static/` and sends
 `event: reload`; an open view reloads and comes back to the same board, scroll position and expanded details.

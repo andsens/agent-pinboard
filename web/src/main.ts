@@ -1,11 +1,11 @@
-// The board view (docs/contracts.md section 7): the list of boards, or one board with its pins, Go and live updates
+// The board view (docs/contracts.md section 7): the list of boards, or one board with its pins and live updates
 // from /api/events. Talks to a host only through host.ts (section 8).
 import * as api from "./api";
 import { h, time } from "./dom";
 import { devControl, mountDevControls, updateDevControls } from "./dev-controls";
 import { frameTheme } from "./frame";
 import { Host } from "./host";
-import { ago, answerFrom, boardTitle, draftEmpty, queuedCount, type Section, sections, waitingCount } from "./logic";
+import { ago, answerFrom, boardTitle, draftEmpty, isMulti, queuedCount, type Section, sections, shownDraft, waitingCount } from "./logic";
 import { type PinContext, renderPin } from "./pins";
 import type { Action, Board, BoardSummary, Draft, Pin, ThemeMode } from "./types";
 
@@ -17,7 +17,6 @@ let board: Board | null = null;
 let boards: BoardSummary[] = [];
 let missing = false;
 let error = "";
-let goState: { busy: boolean; message: string; ok: boolean } = { busy: false, message: "", ok: true };
 
 /** Drafts typed here and not yet seen back from the core, by pin. */
 const local = new Map<string, Draft>();
@@ -47,11 +46,6 @@ const host = new Host({
     applyTheme();
   },
   board: (id) => openBoard(id),
-  goResult: (id, ok, count, message) => {
-    if (id !== boardId) return;
-    goState = { busy: false, ok, message: ok ? (message || `Sent ${count} answer${count === 1 ? "" : "s"}.`) : message || "Sending failed." };
-    render();
-  },
 });
 
 const ctx: PinContext = {
@@ -59,10 +53,23 @@ const ctx: PinContext = {
   get theme() {
     return theme();
   },
-  draft: (pin) => local.get(pin.id) ?? pin.draft,
+  draft: (pin) => {
+    const l = local.get(pin.id);
+    // On a queued pin with several options the picks come from the answer, the text from what is typed here.
+    if (isMulti(pin) && pin.answer) return l ? { ...shownDraft(pin)!, text: l.text } : shownDraft(pin);
+    return l ?? shownDraft(pin);
+  },
   editDraft,
   send,
   takeBack: (pin) => act(() => api.deleteAnswer(boardId!, pin.id)),
+  clear: (pin) => {
+    const id = boardId!;
+    local.delete(pin.id);
+    act(async () => {
+      await api.deleteAnswer(id, pin.id);
+      await api.deleteDraft(id, pin.id);
+    });
+  },
   openLink: (l) => host.openLink(l),
   openSession: (a) => host.openSession(a),
   get canOpenLink() {
@@ -80,9 +87,12 @@ const ctx: PinContext = {
  * now, so it takes the revision of the pin (contract section 4 leaves this open).
  */
 function editDraft(pin: Pin, change: Partial<Draft>): void {
-  const d: Draft = { ...(local.get(pin.id) ?? pin.draft ?? {}), ...change, revision: pin.revision };
+  const d: Draft = { ...(ctx.draft(pin) ?? {}), ...change, revision: pin.revision };
   for (const k of Object.keys(d) as (keyof Draft)[]) if (d[k] === undefined || d[k] === "") delete d[k];
   local.set(pin.id, d);
+  // Text typed on a queued pin with several options stays here until a tick or Enter queues it with the picks: saved
+  // as it is typed, a half line could reach the agent.
+  if (pin.answer) return void renderPinInPlace(pin, true);
   clearTimeout(saveTimers.get(pin.id));
   saveTimers.set(
     pin.id,
@@ -181,34 +191,16 @@ function header(): HTMLElement {
   if (!board) return h("header", { class: "bar" }, h("h1", {}, "Pinboards"));
   const queued = queuedCount(board);
   const waiting = waitingCount(board);
-  const canGo = host.can("go");
-  // Without a host there is no Go: the agent takes the answers, and "go pinboard" in the chat asks it to.
-  const go = !canGo
-    ? h("span", { class: "hostless", title: "No host: answers wait here until the agent takes them. Typing “go pinboard” in the chat asks it to." }, "Go: say “go pinboard”")
-    : h(
-    "button",
-    {
-      class: "primary go",
-      type: "button",
-      disabled: queued === 0 || goState.busy,
-      title: "Send the queued answers to the agent as one message",
-      onclick: () => {
-        if (!boardId || !host.go(boardId)) return;
-        goState = { busy: true, ok: true, message: "Sending…" };
-        render();
-      },
-    },
-    `Go${queued ? ` (${queued})` : ""}`,
-  );
   return h(
     "header",
     { class: "bar" },
     !host.embedded || boards.length > 1 ? h("a", { href: "?", class: "back", onclick: (e: Event) => (e.preventDefault(), openBoard(null)) }, "‹ Boards") : null,
     h("h1", { title: board.id }, boardTitle(board)),
-    h("span", { class: "counts" }, `${waiting} waiting · ${queued} queued`),
-    h("span", { class: "spacer" }),
-    goState.message ? h("span", { class: `go-message ${goState.ok ? "" : "failed"}` }, goState.message) : null,
-    go,
+    h(
+      "span",
+      { class: "counts", title: "A queued answer goes to the agent when it is idle; until then it can be taken back." },
+      `${waiting} waiting · ${queued} queued`,
+    ),
   );
 }
 
@@ -319,7 +311,8 @@ async function refresh(): Promise<void> {
         // A local draft the core has caught up with goes; the core is the source again.
         const l = local.get(p.id);
         if (l && !saveTimers.has(p.id) && JSON.stringify(l) === JSON.stringify(p.draft ?? {})) local.delete(p.id);
-        if (p.answer) local.delete(p.id);
+        // Text typed on a queued pin with several options and not yet queued stays.
+        if (p.answer && !(isMulti(p) && l && (l.text ?? "") !== (p.answer.text ?? ""))) local.delete(p.id);
       }
       if (host.embedded) boards = await api.listBoards().catch(() => boards);
     } else {
@@ -338,7 +331,6 @@ function openBoard(id: string | null): void {
   boardId = id;
   board = null;
   missing = false;
-  goState = { busy: false, ok: true, message: "" };
   local.clear();
   rendered.clear();
   ui.clear();

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { ago, answerFrom, canSend, draftEmpty, isBehind, isMulti, leadIn, picked, queuedCount, queuedLine, sections, togglePick, waitingCount } from "../src/logic.ts";
+import { ago, answerFrom, badgeOf, canSend, draftEmpty, isBehind, isMulti, leadIn, picked, queuedCount, queuedLine, sections, shownDraft, tickAnswer, togglePick, waitingCount } from "../src/logic.ts";
 import type { Board, Pin } from "../src/types.ts";
 
 const board = JSON.parse(readFileSync(new URL("../../docs/fixtures/board.json", import.meta.url), "utf8")) as Board;
@@ -112,4 +112,26 @@ test("multiple choice: ticks in option order up to maxChoices, sent as choices",
   assert.deepEqual(answerFrom(pin("p1"), "answer", { revision: 1, choices: ["files"] }), { revision: 1, action: "answer" });
   assert.equal(queuedLine(m, { revision: 1, action: "answer", choices: ["vet", "nix"], text: "ok" }), "Answer · go vet · nix flake check · ok");
   assert.equal(queuedLine(m, { revision: 1, action: "answer", choices: ["vet"] }, false), "Answer");
+});
+
+test("multiple choice: a tick queues the set, unticking the last one with no text takes it back", () => {
+  const m = pin("p9");
+  assert.deepEqual(tickAnswer(m, undefined, "nix"), { revision: 1, choices: ["nix"] });
+  assert.deepEqual(tickAnswer(m, { revision: 1, choices: ["vet"], text: "and lint" }, "test"), { revision: 1, choices: ["vet", "test"], text: "and lint" });
+  assert.equal(tickAnswer(m, { revision: 1, choices: ["vet"] }, "vet"), null);
+  // Typed text is one more option: it keeps the answer queued.
+  assert.deepEqual(tickAnswer(m, { revision: 1, choices: ["vet"], text: "lint" }, "vet"), { revision: 1, text: "lint" });
+  assert.equal(tickAnswer(m, { revision: 1, choices: ["vet", "test", "view"] }, "nix"), undefined);
+  // A queued pin shows its answer as the draft, so the next tick changes the queued set.
+  const queued = { ...m, draft: undefined, answer: { revision: 1, action: "answer" as const, choices: ["vet"], text: "ok" } };
+  assert.deepEqual(shownDraft(queued), { revision: 1, choices: ["vet"], text: "ok" });
+  assert.deepEqual(shownDraft(pin("p1")), pin("p1").draft);
+});
+
+test("badges show on decisions and questions only, with known values", () => {
+  assert.equal(badgeOf({ ...pin("p1"), badge: "blocker" }), "blocker");
+  assert.equal(badgeOf({ ...pin("p6"), badge: "later" }), "later");
+  assert.equal(badgeOf({ ...pin("p3"), badge: "blocker" }), null);
+  assert.equal(badgeOf({ ...pin("p1"), badge: "urgent" as never }), null);
+  assert.equal(badgeOf(pin("p1")), null);
 });
