@@ -94,7 +94,8 @@
       "id": "p6",
       "kind": "question",
       "summary": "Should the view show answered pins until the flush, or hide them at once?",
-      "detail": "The contract keeps them on the board, marked as queued, so an answer can be taken back before Go.",
+      "badge": "default",
+      "detail": "The contract keeps them on the board, marked as queued, so an answer can be taken back until the agent reads it.",
       "links": [
         { "kind": "file", "target": "docs/contracts.md:150" }
       ],
@@ -143,6 +144,7 @@
       "id": "p8",
       "kind": "decision",
       "summary": "Ship the Claude Desktop bridge in v1, or leave it for later?",
+      "badge": "later",
       "from": { "agent": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55", "name": "Orchestrator" },
       "createdAt": "2026-12-01T19:33:20Z",
       "updatedAt": "2026-12-01T19:39:41Z",
@@ -156,6 +158,7 @@
       "id": "p9",
       "kind": "decision",
       "summary": "Which checks should run before every push?",
+      "badge": "blocker",
       "detail": "Each one adds time to a push: the view checks take about 20 seconds, the Nix check about four minutes.",
       "from": { "agent": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55", "name": "Orchestrator" },
       "createdAt": "2026-12-01T19:40:30Z",

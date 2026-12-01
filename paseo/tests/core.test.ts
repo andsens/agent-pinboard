@@ -3,10 +3,9 @@ import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CoreServer, baseOf, listeningUrl, mcpUrl, serveArgs } from "../server/core";
+import { CoreServer, type Launch, baseOf, launchOf, listeningUrl, mcpUrl, serveArgs } from "../server/core";
 
-const spawnIt = (command: string, args: string[]) =>
-  spawn(command, args, { stdio: "pipe" }) as ChildProcessWithoutNullStreams;
+const spawnIt = ({ command, args }: Launch) => spawn(command, args, { stdio: "pipe" }) as ChildProcessWithoutNullStreams;
 const terminate = async (child: ChildProcessWithoutNullStreams) => {
   if (child.exitCode !== null || child.signalCode !== null) return;
   await new Promise<void>((resolve) => {
@@ -27,6 +26,23 @@ describe("serve arguments and URLs", () => {
   it("passes --state only when set", () => {
     expect(serveArgs({ binary: "", state: "" })).toEqual(["serve"]);
     expect(serveArgs({ binary: "", state: " /s " })).toEqual(["serve", "--state", "/s"]);
+    expect(serveArgs({ binary: "", state: "/s", checkout: "/src/pb" })).toEqual(["serve", "--state", "/s", "--dev", "web"]);
+  });
+  it("starts the plugin core from the binary, and a dev core from the checkout", () => {
+    expect(launchOf({ binary: "", state: "" }, "/nix/pb", "/tmp/pb")).toEqual({ command: "/nix/pb", args: ["serve"], group: false });
+    expect(launchOf({ binary: "/b/pb", state: "" }, "/nix/pb", "/tmp/pb")).toEqual({ command: "/b/pb", args: ["serve"], group: false });
+    expect(launchOf({ binary: "/b/pb", state: "", checkout: "/src/pb" }, "/nix/pb", "/tmp/pb")).toEqual({
+      command: "/b/pb",
+      args: ["serve", "--dev", "web"],
+      cwd: "/src/pb",
+      group: true,
+    });
+    expect(launchOf({ binary: "", state: "", checkout: "/src/pb" }, "/nix/pb", "/tmp/pb")).toEqual({
+      command: "nix",
+      args: ["develop", "/src/pb", "--command", "sh", "-c", 'go build -o "$0" . && exec "$0" "$@"', "/tmp/pb", "serve", "--dev", "web"],
+      cwd: "/src/pb",
+      group: true,
+    });
   });
   it("reads the listening line", () => {
     expect(listeningUrl("listening http://127.0.0.1:41234")).toBe("http://127.0.0.1:41234");
@@ -65,7 +81,7 @@ describe("CoreServer", () => {
   });
 
   it("fails on an unexpected first line, an early exit, a missing binary and a silent core", async () => {
-    const core = new CoreServer(spawnIt, terminate, () => {}, "agent-pinboard", 300);
+    const core = new CoreServer(spawnIt, terminate, () => {}, "agent-pinboard", "agent-pinboard-dev", 300);
     await expect(core.url({ binary: script(`echo hello; exec sleep 30`), state: "" })).rejects.toThrow(/unexpected first line "hello"/);
     await expect(core.url({ binary: script(`echo "no state dir" >&2; exit 3`), state: "" })).rejects.toThrow(/exited \(3\).*no state dir/);
     await expect(core.url({ binary: "/nonexistent/agent-pinboard", state: "" })).rejects.toThrow(/ENOENT/);

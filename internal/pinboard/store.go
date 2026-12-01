@@ -228,6 +228,9 @@ func (s *Store) List() []Summary {
 		for _, p := range b.Pins {
 			if p.Answer != nil {
 				sum.Queued++
+				if at := p.Answer.At; at != nil && (sum.AnsweredAt == nil || at.After(*sum.AnsweredAt)) {
+					sum.AnsweredAt = at
+				}
 			}
 		}
 		out = append(out, sum)
@@ -636,7 +639,7 @@ func (s *Store) Read(agent string) (ReadResult, error) {
 	out := ReadResult{Board: &b.ID, Name: b.Name}
 	for _, p := range b.Pins {
 		out.Pins = append(out.Pins, PinBrief{
-			ID: p.ID, Kind: p.Kind, Summary: p.Summary, Revision: p.Revision,
+			ID: p.ID, Kind: p.Kind, Summary: p.Summary, Revision: p.Revision, Badge: p.Badge,
 			Queued: p.Answer != nil, Draft: p.Draft != nil, Rephrase: p.Rephrase,
 		})
 		if p.Answer != nil {

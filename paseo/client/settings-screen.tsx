@@ -50,6 +50,11 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
             "A core that runs elsewhere, such as agent-pinboard serve --dev web, to use instead of starting one: its view, API and MCP server. Agents get the new MCP address when they next open. Empty: start the binary.",
             "http://127.0.0.1:8740/",
           )}
+          {input(
+            "checkout",
+            "Checkout",
+            "Dev plugin only (installed from a checkout): the agent-pinboard checkout to run the core from with serve --dev web. Empty: the checkout the plugin was installed from.",
+          )}
         </SettingsCard>
       </SettingsSection>
       <SettingsSection title="Board label">

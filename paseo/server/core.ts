@@ -3,6 +3,8 @@ import { createInterface } from "node:readline";
 
 /** How long the core may take to print its `listening` line. */
 const START_TIMEOUT_MS = 20_000;
+/** The same for a dev core, which first builds the core (in `nix develop` on its first run) and the view. */
+const DEV_START_TIMEOUT_MS = 300_000;
 /** How much of the stderr of the core an error message carries. */
 const STDERR_TAIL = 2_000;
 
@@ -11,15 +13,50 @@ export interface ServeConfig {
   binary: string;
   /** `--state`; empty for the default of the core. */
   state: string;
+  /**
+   * An agent-pinboard checkout to run a dev core from (`serve --dev <checkout>/web`), for the dev plugin; empty or
+   * left out for the plugin core.
+   */
+  checkout?: string;
 }
 
-export type Spawn = (command: string, args: string[]) => ChildProcessWithoutNullStreams;
+/** How to start a core: the command, its arguments, where, and whether in a process group of its own. */
+export interface Launch {
+  command: string;
+  args: string[];
+  cwd?: string;
+  /** In a process group of its own, so stopping it stops what it started too (nix develop, the built core). */
+  group: boolean;
+}
+
+export type Spawn = (launch: Launch) => ChildProcessWithoutNullStreams;
 export type Terminate = (child: ChildProcessWithoutNullStreams) => Promise<void>;
 
 /** The arguments of `agent-pinboard serve` for a configuration (contract section 7). */
 export function serveArgs(config: ServeConfig): string[] {
   const state = config.state.trim();
-  return ["serve", ...(state ? ["--state", state] : [])];
+  const checkout = config.checkout?.trim();
+  return ["serve", ...(state ? ["--state", state] : []), ...(checkout ? ["--dev", "web"] : [])];
+}
+
+/**
+ * How to start the core of a configuration. Without a checkout: the binary (`defaultBinary` when the setting is
+ * empty) with `serve`. With one: in the checkout, the Binary setting with `serve --dev web` when it is set, else the
+ * core built from the checkout to `devBinary` inside `nix develop` (which brings Go and Node), then started the same
+ * way.
+ */
+export function launchOf(config: ServeConfig, defaultBinary: string, devBinary: string): Launch {
+  const args = serveArgs(config);
+  const checkout = config.checkout?.trim();
+  const binary = config.binary.trim();
+  if (!checkout) return { command: binary || defaultBinary, args, group: false };
+  if (binary) return { command: binary, args, cwd: checkout, group: true };
+  return {
+    command: "nix",
+    args: ["develop", checkout, "--command", "sh", "-c", 'go build -o "$0" . && exec "$0" "$@"', devBinary, ...args],
+    cwd: checkout,
+    group: true,
+  };
 }
 
 /** The URL of a `listening <url>` line (contract section 7), else null. */
@@ -62,11 +99,12 @@ export class CoreServer {
     private readonly terminate: Terminate,
     private readonly log: (message: string) => void = () => {},
     private readonly defaultBinary = "agent-pinboard",
-    private readonly timeoutMs = START_TIMEOUT_MS,
+    private readonly devBinary = "agent-pinboard-dev",
+    private readonly timeoutMs?: number,
   ) {}
 
   async url(config: ServeConfig): Promise<string> {
-    const key = JSON.stringify([config.binary.trim() || this.defaultBinary, config.state.trim()]);
+    const key = JSON.stringify([config.binary.trim() || this.defaultBinary, config.state.trim(), config.checkout?.trim() ?? ""]);
     if (this.running && this.running.key !== key) await this.stop();
     if (!this.running) this.running = this.start(key, config);
     return this.running.url;
@@ -81,9 +119,9 @@ export class CoreServer {
   }
 
   private start(key: string, config: ServeConfig): Running {
-    const binary = config.binary.trim() || this.defaultBinary;
-    const args = serveArgs(config);
-    const child = this.spawn(binary, args);
+    const launch = launchOf(config, this.defaultBinary, this.devBinary);
+    const timeoutMs = this.timeoutMs ?? (config.checkout?.trim() ? DEV_START_TIMEOUT_MS : START_TIMEOUT_MS);
+    const child = this.spawn(launch);
     let stderr = "";
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk: string) => {
@@ -91,7 +129,7 @@ export class CoreServer {
     });
     const failure = (what: string) => {
       const detail = stderr.trim();
-      return new Error(`${binary} ${args.join(" ")}: ${what}${detail ? `: ${detail}` : ""}`);
+      return new Error(`${launch.command} ${launch.args.join(" ")}: ${what}${detail ? `: ${detail}` : ""}`);
     };
 
     const running: Running = {
@@ -100,9 +138,9 @@ export class CoreServer {
       url: new Promise<string>((resolve, reject) => {
         const lines = createInterface({ input: child.stdout });
         const timer = setTimeout(() => {
-          reject(failure(`no "listening" line within ${this.timeoutMs} ms`));
+          reject(failure(`no "listening" line within ${timeoutMs} ms`));
           void this.terminate(child);
-        }, this.timeoutMs);
+        }, timeoutMs);
         lines.once("line", (line) => {
           clearTimeout(timer);
           const url = listeningUrl(line);

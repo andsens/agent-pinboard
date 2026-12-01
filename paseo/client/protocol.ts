@@ -5,7 +5,7 @@ import { z } from "zod";
 export const SOURCE = "agent-pinboard";
 export const VERSION = 1;
 
-export const CAPABILITIES = ["go", "open-link", "open-session"] as const;
+export const CAPABILITIES = ["open-link", "open-session"] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
 export type ThemeMode = "light" | "dark";
@@ -20,14 +20,12 @@ export type Link = z.infer<typeof LinkSchema>;
 export type HostMessage =
   | { type: "hello"; host: string; capabilities: Capability[] }
   | { type: "theme"; mode: ThemeMode }
-  | { type: "board"; id: string }
-  | { type: "go-result"; board: string; ok: boolean; count: number; message: string };
+  | { type: "board"; id: string };
 
 export type Envelope<M> = M & { source: typeof SOURCE; version: typeof VERSION };
 
 const ViewMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ready") }),
-  z.object({ type: z.literal("go"), board: z.string().min(1) }),
   z.object({ type: z.literal("open-link"), link: LinkSchema }),
   z.object({ type: z.literal("open-session"), agent: z.string().min(1) }),
 ]);

@@ -89,6 +89,8 @@
             chmod -R u+w $out
             # The packaged plugin starts its own core unless the Binary setting names another
             echo 'export const DEFAULT_BINARY = "${own.agent-pinboard}/bin/agent-pinboard";' > $out/server/default-binary.ts
+            # and is no dev plugin: it never runs the core from a checkout
+            echo 'export const PACKAGED = true;' > $out/server/packaged.ts
           '';
         }
       );

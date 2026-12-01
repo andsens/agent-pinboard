@@ -64,14 +64,18 @@ var Actions = map[string][]string{
 
 // KindFields are the content fields each kind takes beside summary, detail and links
 var KindFields = map[string][]string{
-	KindDecision: {"options", "multiple", "maxChoices"},
+	KindDecision: {"options", "multiple", "maxChoices", "badge"},
 	KindLeak:     {},
 	KindStatus:   {},
 	KindApproval: {"attachments"},
 	KindTask:     {"command", "paste", "warning"},
-	KindQuestion: {"options", "multiple", "maxChoices", "source"},
+	KindQuestion: {"options", "multiple", "maxChoices", "badge", "source"},
 	KindHTML:     {"html"},
 }
+
+// Badges an agent may set on a decision or a question (contracts section 2): blocker (work waits on it), default
+// (the agent goes on with a stated default unless the user answers) and later (needed before a point named in the pin)
+var Badges = []string{"blocker", "default", "later"}
 
 type Link struct {
 	Kind   string `json:"kind"`
@@ -114,6 +118,7 @@ type Content struct {
 	Options     []Option     `json:"options,omitempty"`
 	Multiple    bool         `json:"multiple,omitempty"`
 	MaxChoices  int          `json:"maxChoices,omitempty"`
+	Badge       string       `json:"badge,omitempty"`
 	Attachments []Attachment `json:"attachments,omitempty"`
 	Command     string       `json:"command,omitempty"`
 	Paste       bool         `json:"paste,omitempty"`
@@ -181,6 +186,8 @@ type Summary struct {
 	Pins      int       `json:"pins"`
 	Queued    int       `json:"queued"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	// AnsweredAt is the time of the newest queued answer; left out while nothing is queued
+	AnsweredAt *time.Time `json:"answeredAt,omitempty"`
 }
 
 // AnswerOut is one answer of the queue as board_read and the flush hand it out
@@ -207,6 +214,7 @@ type PinBrief struct {
 	Kind     string    `json:"kind"`
 	Summary  string    `json:"summary"`
 	Revision int       `json:"revision"`
+	Badge    string    `json:"badge,omitempty"`
 	Queued   bool      `json:"queued,omitempty"`
 	Draft    bool      `json:"draft,omitempty"`
 	Rephrase *Rephrase `json:"rephrase,omitempty"`

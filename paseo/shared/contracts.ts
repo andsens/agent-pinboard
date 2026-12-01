@@ -20,6 +20,8 @@ export const BoardSummarySchema = z.object({
   name: z.string().optional(),
   pins: z.number(),
   queued: z.number(),
+  /** The time of the newest queued answer (RFC 3339); left out while nothing is queued. */
+  answeredAt: z.string().optional(),
 });
 export type BoardSummary = z.infer<typeof BoardSummarySchema>;
 
@@ -44,15 +46,6 @@ export const coreUrlRpc = defineRpc({
   output: z.object({ url: z.string() }),
 });
 
-/** Go (contract sections 4 and 9): flush the queue of a board and send the flush text to its owner. */
-export const GoResultSchema = z.object({ ok: z.boolean(), count: z.number(), message: z.string() });
-export type GoResult = z.infer<typeof GoResultSchema>;
-export const goRpc = defineRpc({
-  name: "board.go",
-  input: z.object({ board: z.string().min(1) }),
-  output: GoResultSchema,
-});
-
 /** The plugin settings. */
 export const pinboardSettings = defineSettings({
   id: "pinboard",
@@ -70,6 +63,11 @@ export const pinboardSettings = defineSettings({
     coreUrl: z.string().default(""),
     /** The paseo CLI, for writing the board label (the plugin SDK has no label write). Empty: the default. */
     paseoCli: z.string().default(""),
+    /**
+     * Dev plugin only: the agent-pinboard checkout to run the core from. Empty: the checkout this plugin was installed
+     * from, found in the daemon config.
+     */
+    checkout: z.string().default(""),
   }),
 });
 export type PinboardSettings = z.infer<typeof pinboardSettings.schema>;

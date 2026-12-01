@@ -1,14 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { createHostBridge } from "../client/bridge";
 import { boardUrl, envelope, fromView, linkAction, originOf, parseViewMessage, themeMode } from "../client/protocol";
-import type { GoResult } from "../shared/contracts";
 
 const msg = (type: string, fields: Record<string, unknown> = {}) => ({ source: "agent-pinboard", version: 1, type, ...fields });
 
 describe("parseViewMessage", () => {
   it("reads the view messages of section 8", () => {
     expect(parseViewMessage(msg("ready"))).toEqual({ type: "ready" });
-    expect(parseViewMessage(msg("go", { board: "b-1" }))?.type).toBe("go");
     expect(parseViewMessage(msg("open-session", { agent: "a1" }))?.type).toBe("open-session");
     expect(parseViewMessage(msg("open-link", { link: { kind: "file", target: "x.go:3" } }))?.type).toBe("open-link");
   });
@@ -16,8 +14,8 @@ describe("parseViewMessage", () => {
     expect(parseViewMessage({ ...msg("ready"), source: "beads-graph" })).toBeNull();
     expect(parseViewMessage({ ...msg("ready"), version: 2 })).toBeNull();
     expect(parseViewMessage(msg("dance"))).toBeNull();
-    expect(parseViewMessage(msg("go"))).toBeNull();
-    expect(parseViewMessage(msg("go", { board: "" }))).toBeNull();
+    // Go is gone (implicit Go, bd-dkvlu.11): a view that still sends it is ignored
+    expect(parseViewMessage(msg("go", { board: "b-1" }))).toBeNull();
     expect(parseViewMessage(msg("open-link", { link: { kind: "file" } }))).toBeNull();
     expect(parseViewMessage(null)).toBeNull();
     expect(parseViewMessage("ready")).toBeNull();
@@ -35,7 +33,7 @@ describe("fromView", () => {
     expect(fromView({ source: view, origin }, view, origin)).toBe(true);
   });
   it("refuses a forged message from a pin frame, even with the source field of the view", () => {
-    // a free-form pin calls top.postMessage({ source: "agent-pinboard", version: 1, type: "go", board })
+    // a free-form pin calls top.postMessage({ source: "agent-pinboard", version: 1, type: "open-session", agent })
     expect(fromView({ source: pin, origin: "null" }, view, origin)).toBe(false);
     expect(fromView({ source: pin, origin }, view, origin)).toBe(false);
   });
@@ -78,27 +76,24 @@ describe("helpers", () => {
   });
 });
 
-function setup(go: (board: string) => Promise<GoResult> = async () => ({ ok: true, count: 2, message: "" })) {
+function setup() {
   const posted: Record<string, unknown>[] = [];
   const openLink = vi.fn();
   const openSession = vi.fn();
   const bridge = createHostBridge({
     post: (m) => posted.push(m),
-    capabilities: ["go", "open-link", "open-session"],
-    go: vi.fn(go),
+    capabilities: ["open-link", "open-session"],
     openLink,
     openSession,
   });
   return { bridge, posted, openLink, openSession };
 }
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-
 describe("host bridge", () => {
   it("answers ready with hello and the capabilities", () => {
     const { bridge, posted } = setup();
     bridge.receive(msg("ready"));
-    expect(posted).toEqual([msg("hello", { host: "paseo", capabilities: ["go", "open-link", "open-session"] })]);
+    expect(posted).toEqual([msg("hello", { host: "paseo", capabilities: ["open-link", "open-session"] })]);
   });
 
   it("sends theme and board only to a ready view", () => {
@@ -112,39 +107,6 @@ describe("host bridge", () => {
     expect(posted.slice(1)).toEqual([msg("theme", { mode: "light" }), msg("board", { id: "b-2" })]);
   });
 
-  it("answers go with go-result", async () => {
-    const { bridge, posted } = setup();
-    bridge.receive(msg("go", { board: "b-1" }));
-    await flush();
-    expect(posted).toEqual([msg("go-result", { board: "b-1", ok: true, count: 2, message: "" })]);
-  });
-
-  it("answers a failed go with ok false and the reason", async () => {
-    const { bridge, posted } = setup(async () => {
-      throw new Error("Plugin is gone");
-    });
-    bridge.receive(msg("go", { board: "b-1" }));
-    await flush();
-    expect(posted).toEqual([msg("go-result", { board: "b-1", ok: false, count: 0, message: "Plugin is gone" })]);
-  });
-
-  it("refuses a second go while the first is on its way", async () => {
-    let release!: () => void;
-    const { bridge, posted } = setup(
-      () => new Promise((resolve) => (release = () => resolve({ ok: true, count: 1, message: "" }))),
-    );
-    bridge.receive(msg("go", { board: "b-1" }));
-    bridge.receive(msg("go", { board: "b-1" }));
-    expect(posted).toEqual([msg("go-result", { board: "b-1", ok: false, count: 0, message: "Go is already on its way." })]);
-    release();
-    await flush();
-    expect(posted[1]).toEqual(msg("go-result", { board: "b-1", ok: true, count: 1, message: "" }));
-    bridge.receive(msg("go", { board: "b-1" }));
-    release();
-    await flush();
-    expect(posted).toHaveLength(3);
-  });
-
   it("passes on links and sessions", () => {
     const { bridge, openLink, openSession } = setup();
     bridge.receive(msg("open-link", { link: { kind: "transcript", target: "a2" } }));
@@ -153,18 +115,18 @@ describe("host bridge", () => {
     expect(openSession).toHaveBeenCalledWith("a3");
   });
 
-  it("ignores requests for what it doesn't offer, and says hello again when that changes", async () => {
-    const { bridge, posted, openSession } = setup();
+  it("ignores requests for what it doesn't offer, and says hello again when that changes", () => {
+    const { bridge, posted, openSession, openLink } = setup();
     bridge.receive(msg("ready"));
-    bridge.setCapabilities(["go"]);
-    expect(posted[1]).toEqual(msg("hello", { host: "paseo", capabilities: ["go"] }));
+    bridge.setCapabilities(["open-link"]);
+    expect(posted[1]).toEqual(msg("hello", { host: "paseo", capabilities: ["open-link"] }));
     bridge.receive(msg("open-session", { agent: "a3" }));
     expect(openSession).not.toHaveBeenCalled();
-    bridge.setCapabilities(["go"]);
+    bridge.setCapabilities(["open-link"]);
     expect(posted).toHaveLength(2);
     bridge.setCapabilities([]);
-    bridge.receive(msg("go", { board: "b-1" }));
-    await flush();
+    bridge.receive(msg("open-link", { link: { kind: "url", target: "https://example.com" } }));
+    expect(openLink).not.toHaveBeenCalled();
     expect(posted).toHaveLength(3);
   });
 });

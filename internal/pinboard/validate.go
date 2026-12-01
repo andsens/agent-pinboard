@@ -82,6 +82,8 @@ func ParseContent(kind string, fields map[string]json.RawMessage, into *Content)
 			err = json.Unmarshal(raw, &into.Multiple)
 		case "maxChoices":
 			err = json.Unmarshal(raw, &into.MaxChoices)
+		case "badge":
+			err = json.Unmarshal(raw, &into.Badge)
 		case "command":
 			err = json.Unmarshal(raw, &into.Command)
 		case "paste":
@@ -153,6 +155,7 @@ func ValidateContent(kind string, c *Content) error {
 		"options":     len(c.Options) > 0,
 		"multiple":    c.Multiple,
 		"maxChoices":  c.MaxChoices != 0,
+		"badge":       c.Badge != "",
 		"attachments": len(c.Attachments) > 0,
 		"command":     c.Command != "",
 		"paste":       c.Paste,
@@ -199,6 +202,9 @@ func ValidateContent(kind string, c *Content) error {
 		if c.MaxChoices < 2 || c.MaxChoices > len(c.Options) {
 			return invalid("maxChoices: from 2 to the number of options (%d), got %d", len(c.Options), c.MaxChoices)
 		}
+	}
+	if c.Badge != "" && !contains(Badges, c.Badge) {
+		return invalid("badge: one of %s, or empty for none", strings.Join(Badges, ", "))
 	}
 	if len(c.Attachments) > AttachmentsMax {
 		return invalid("attachments: at most %d (got %d)", AttachmentsMax, len(c.Attachments))

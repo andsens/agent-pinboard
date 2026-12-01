@@ -14,13 +14,13 @@ export default function contribute(client: PluginClientContext) {
     id: "open-board",
     title: "Pinboard: this agent's board",
     icon: ICON,
-    keywords: ["pinboard", "pins", "answers", "go"],
+    keywords: ["pinboard", "pins", "answers"],
     context: "agent",
     onSelect: ({ openPanel }) => openPanel(BOARD_PANEL),
   });
 
-  // A pill above the composer of every agent that owns a board, with the pins waiting and the answers queued
-  // (contract section 9). A press opens the board in the agent panel.
+  // A pill above the composer of every agent that owns a board (contract section 9). A press opens the board in the
+  // agent panel.
   const pills = new BoardPills((target) => {
     const open = () => client.openPanel(BOARD_PANEL, { workspaceId: target.workspaceId, agentId: target.agentId });
     const registration = client.addComposerPill({

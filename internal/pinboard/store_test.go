@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const me = "agent-1"
@@ -102,7 +103,7 @@ func TestQueueAndFlush(t *testing.T) {
 	}
 	want := "Pinboard answers (2), board " + board + ":\n\n" +
 		"p1 decision \"Which one?\": answer\nOption: A\n> A, keep it simple\n\n" +
-		"p3 status \"3/5 green\": dismiss\n\nThe rest of the board: board_read.\n"
+		"p3 status \"3/5 green\": dismiss\n"
 	if text != want {
 		t.Fatalf("flush text:\n%s\nwant:\n%s", text, want)
 	}
@@ -526,5 +527,60 @@ func TestMultipleChoices(t *testing.T) {
 func must3[A, B any](a A, b B, err error) {
 	if err != nil {
 		panic(err)
+	}
+}
+
+func TestBadges(t *testing.T) {
+	s, _ := open(t)
+	c := decision("Q")
+	c.Badge = "blocker"
+	board, p := pin(t, s, me, KindDecision, c)
+	_, _, err := s.AddPin(me, KindDecision, Content{Summary: "x", Badge: "urgent"}, "")
+	refused(t, err, "badge: one of blocker, default, later")
+	_, _, err = s.AddPin(me, KindStatus, Content{Summary: "x", Badge: "later"}, "")
+	refused(t, err, "badge: a status pin doesn't take this field")
+	_, _, err = s.AddPin(me, KindQuestion, Content{Summary: "x", Badge: "default", Source: &Source{Agent: "w"}}, "")
+	ok(t, err)
+
+	// a badge keeps the pin in its place; pin_update changes it, an empty one takes it off
+	_, p2 := pin(t, s, me, KindDecision, decision("R"))
+	_, _, err = s.UpdatePin(me, p, fields(t, map[string]any{"badge": "later"}))
+	ok(t, err)
+	b := must(s.Get(board))
+	if got := pinIDs(b); got[0] != p || got[2] != p2 || b.Pins[0].Badge != "later" || b.Pins[0].Previous.Badge != "blocker" {
+		t.Fatalf("after update: %v, %+v", got, b.Pins[0])
+	}
+	_, _, err = s.UpdatePin(me, p, fields(t, map[string]any{"badge": ""}))
+	ok(t, err)
+	if b := must(s.Get(board)); b.Pins[0].Badge != "" {
+		t.Fatalf("badge not cleared: %+v", b.Pins[0])
+	}
+}
+
+func TestListAnsweredAt(t *testing.T) {
+	s, _ := open(t)
+	clock := time.Date(2026, 12, 1, 20, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return clock }
+	board, p1 := pin(t, s, me, KindDecision, decision("One"))
+	_, p2 := pin(t, s, me, KindDecision, decision("Two"))
+	if l := s.List(); l[0].AnsweredAt != nil {
+		t.Fatalf("nothing queued yet: %+v", l[0])
+	}
+	ok(t, s.PutAnswer(board, p1, Reply{Action: "answer", Choice: "a"}))
+	clock = clock.Add(2 * time.Second)
+	ok(t, s.PutAnswer(board, p2, Reply{Action: "answer", Choice: "b"}))
+	if l := s.List(); l[0].AnsweredAt == nil || !l[0].AnsweredAt.Equal(clock) {
+		t.Fatalf("answeredAt should be the newest answer: %+v", l[0])
+	}
+	// replacing an answer moves it on
+	clock = clock.Add(time.Second)
+	ok(t, s.PutAnswer(board, p1, Reply{Action: "answer", Choice: "b"}))
+	if l := s.List(); !l[0].AnsweredAt.Equal(clock) {
+		t.Fatalf("a replaced answer counts: %+v", l[0])
+	}
+	ok(t, s.DeleteAnswer(board, p1))
+	ok(t, s.DeleteAnswer(board, p2))
+	if l := s.List(); l[0].AnsweredAt != nil {
+		t.Fatalf("taken back: %+v", l[0])
 	}
 }

@@ -329,6 +329,7 @@ func contentProps() obj {
 		}, "id", "label"), "Shortcut answers; a typed answer is always taken too.", pinboard.OptionsMax),
 		"multiple":   obj{"type": "boolean", "description": "Let the user pick several options; the answer then has choices in place of choice. Needs at least 2 options."},
 		"maxChoices": obj{"type": "integer", "minimum": 2, "maximum": pinboard.OptionsMax, "description": "With multiple: at most this many options, up to the number of options; left out for no limit."},
+		"badge":      obj{"type": "string", "enum": pinboard.Badges, "description": "blocker: your work waits on the answer. default: you go on with the default stated in detail unless the user answers. later: needed before a point you name. Leave out when none fits."},
 		"attachments": array(object(obj{
 			"name":    str("", pinboard.AttachmentNameMax),
 			"type":    obj{"type": "string", "enum": []string{"diff", "text", "image"}},
@@ -373,6 +374,7 @@ func Tools() []obj {
 	for k, v := range props {
 		update[k] = v
 	}
+	update["badge"] = obj{"type": "string", "enum": append([]string{""}, pinboard.Badges...), "description": "As for the pin tools; an empty string takes the badge off."}
 	more := []obj{
 		{"name": "pin_update", "inputSchema": object(update, "pin"),
 			"annotations": obj{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}},

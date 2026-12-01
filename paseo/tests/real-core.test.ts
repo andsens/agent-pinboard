@@ -7,14 +7,14 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { followBoards } from "../server/boards";
 import { CoreServer, baseOf, mcpUrl } from "../server/core";
-import { goBoard } from "../server/go";
+import { deliverBoard } from "../server/deliver";
 import type { BoardSummary } from "../shared/contracts";
 
 const BIN = process.env.PINBOARD_BIN;
 
 describe.skipIf(!BIN)("against the real core", () => {
   const core = new CoreServer(
-    (command, args) => spawn(command, args, { stdio: "pipe" }) as ChildProcessWithoutNullStreams,
+    ({ command, args }) => spawn(command, args, { stdio: "pipe" }) as ChildProcessWithoutNullStreams,
     async (child) => {
       if (child.exitCode !== null) return;
       await new Promise<void>((resolve) => {
@@ -47,21 +47,21 @@ describe.skipIf(!BIN)("against the real core", () => {
     });
   const getBoard = async (board: string) => (await (await fetch(new URL(`api/boards/${board}`, base))).json()) as { owner?: string; pins: { id: string }[] };
 
-  it("follows the boards, sends Go to the owner, and puts the answers back when the send fails", async () => {
+  it("follows the boards, sends the queue to the owner, and puts the answers back when the send fails", async () => {
     const seen: BoardSummary[][] = [];
     const stop = followBoards(base, (b) => seen.push(b), () => {}, fetch, 20);
     try {
       const { board, pin: p1 } = await pin("agent-1", "Ship it?");
       const { pin: p2 } = await pin("agent-1", "Rename it?");
       expect((await answer(board, p1, "yes")).status).toBe(204);
-      await vi.waitFor(() => expect(seen.at(-1)).toEqual([{ id: board, owner: "agent-1", pins: 2, queued: 1 }]));
+      await vi.waitFor(() => expect(seen.at(-1)).toMatchObject([{ id: board, owner: "agent-1", pins: 2, queued: 1, answeredAt: expect.any(String) }]));
 
-      const failed = await goBoard(base, board, async () => Promise.reject(new Error("agent closed")));
+      const failed = await deliverBoard(base, board, async () => Promise.reject(new Error("agent closed")));
       expect(failed).toEqual({ ok: false, count: 0, message: "Sending to the agent failed: agent closed; 1 answers are back in the queue" });
       expect((await getBoard(board)).pins.map((p) => p.id)).toEqual([p1, p2]);
 
       const sent: [string, string][] = [];
-      const ok = await goBoard(base, board, async (agent, text) => void sent.push([agent, text]));
+      const ok = await deliverBoard(base, board, async (agent, text) => void sent.push([agent, text]));
       expect(ok).toEqual({ ok: true, count: 1, message: "" });
       expect(sent[0]![0]).toBe("agent-1");
       expect(sent[0]![1]).toMatch(/^Pinboard answers \(1\), board b-[0-9a-z]{6}:\n\np1 decision "Ship it\?": answer\n> yes\n/);

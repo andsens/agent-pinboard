@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// FlushText is the message the agent gets on Go (contracts section 4)
+// FlushText is the message the bridge sends the agent with the queued answers (contracts section 4)
 func FlushText(board string, answers []AnswerOut) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Pinboard answers (%d), board %s:\n", len(answers), board)
@@ -54,7 +54,6 @@ func FlushText(board string, answers []AnswerOut) string {
 			fmt.Fprintf(&b, "(answered against revision %d, now %d)\n", a.Revision, a.PinRevision)
 		}
 	}
-	b.WriteString("\nThe rest of the board: board_read.\n")
 	return b.String()
 }
 

@@ -8,22 +8,16 @@ export interface AgentLike {
   readonly archivedAt?: string | null;
 }
 
-/** What a pill shows and where it sits. */
+/** Where a pill sits and which board it opens. */
 export interface PillTarget {
   readonly agentId: string;
   readonly workspaceId: string;
   readonly board: string;
-  /** Pins without a queued answer. */
-  readonly waiting: number;
-  readonly queued: number;
 }
 
-/** The label and title of a pill. */
-export function pillText(target: Pick<PillTarget, "board" | "waiting" | "queued">): { label: string; title: string } {
-  const label = target.queued ? `Pinboard ${target.waiting} · ${target.queued} queued` : `Pinboard ${target.waiting}`;
-  const pins = `${target.waiting} ${target.waiting === 1 ? "pin waits" : "pins wait"} on you`;
-  const queued = target.queued ? `, ${target.queued} ${target.queued === 1 ? "answer" : "answers"} queued for Go` : "";
-  return { label, title: `Board ${target.board}: ${pins}${queued}` };
+/** The label and title of a pill: just "Pinboard", without counts (the user, bd-dkvlu.12). */
+export function pillText(target: Pick<PillTarget, "board">): { label: string; title: string } {
+  return { label: "Pinboard", title: `Board ${target.board}` };
 }
 
 export interface Pill {
@@ -33,8 +27,8 @@ export interface Pill {
 
 /**
  * One composer pill per agent that owns a board (contract section 9), kept in step with the agent list (for the
- * workspace) and the boards of the core (for the owner and the counts). `add` registers the pill of a target; a change
- * of counts or board updates it in place, a move to another workspace registers it anew.
+ * workspace) and the boards of the core (for the owners). `add` registers the pill of a target; a change of board
+ * updates it in place, a move to another workspace registers it anew.
  */
 export class BoardPills {
   private readonly agents = new Map<string, string | null>();
@@ -81,13 +75,7 @@ export class BoardPills {
     for (const b of this.boards) {
       const workspaceId = b.owner ? this.agents.get(b.owner) : null;
       if (!b.owner || !workspaceId) continue;
-      want.set(b.owner, {
-        agentId: b.owner,
-        workspaceId,
-        board: b.id,
-        waiting: Math.max(0, b.pins - b.queued),
-        queued: b.queued,
-      });
+      want.set(b.owner, { agentId: b.owner, workspaceId, board: b.id });
     }
     for (const [agentId, current] of [...this.pills]) {
       const next = want.get(agentId);

@@ -19,7 +19,7 @@ Keep the board clean:
 - Never leave an ask that no longer needs the user.
 - Leaks are the exception: only the user removes a leak, by acknowledging it.
 
-Answers are queued. When the user presses Go, the whole queue reaches you as one message. Between those, board_read shows the board and which pins have a queued answer without taking anything, and board_take takes the answers you pick: each answer you take is handed over once and the pin leaves the board, so act on it. When the user types "go pinboard" in the chat, call board_take for every queued answer. Read the board before asking again. An unanswered pin means the user hasn't got to it yet; he may answer it later, so don't read silence as a refusal.
+Answers are queued. Once you are idle, the host sends you what is queued as one message; while you work, answers wait and the user can take them back. Meanwhile board_read shows the board and which pins have a queued answer without taking anything, and board_take takes the answers you pick: each answer you take is handed over once and the pin leaves the board, so act on it. When the user types "go pinboard" in the chat, call board_take for every queued answer. Read the board before asking again. An unanswered pin means the user hasn't got to it yet; he may answer it later, so don't read silence as a refusal.
 
 A rephrase answer asks for clearer wording, with an optional note: call pin_update on the same pin with the new wording. The pin stays in place and the view highlights the change; whatever the user half typed is kept.
 
@@ -42,7 +42,9 @@ var descriptions = map[string]string{
 
 Phrase the summary as the question itself. Options are shortcuts (at most 6): the user may pick one, type an answer, or both, so a typed answer must be able to settle the question too. Set multiple when several options can hold at once (which checks to run, which platforms to cover): the user then ticks any number of them, at most maxChoices when you give it. Without multiple one click is the whole answer. Put the tradeoffs in detail, a short paragraph per option, and what you'd pick and why.
 
-The answer reaches you on Go or with board_take, as the option ID with the option label and any text; with multiple, as choices with their labels. Don't ask the same thing in chat as well.
+badge marks the pin without moving it: blocker when your work waits on the answer, default when you go on with a default you state in detail unless the user overrides it, later when you need it before a point you name (in summary or detail).
+
+The answer reaches you in the answers message or with board_take, as the option ID with the option label and any text; with multiple, as choices with their labels. Don't ask the same thing in chat as well.
 
 Example:
 {"summary": "Store boards as one JSON file each, or in one SQLite database?", "options": [{"id": "files", "label": "One file per board", "description": "Atomic writes, readable by hand"}, {"id": "sqlite", "label": "SQLite"}], "detail": "One file per board matches beads-graph. SQLite gives transactions across boards, which nothing needs yet.", "links": [{"kind": "issue", "target": "bd-7w3d3"}]}`,
@@ -67,7 +69,7 @@ Example:
 
 Attachments (at most 5): diff or text with content (at most 32,000 characters each), or image with the absolute path of a PNG, JPEG, WebP or GIF of at most 5 MB, which the core reads when you pin and keeps with the board. Attach the diff itself.
 
-Do the change only after an approve arrives (on Go or with board_take).
+Do the change only after an approve arrives (in the answers message or with board_take).
 
 Example:
 {"summary": "Bind ~/.local/state/agent-pinboard into the sandbox so boards survive restarts.", "attachments": [{"name": "sandbox.nix", "type": "diff", "content": "--- a/sandbox.nix\n+++ b/sandbox.nix\n@@ -41,6 +41,7 @@\n   binds = [\n+    \"~/.local/state/agent-pinboard\"\n   ];\n"}]}`,
@@ -79,7 +81,7 @@ the user answers done, with the pasted output and text, or answers with text whe
 Example:
 {"summary": "Rebuild and switch the host so the new Paseo plugin loads.", "command": "sudo nixos-rebuild switch --flake ~/Workspace/nixos#$(hostname)", "paste": true, "warning": "Check the output for private paths before pasting."}`,
 
-	"pin_question": `Relay a question a worker sent you onto your own board, as an orchestrator. source names the worker: agent ID, name and transcript. Phrase it as for pin_decision, with options (and multiple, maxChoices) where they help, and add in detail what the worker needs and what you'd answer.
+	"pin_question": `Relay a question a worker sent you onto your own board, as an orchestrator. source names the worker: agent ID, name and transcript. Phrase it as for pin_decision, with options (and multiple, maxChoices, badge) where they help, and add in detail what the worker needs and what you'd answer.
 
 The answer comes to you, the board owner, like any other; route it back to the worker yourself.
 
@@ -100,7 +102,7 @@ The view defines window.pinboard before your HTML:
 
 Restore the controls from pinboard.answer or pinboard.draft on load. Rephrase and Dismiss sit outside the frame.
 
-The answer reaches you in board_take as value, the JSON you submitted, and in the Go message as a line "Value:" with that JSON compact on the next line, quoted with "> ". board_read only shows queued: true.
+The answer reaches you in board_take as value, the JSON you submitted, and in the answers message as a line "Value:" with that JSON compact on the next line, quoted with "> ". board_read only shows queued: true.
 
 Example html:
 <!doctype html><style>body{font:14px system-ui;margin:8px;background:Canvas;color:CanvasText}label{display:block}</style><label><input type=checkbox value=core> core</label><label><input type=checkbox value=view> view</label><button id=s>Send</button><script>const bs=[...document.querySelectorAll('input')];const v=()=>bs.filter(b=>b.checked).map(b=>b.value);for(const b of bs){b.checked=(pinboard.answer||pinboard.draft||[]).includes(b.value);b.onchange=()=>pinboard.save(v());}s.onclick=()=>pinboard.submit(v());pinboard.on('theme',m=>document.body.dataset.theme=m);pinboard.resize(document.body.scrollHeight+16);</script>

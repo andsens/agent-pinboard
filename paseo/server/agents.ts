@@ -1,5 +1,9 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
+import type { StatusAgent } from "./deliver";
 import type { LabelledAgent } from "./labels";
+
+/** An agent as the mirror and delivery read it. */
+export type WatchedAgent = LabelledAgent & StatusAgent;
 
 /** The maximum page size of the daemon for agent lists. */
 const PAGE_LIMIT = 200;
@@ -8,14 +12,14 @@ type PaseoApi = PluginHandlerContext["paseo"];
 type ListResult = Awaited<ReturnType<PaseoApi["agents"]["list"]>>;
 
 export interface AgentEvents {
-  replace(agents: LabelledAgent[]): void;
-  upsert(agent: LabelledAgent): void;
+  replace(agents: WatchedAgent[]): void;
+  upsert(agent: WatchedAgent): void;
   remove(agentId: string): void;
   error(error: unknown): void;
 }
 
-async function restOfList(paseo: PaseoApi, first: ListResult): Promise<LabelledAgent[]> {
-  const agents: LabelledAgent[] = first.entries.map((entry) => entry.agent);
+async function restOfList(paseo: PaseoApi, first: ListResult): Promise<WatchedAgent[]> {
+  const agents: WatchedAgent[] = first.entries.map((entry) => entry.agent);
   let page = first.pageInfo;
   while (page.hasMore && page.nextCursor) {
     const next = await paseo.agents.list({ page: { limit: PAGE_LIMIT, cursor: page.nextCursor } });

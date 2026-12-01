@@ -5,14 +5,18 @@ import {
   spawnProcess,
   terminateProcess,
 } from "@getpaseo/plugin/server";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { watchAgents } from "./server/agents";
 import { followBoards } from "./server/boards";
+import { findCheckout } from "./server/checkout";
 import { CoreServer, baseOf, mcpUrl } from "./server/core";
 import { DEFAULT_BINARY } from "./server/default-binary";
 import { DEFAULT_PASEO } from "./server/default-paseo";
-import { goBoard } from "./server/go";
+import { Delivery, deliverBoard } from "./server/deliver";
 import { LabelMirror, labelArgs } from "./server/labels";
-import { type BoardSummary, MCP_SERVER, boardsSubscription, coreUrlRpc, goRpc, pinboardSettings } from "./shared/contracts";
+import { PACKAGED } from "./server/packaged";
+import { type BoardSummary, MCP_SERVER, boardsSubscription, coreUrlRpc, pinboardSettings } from "./shared/contracts";
 
 type PaseoApi = PluginHandlerContext["paseo"];
 type BoardsEvent = { base: string | null; boards: BoardSummary[]; error?: string };
@@ -29,12 +33,40 @@ export default function contribute(server: PluginServerContext) {
     return state.values;
   };
 
+  // A dev core (from a checkout) runs in a process group of its own: stopping it stops nix develop and the core it
+  // built as well.
+  const grouped = new WeakSet<object>();
   const core = new CoreServer(
-    (command, args) => spawnProcess(command, args, { stdio: "pipe", env: process.env }),
-    (child) => terminateProcess(child, "SIGTERM"),
+    ({ command, args, cwd, group }) => {
+      const child = spawnProcess(command, args, { stdio: "pipe", env: process.env, cwd, detached: group });
+      if (group) grouped.add(child);
+      return child;
+    },
+    async (child) => {
+      if (grouped.has(child) && child.pid) {
+        try {
+          process.kill(-child.pid, "SIGTERM");
+        } catch {
+          // already gone
+        }
+        if (child.exitCode === null && child.signalCode === null) {
+          await new Promise<void>((resolve) => child.once("close", () => resolve()));
+        }
+        return;
+      }
+      await terminateProcess(child, "SIGTERM");
+    },
     log,
     DEFAULT_BINARY,
+    join(tmpdir(), "agent-pinboard-dev", "agent-pinboard"),
   );
+
+  // From a checkout, the plugin is the dev plugin: its core is the checkout with serve --dev web (contract section 9).
+  const serveConfig = async (values: Awaited<ReturnType<typeof readSettings>>) => {
+    if (PACKAGED) return { binary: values.binary, state: values.state };
+    const checkout = values.checkout.trim() || (await findCheckout());
+    return { binary: values.binary, state: values.state, checkout };
+  };
 
   // The board label follows the owners the core reports; a label set by hand is a transfer (contract section 9).
   const mirror = new LabelMirror({
@@ -57,15 +89,39 @@ export default function contribute(server: PluginServerContext) {
     log,
   });
 
-  // The agents of the daemon, for the mirror. The daemon gives handlers and hooks one Paseo client per connection;
+  // The latest Paseo client of the daemon, for sending the queues.
+  let paseoApi: PaseoApi | null = null;
+
+  // Implicit Go: the queue of a board goes to its owner once the owner is idle and the board quiet (contract
+  // section 9).
+  const delivery = new Delivery({
+    deliver: async (board, ready) => {
+      const paseo = paseoApi;
+      if (!following || !paseo) return { ok: false, count: 0, message: "no core or no Paseo client yet" };
+      return deliverBoard(following.base, board, (agentId, text) => paseo.agents.ref(agentId).send(text), ready);
+    },
+    log,
+  });
+
+  // The agents of the daemon, for the mirror and delivery. The daemon gives handlers and hooks one Paseo client per connection;
   // the watch runs on the first one seen and starts again on a later one after it failed.
   let agentsWatch: (() => Promise<void>) | null = null;
   const watch = (paseo: PaseoApi) => {
+    paseoApi = paseo;
     if (agentsWatch) return;
     agentsWatch = watchAgents(paseo, {
-      replace: (agents) => mirror.replaceAgents(agents),
-      upsert: (agent) => mirror.upsertAgent(agent),
-      remove: (agentId) => mirror.removeAgent(agentId),
+      replace: (agents) => {
+        mirror.replaceAgents(agents);
+        delivery.replaceAgents(agents);
+      },
+      upsert: (agent) => {
+        mirror.upsertAgent(agent);
+        delivery.upsertAgent(agent);
+      },
+      remove: (agentId) => {
+        mirror.removeAgent(agentId);
+        delivery.removeAgent(agentId);
+      },
       error: (error) => {
         log(`watching agents failed: ${errorText(error)}`);
         const stop = agentsWatch;
@@ -91,7 +147,7 @@ export default function contribute(server: PluginServerContext) {
     const override = values.coreUrl.trim();
     if (!override) {
       // a dev core set before: the started core is used again
-      const base = baseOf(await core.url(values));
+      const base = baseOf(await core.url(await serveConfig(values)));
       return follow(base);
     }
     await core.stop();
@@ -104,6 +160,7 @@ export default function contribute(server: PluginServerContext) {
       base,
       (boards) => {
         mirror.setBoards(boards);
+        delivery.setBoards(boards);
         publish({ base, boards });
       },
       log,
@@ -136,19 +193,6 @@ export default function contribute(server: PluginServerContext) {
     return { url: await coreBase() };
   });
 
-  server.handle(goRpc, async ({ board }, { paseo }) => {
-    watch(paseo);
-    let base: string;
-    try {
-      base = await coreBase();
-    } catch (error) {
-      return { ok: false, count: 0, message: errorText(error) };
-    }
-    const result = await goBoard(base, board, (agentId, text) => paseo.agents.ref(agentId).send(text));
-    log(`go on ${board}: ${result.ok ? `${result.count} answers sent` : result.message}`);
-    return result;
-  });
-
   // Every interactive agent gets the MCP server of the core at its current address on every launch, so a restarted
   // core on a new port reaches it too, with the agent ID in the URL (contract section 6). Never stored with the agent.
   server.addHook("agent.open.before", async ({ request }, context) => {
@@ -167,6 +211,7 @@ export default function contribute(server: PluginServerContext) {
     stopSettings();
     following?.stop();
     following = null;
+    delivery.stop();
     subscribers.clear();
     await agentsWatch?.();
     await core.stop();
