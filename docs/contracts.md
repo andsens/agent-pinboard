@@ -1,0 +1,406 @@
+# Contracts
+
+The interfaces between the parts of agent-pinboard. Each part is built and tested against these, and against the
+fixture, without waiting for another part. A change here is a change for every part: say so in the commit message.
+
+Design and background: the br issues bd-dkvlu (Agent pinboard, the plan and the design in the words of the user),
+bd-bnim4.1 (pin kinds found in past sessions) and the decisions bd-7l1q7 (six kinds plus free-form), bd-7w3d3 (boards persist),
+bd-qeaa0 (ships through the Paseo `plugins` option of agent-sandbox) and bd-bnim4.2 (the core is Go).
+
+## 1. Parts
+
+- **core** (Go, module `github.com/andsens/agent-pinboard`, binary `agent-pinboard`): keeps the boards on disk,
+  serves the view with an HTTP API, and serves the MCP server agents pin through.
+- **view** (`web/`): the board in the browser. It knows nothing about any harness and talks to a host only through
+  `postMessage` (section 7).
+- **host bridge** (`paseo/` for Paseo): starts the core, opens the board from a composer pill, gives agents the MCP
+  server, and carries Go from the view to the agent (section 8). A Claude Desktop bridge is a later step
+  (bd-bnim4.4).
+- **agents**: pin, update and retract pins, and read answers, through MCP (section 6).
+
+```
+agents ──MCP──▶ core ──HTTP + SSE──▶ view ◀──postMessage──▶ host bridge ── harness (Paseo)
+                 ▲                                              │
+                 └──────────────── HTTP (flush) ────────────────┘
+```
+
+Data flow, in short: an agent pins something on the board of the session it runs in. the user answers pins on the board in any
+order; each answer is queued in the core. The queue goes to the agent in one of two ways: the user presses Go, and the
+bridge takes the queue from the core and sends it to the agent as one message; or the agent reads the board through
+MCP, which hands it the queue. Answered pins then leave the board.
+
+## 2. Pins
+
+A pin is one thing on a board that needs the user or that he should see. Pins keep the order they were pinned in; an
+update keeps a pin where it is.
+
+### Common fields
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | `p` and a number the board counts up from 1; never reused on that board |
+| `kind` | string | `decision`, `leak`, `status`, `approval`, `task`, `question` or `html` |
+| `summary` | string | what the pin is about, plain text on one line, at most 160 characters |
+| `detail` | string | optional; markdown, at most 4,000 characters; the view shows it folded and expands it on a click |
+| `links` | list | optional, at most 10; see below |
+| `from` | object | who pinned it: `agent` (the agent ID from `?agent=`, section 6) and optional `name` (at most 60) |
+| `createdAt`, `updatedAt` | string | RFC 3339 |
+| `revision` | number | 1 when pinned, one more after every `pin_update` |
+| `previous` | object | after an update: `revision`, `summary`, `detail` and the kind fields as they were before the latest update; left out at revision 1 |
+| `changed` | boolean | `true` after an update the view should highlight (section 4) until the view reports it seen; left out when false |
+| `draft` | object | optional; what the user has typed or picked and not yet sent (section 4) |
+| `answer` | object | optional; the answer queued for the agent (section 4) |
+| `rephrase` | object | optional; `note` (text, may be empty) and `at`: the user asked for a rephrase, the agent has it, and the new wording is still to come |
+
+Kind fields left out when empty, as are the optional common fields.
+
+Links: `{"kind": "…", "target": "…", "label": "…"}`, `label` optional (at most 80). Kinds and targets:
+
+| `kind` | `target` |
+|---|---|
+| `issue` | a br issue ID (`bd-dkvlu.1`) |
+| `commit` | `<owner>/<repo>@<sha>` |
+| `file` | `path` or `path:line` |
+| `message` | the ID of an earlier message in the transcript of the session, as the harness names it |
+| `transcript` | a transcript: a file path or a harness session ID, for subagents and workers |
+| `url` | an `http`/`https` URL |
+
+The view opens `url` links itself and hands the other kinds to the host (`open-link`, section 7) when the host can
+open links; without that it shows the target as text with a copy button.
+
+### Kinds
+
+| Kind | Kind fields | the user can |
+|---|---|---|
+| `decision` | `options`: optional, at most 6, each `id` (at most 20), `label` (at most 60), optional `description` (at most 160) | `answer` with one option, typed text, or both; `rephrase`; `dismiss` |
+| `leak` | none: what leaked goes in `summary` and `detail` | `acknowledge`, with optional text |
+| `status` | none | `dismiss` |
+| `approval` | `attachments`: at most 5 (below) | `approve` or `reject`, each with optional text; `rephrase`; `dismiss` |
+| `task` | `command`: optional, at most 2,000 characters, shown with a copy button; `paste`: `true` to show a box for pasting output back; `warning`: optional, at most 160, shown beside the paste box (for example, check the output for private data) | `done`, with optional pasted `output` (at most 16,000) and text; `answer` with text only (can't do it, did something else); `rephrase`; `dismiss` |
+| `question` | `options` as for a decision; `source`: `agent` (the worker agent ID), optional `name` (at most 60) and `transcript` (a link target as for `transcript`) | as for a decision |
+| `html` | `html`: one HTML document, at most 64 kB (section 5) | `answer` with a JSON value from the controls in the pin HTML; `rephrase`; `dismiss` |
+
+Every text the user sends with an answer is at most 4,000 characters, apart from task `output`.
+
+- **decision**: a question with an answer box right there. Options are a shortcut; a typed answer is always taken.
+- **leak**: something the agent let out that it shouldn't have (a secret in a log, a private detail in a commit).
+  Free-form with expandable detail. It stays until the user acknowledges it; agents can't remove it (section 4).
+- **status**: an update that the agent overwrites in place with `pin_update` (a test run, a worker reporting in),
+  and removes when it no longer matters. the user may dismiss it.
+- **approval**: an exact change waiting on a go, with what it changes attached. Attachments:
+  `{"name": "…", "type": "diff" | "text" | "image", …}`, `name` at most 80. `diff` and `text` carry `content`
+  (at most 32,000 characters). `image` carries `path`, a PNG, JPEG, WebP or GIF file of at most 5 MB that the core
+  reads when the pin is written and keeps with the board (section 3). In Board JSON an image has `size` (bytes) in
+  place of `path`; the view gets it from
+  `GET /api/boards/{board}/attachments/{pin}/{n}`, `n` the attachment index from 0.
+- **task**: something only the user can do (rebuild, relaunch, push from the host, run a command on the host). The
+  answer is "done", maybe with pasted output.
+- **question**: a question a worker sent to the orchestrator, relayed on the board of the orchestrator. `source` names
+  the worker. The answer goes to the board owner like any other; the owner routes it back to the worker.
+- **html**: free-form, for asks the other kinds fit badly: picking a subset of a list, walking findings one by one,
+  naming rounds, comparing images side by side, comments anchored on lines of a draft. Section 5.
+
+## 3. Boards
+
+One board per session. A board belongs to one agent at a time, the owner; an agent owns at most one board.
+
+Board JSON, as `GET /api/boards/{board}` serves it and as the core stores it
+([fixtures/board.json](fixtures/board.json) has one pin of every kind):
+
+```json
+{
+  "id": "b-7k2m9q",
+  "owner": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55",
+  "name": "agent-pinboard orchestrator",
+  "createdAt": "2026-12-01T19:02:11Z",
+  "updatedAt": "2026-12-01T19:40:57Z",
+  "pins": [{ "id": "p1", "kind": "decision", "summary": "…", "…": "…" }]
+}
+```
+
+- `id`: `b-` and six random characters from `[0-9a-z]`, chosen by the core.
+- `owner`: the agent ID of the owner; left out while nobody owns the board.
+- `name`: optional, at most 60 characters, from `board_claim`.
+- `pins`: in board order.
+
+**Creating**: the first pin of an agent without a board creates one, owned by that agent. `board_claim` without a
+board ID does the same with no pin.
+
+**Claim**: an agent takes over a board with `board_claim` and the board ID (a session taking over from another
+session). The board moves to it whole, with every pin, draft and queued answer. The old owner owns no board from then
+on; the next pin of the old owner creates a new board. An agent that already owns a board with pins can't claim another one (tool
+error naming the board it owns); an empty board it owns is deleted on a claim.
+
+**Transfer**: the owner hands the board to another agent with `board_transfer` and the agent ID. The same rules apply
+to the receiving agent as for a claim. The bridge (section 8) and the API (`PUT /api/boards/{board}/owner`) can do
+both too.
+
+**Persistence** (bd-7w3d3): one file per board, `$XDG_STATE_HOME/agent-pinboard/boards/<board>.json` (default
+`~/.local/state/agent-pinboard/boards/`), holding Board JSON. Image attachments sit beside it in `<board>/`. The core
+writes atomically: a temporary file beside it, synced, renamed over the old one, the directory synced. It reads every
+board on start, so boards and their queues survive a restart of the core.
+
+Boards stay until the user deletes one in the view (`DELETE /api/boards/{board}`).
+
+## 4. Answers and the queue
+
+Every interaction with a pin is queued (bd-dkvlu). Nothing reaches the agent until a flush.
+
+**Draft**: what the user typed or picked on a pin and hasn't sent. The view stores it in the core as he types
+(debounced), so it survives a reload and shows in every open view: `{"revision": 1, "choice": "a", "text": "…",
+"output": "…", "value": …}` with the fields that apply to the kind. `revision` is the revision of the pin he wrote it
+against. Drafts are never sent to the agent.
+
+**Answer**: what the user sent. One per pin; a new one replaces the queued one, and he can take it back before the
+flush. `{"revision": 2, "action": "answer", "choice": "a", "text": "…", "output": "…", "value": …, "at": "<RFC
+3339>"}`, `action` one of those the kind allows (section 2). Sending an answer clears the draft. An answered pin stays
+on the board, shown as queued, until the flush.
+
+**Skipping**: a pin without an answer stays as it is through a flush. An unanswered pin is not skipped, it is just
+not answered yet (the user, bd-bnim4.1).
+
+**Flush**: the queue is every answer on the board, in board order. It is taken out in one piece when:
+
+- the user presses Go: the view sends `go` to the host, the host calls `POST /api/boards/{board}/flush` and sends the
+  `text` of the result to the owner as one message (section 8); or
+- the agent reads the board with `board_read`, which answers with the queue in `answers` (section 6).
+
+A flush takes every answer out of the queue and records the time. Then each pin goes by the action of the answer:
+
+- `answer`, `approve`, `reject`, `done`, `acknowledge`, `dismiss`: the pin leaves the board.
+- `rephrase`: the pin stays, with `rephrase` set (the `note` and time) until the agent updates it.
+
+Flush text, the message the agent gets on Go: a first line `Pinboard answers (<n>), board <board>:`, then one block per
+answer: `<pin id> <kind> "<summary>": <action>`, then the option label chosen, the text and the output each on lines of
+their own, quoted with `> `, and `(answered against revision <n>, now <m>)` when the pin changed after the user wrote it.
+A relayed question also names the `source` agent. The text ends with a line pointing at `board_read` for the rest of
+the board.
+
+**Rephrase** (the user, bd-dkvlu): the user can ask for a clearer wording of a pin, with an optional note. The request
+queues like any answer. The agent gets it at the flush and calls `pin_update` with the new wording. The pin lands in
+place, keeps the same ID, gets `changed: true`, and keeps the wording before in `previous`. The view highlights it until
+the user has seen it (`POST /api/boards/{board}/pins/{pin}/seen`, sent when the pin was in view while the window had
+focus, or when he answers it).
+
+A draft whose `revision` is older than the pin is kept, marked in the view as written against the earlier wording,
+with a way to see that wording (`previous`). The same goes for a queued answer the agent updated the pin under: it
+stays queued, marked, and the flush text says so.
+
+`pin_update` of a status pin bumps the revision and never sets `changed`: overwriting is what status pins are for.
+Every other update sets it, asked for or not.
+
+**Retracting**: the agent removes pins that went stale or that later answers made moot (the user, bd-bnim4.1:
+"if the agent sees from the other answers *why* it wasn't answered, then it *could* retract the question") with
+`pin_remove`. A pin with a queued answer can be removed too; the tool result hands over that answer, so nothing
+the user wrote is lost. Drafts on a removed pin are dropped.
+
+**Leaks**: only the user removes a leak, by acknowledging it. `pin_remove` and `pin_update` on a leak are tool errors.
+
+## 5. Free-form pins
+
+An `html` pin carries one HTML document written by the agent. The view renders it in an iframe with
+`sandbox="allow-scripts"` (no same origin, no forms, no popups, no top navigation) from `srcdoc`, with a CSP meta tag
+put first in the document: `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src
+data:`. The document can load nothing and reach nothing; it talks only to the view.
+
+The view puts a small script before the agent HTML that defines `window.pinboard`:
+
+| Member | Meaning |
+|---|---|
+| `pinboard.draft` | the saved draft value, or `null` |
+| `pinboard.answer` | the queued answer value, or `null` |
+| `pinboard.revision` | the revision of the pin |
+| `pinboard.theme` | `light` or `dark` |
+| `pinboard.save(value)` | stores `value` as the draft of the pin (a JSON value, at most 16 kB serialized) |
+| `pinboard.submit(value)` | queues `value` as the answer (`action: answer`), same limit |
+| `pinboard.resize(height)` | asks the view for that height in CSS pixels, at most 1,200; the view scrolls beyond |
+| `pinboard.on("theme", fn)` | calls `fn(mode)` when the theme changes |
+
+Under that API, frame and view exchange `postMessage` objects `{"source": "agent-pinboard-pin", "version": 1,
+"type": "…"}`: from the frame `save` (`value`), `submit` (`value`) and `resize` (`height`); from the view `theme`
+(`mode`). The view accepts messages only from the window of the frame of that pin. Rephrase and Dismiss of the pin
+sit outside the frame, in the view.
+
+## 6. MCP server
+
+The core serves an MCP server at `POST /mcp?agent=<agent ID>` on the address of the core. Transport: streamable HTTP,
+stateless; every request gets one JSON body back, notifications and responses `202 Accepted`; `GET /mcp` is `405`.
+Protocol versions as beads-graph: `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`, answering `initialize` with
+the client version when it is one of these, else the newest.
+
+`?agent=` names the calling agent: the host bridge puts it in the URL (Paseo: the agent ID). The core finds the board
+of the caller by it. A call without `?agent=` is a tool error for every tool.
+
+The caps of section 2 are in the tool input schemas (`maxLength`, `maxItems`), so the client refuses a long text
+before it reaches the core; the core checks them again and answers a breach as a tool error naming the field and the
+cap. Answers come as `structuredContent` and as the same JSON in a text block. Mistakes of the agent (an unknown pin,
+a field the kind doesn't take, a cap, a leak to remove) are tool results with `isError: true` and change nothing;
+unknown tools and methods are JSON-RPC errors.
+
+### Tools
+
+Every pin tool takes the common fields `summary` (required), `detail`, `links` and `name` (who pins, at most 60, for
+`from.name`) besides the fields of the kind.
+
+| Tool | Arguments | Answer |
+|---|---|---|
+| `pin_decision` | common; `options` | `board`, `pin` (the new pin ID) |
+| `pin_leak` | common | as above |
+| `pin_status` | common | as above |
+| `pin_approval` | common; `attachments` | as above |
+| `pin_task` | common; `command`, `paste`, `warning` | as above |
+| `pin_question` | common; `options`; `source` (required) | as above |
+| `pin_html` | common; `html` (required) | as above |
+| `pin_update` | `pin`; any content field of the kind of that pin (`summary`, `detail`, `links` and the kind fields; each given field replaces the old one whole) | `pin`, `revision`; `stale`: `true` when a draft or queued answer now refers to an older revision |
+| `pin_remove` | `pins`: pin IDs; optional `reason` (at most 160, shown to nobody, kept for the log of the core) | `removed`: the IDs; `answers`: the queued answers of removed pins, as in `board_read`; `missing`: IDs not on the board; left out when empty |
+| `board_read` | none | `board`, `name`; `pins`: each `id`, `kind`, `summary`, `revision`, and `queued: true`, `draft: true` or `rephrase` where they apply; `answers`: the queue, flushed now (section 4), each `pin`, `kind`, `summary`, `action`, `revision` (of the answer), `pinRevision`, and `choice` (with the option `label`), `text`, `output`, `value`, `source` where they apply. Without a board: `board: null` and no pins |
+| `board_claim` | optional `board`; optional `name` | `board`, `name`, `pins` (a count), `from` (the previous owner, left out when none). Without `board`: creates the board of the caller, or names it when it exists |
+| `board_transfer` | `agent`: the agent ID to hand the board to | `board`, `owner` |
+
+### Guidance
+
+How agents use the board lives with the server, in the server instructions (`initialize`) and in the tool
+descriptions, as in beads-graph. Claude Code cuts both at 4,096 characters, so the instructions stay under 3,072
+characters and every description under 3,840, checked by a test.
+
+The server instructions cover:
+
+- What the board is: the place for what needs the user, in view while other output scrolls past. Put asks there
+  instead of only in chat; a chat reply can point at the pin.
+- One board per session; a session taking over from another claims the board of that session first (`board_claim`).
+- Keep the board clean: retract what went stale or got answered some other way, overwrite status pins instead of
+  adding new ones, never leave a pin that no longer needs the user.
+- Answers arrive as one message on Go, or with `board_read`; read the board before asking again. An unanswered pin
+  is not a "no".
+- A rephrase request means `pin_update` with clearer wording on the same pin.
+- Be short: the caps are hard, the summary fits on a card, the rest goes in `detail`.
+- Which tool description holds what: each `pin_*` tool says when to use that kind and gives one example; `pin_html`
+  holds the callback API of section 5.
+- How to link to the board in chat: `http://<host>/?board=<board>`, with `<host>` the `Host` header of the request
+  when it is a loopback address.
+
+## 7. HTTP API and view
+
+The core listens on `127.0.0.1` with a port it picks, or the one given with `--listen <addr>`, and prints
+`listening <url>` as the first line on stdout, so a bridge that starts it can read the URL. Command line:
+`agent-pinboard serve [--listen <addr>] [--state <dir>]`, `--state` replacing
+`$XDG_STATE_HOME/agent-pinboard`.
+
+Any request with an `Origin` header other than `http://127.0.0.1`, `http://localhost` or `http://[::1]` (any port) is
+refused with `403`, for `/mcp` and for every write under `/api`.
+
+| Method and path | Answer |
+|---|---|
+| `GET /` | the view (embedded static files) |
+| `GET /api/boards` | `{"boards": [{"id", "owner", "name", "pins", "queued", "updatedAt"}]}`: every board, newest update first; `pins` and `queued` counts |
+| `GET /api/boards/{board}` | Board JSON; `404` for an unknown board |
+| `DELETE /api/boards/{board}` | deletes the board with the board file and attachments; `204` |
+| `PUT /api/boards/{board}/owner` | `{"agent": "<agent ID>"}`: claim or transfer (section 3); `{"agent": null}` leaves it without an owner; `200` and Board JSON, `409` when that agent owns another board with pins |
+| `PUT /api/boards/{board}/pins/{pin}/draft` | a draft (section 4); `204`. `400` for fields the kind doesn't take or a cap |
+| `DELETE /api/boards/{board}/pins/{pin}/draft` | drops the draft; `204` |
+| `PUT /api/boards/{board}/pins/{pin}/answer` | an answer without `at` (section 4); queues it, replacing a queued one, and clears the draft; `204`. `400` for an action the kind doesn't take, a choice that isn't an option, or a cap |
+| `DELETE /api/boards/{board}/pins/{pin}/answer` | takes the queued answer back and makes it the draft again; `204` |
+| `POST /api/boards/{board}/pins/{pin}/seen` | clears `changed`; `204` |
+| `GET /api/boards/{board}/attachments/{pin}/{n}` | the image of that attachment, with the matching content type |
+| `POST /api/boards/{board}/flush` | takes the queue out (section 4): `{"text": "…", "answers": [<as in board_read>]}`; `answers` empty and `text` empty when nothing was queued |
+| `POST /api/boards/{board}/unflush` | `{"answers": [<as flush gave them>]}`: puts answers back after a send failed, for pins still on the board without a newer answer; `{"restored": <n>}` |
+| `GET /api/events` | server-sent events: `event: board` with `{"id": "<board>"}` after every change to that board; `event: boards` with an empty data line after a board was created, deleted, renamed or changed owner. A client that fell behind gets `event: boards` and refetches what it shows |
+| `POST /mcp` | the MCP server (section 6) |
+
+Pins with an unknown board or pin answer `404`. A write that changes a board sends `event: board`, including the
+writes of the writer itself.
+
+### View URL
+
+| Parameter | Values | Default |
+|---|---|---|
+| `board` | a board ID | none: the view lists the boards, a click opens one |
+| `theme` | `light`, `dark` | `prefers-color-scheme` of the browser |
+
+The view shows the pins of the board in board order in a list that scrolls. Each pin shows the kind, summary and
+links, the detail folded, the controls for the kind, the draft and the answer state. Go sits at the top or bottom of
+the board, always in view, with the number of queued answers; it is enabled while that number is above 0 and the host
+has the `go` capability. Without a host the view says that answers wait until the agent reads the board.
+
+## 8. View ↔ host messages
+
+When the view runs in an iframe, it talks to the host with `window.postMessage`. Every message is an object:
+
+```json
+{ "source": "agent-pinboard", "version": 1, "type": "…" }
+```
+
+Receivers ignore messages with another `source`, a `version` they don't know, and types they don't know.
+
+### Host → view
+
+| Type | Fields | Meaning |
+|---|---|---|
+| `hello` | `host` (for example `"paseo"`), `capabilities`: subset of `go`, `open-link`, `open-session` | the host is there and what it can do; the view offers only those controls |
+| `theme` | `mode`: `light` or `dark` | the theme of the host changed |
+| `board` | `id` | show this board (the pill of another agent was pressed in the same panel) |
+| `go-result` | `board`, `ok`: boolean, `count`: answers sent, `message`: text | what came of a `go`; on failure the view shows `message` beside Go |
+
+### View → host
+
+| Type | Fields | Meaning |
+|---|---|---|
+| `ready` | none | the view has loaded; the host answers with `hello` |
+| `go` | `board` | flush the queue of this board to the owner (section 9) |
+| `open-link` | `link`: a link object (section 2) | open it in the host as well as the host can: a `message` scrolled to, a `transcript` or session opened, a `file` opened in the editor, an `issue` on the graph |
+| `open-session` | `agent` | show this agent in the host (the `source` of a relayed question, the owner of a board) |
+
+The view sends only the types the host listed in `capabilities`.
+
+## 9. Paseo bridge
+
+The bridge is a Paseo plugin in `paseo/`, shipped through the `plugins` option of agent-sandbox (bd-qeaa0). It
+follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.ts`, `server/view-server.ts`).
+
+- **Core**: starts `agent-pinboard serve` on the daemon machine on first use (the binary shipped with the plugin
+  through Nix, else on `PATH`, else set in the plugin settings), reads `listening <url>`, and stops it with the plugin.
+- **MCP**: in `agent.open.before` adds the MCP server `pinboard` at `<core>/mcp?agent=<agent ID>` on every launch,
+  never stored with the agent.
+- **Ownership label**: mirrors the owner of each board as the agent label `agent-pinboard.board` with the board ID,
+  set on the owner and taken off the old owner on every `event: boards`. A label set by hand
+  (`paseo agent update --label agent-pinboard.board=<board>`) is a transfer: the bridge passes it on with
+  `PUT /api/boards/{board}/owner`.
+- **Pill**: a composer pill on every agent that owns a board, with the number of pins waiting on the user (pins
+  without an answer, leaks first) and the number queued. A press opens the board view for that board in a panel.
+- **Go**: on `go` the bridge calls `POST /api/boards/{board}/flush` and sends the `text` to the owner with
+  `agents.ref(owner).send(text)`. It answers `go-result`. When the send fails it posts the answers back with
+  `POST /api/boards/{board}/unflush` and answers `ok: false` with the error.
+- **Links and sessions**: on `open-session` and on `open-link` for `transcript` targets that are agent IDs, it opens
+  that agent. It reports `open-link` only for the kinds it can open.
+
+## Open points
+
+Choices made here that the design, the findings and the decisions leave open. Each is the simplest thing that
+works; correct any of them.
+
+1. Caps: summary 160 characters, detail 4,000 (markdown), up to 6 options, up to 10 links, up to 5 attachments
+   (text 32,000 characters, images 5 MB by file path), html 64 kB, answer text 4,000, pasted output 16,000.
+2. Decisions and relayed questions take one option or typed text or both; no multiple choice (the free-form pin
+   covers picking a subset).
+3. Attachments only on approvals. Tasks carry a command, decisions options; any pin can link.
+4. One MCP tool per kind (`pin_decision` … `pin_html`), so each schema carries the caps and fields of one kind.
+5. `board_read` always flushes the queue; there is no read without a flush.
+6. Answered pins stay on the board, shown as queued and revocable, until the flush; then they leave. A status pin
+   the user dismisses goes the same way.
+7. Drafts live in the core (so a reload and a second view keep them), never in the browser alone.
+8. A relayed answer goes to the owner of the board (the orchestrator), which routes it back to the worker; the
+   bridge doesn't deliver to the worker directly.
+9. The core holds board ownership; the Paseo label `agent-pinboard.board` mirrors it and a relabel by hand is
+   passed on as a transfer.
+10. An agent owns at most one board. A claim moves a board whole; an agent with a board with pins can't claim
+    another, and an empty own board is deleted on a claim. The old owner gets a new board with the next pin it makes.
+11. Boards stay until the user deletes them in the view; nothing expires by itself.
+12. Every `pin_update` of a non-status pin highlights it, asked for by a rephrase or not.
+13. Removing a pin with a queued answer hands the answer to the agent in the `pin_remove` result.
+14. Go goes through the bridge as one Paseo message, sent however Paseo handles a message to a running agent; a
+    failed send puts the answers back in the queue.
+15. Without a host (a plain browser tab) Go is off; answers wait for `board_read`.
+16. Free-form pins get no network and no same origin; images in them only as `data:` URLs.
+17. The Origin check of `/mcp` covers every write under `/api` as well.
+18. Link targets for `message` and `transcript` are whatever ID the harness uses; the host decides whether it can
+    open them.
