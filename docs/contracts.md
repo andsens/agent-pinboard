@@ -445,21 +445,33 @@ messages from its parent.
 The bridge is a Paseo plugin in `paseo/`, shipped through the `plugins` option of agent-sandbox (bd-qeaa0). It
 follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.ts`, `server/view-server.ts`).
 
-- **Core**: starts `agent-pinboard serve` on the daemon machine on first use (the binary shipped with the plugin
-  through Nix, else on `PATH`, else set in the plugin settings), reads `listening <url>`, and stops it with the plugin.
-- **MCP**: in `agent.open.before` adds the MCP server `pinboard` at `<core>/mcp?agent=<agent ID>` on every launch,
-  never stored with the agent.
+- **Core**: starts `agent-pinboard serve` on the daemon machine on first use (the binary set in the plugin settings,
+  else the one shipped with the plugin through Nix, else `agent-pinboard` on `PATH`), with `--state` when the settings
+  name a directory, reads `listening <url>`, and stops it with the plugin. The setting Core URL points the plugin at a
+  core that runs elsewhere (`agent-pinboard serve --dev web`) instead: view, API and MCP server all come from there.
+- **MCP**: in `agent.open.before` adds the MCP server `pinboard` at `<core>/mcp?agent=<agent ID>` to every
+  interactive agent on every launch, never stored with the agent.
+- **Boards**: the plugin server follows `GET /api/boards` and refetches it after `event: board` and `event: boards`.
+  Pills and panels go by the owners in that list, so they work whether or not a label could be written.
 - **Ownership label**: mirrors the owner of each board as the agent label `agent-pinboard.board` with the board ID,
-  set on the owner and taken off the old owner on every `event: boards`. A label set by hand
-  (`paseo agent update --label agent-pinboard.board=<board>`) is a transfer: the bridge passes it on with
-  `PUT /api/boards/{board}/owner`.
+  set on the owner and emptied on an agent that owns no board (an empty value means no board: the CLI can't remove a
+  label). The plugin SDK (0.18) has no way to write labels, so the bridge runs
+  `paseo agent update <agent> --label agent-pinboard.board=<board>` (the CLI from the plugin settings, else the one
+  shipped with the plugin, else `paseo` on `PATH`). A label set by hand to a new value is a transfer: the bridge
+  passes it on with `PUT /api/boards/{board}/owner`, and sets the label back when the core refuses. Labels found when
+  the bridge starts are not transfers: there the core wins.
 - **Pill**: a composer pill on every agent that owns a board, with the number of pins waiting on the user (pins
-  without an answer, leaks first) and the number queued. A press opens the board view for that board in a panel.
-- **Go**: on `go` the bridge calls `POST /api/boards/{board}/flush` and sends the `text` to the owner with
-  `agents.ref(owner).send(text)`. It answers `go-result`. When the send fails it posts the answers back with
-  `POST /api/boards/{board}/unflush` and answers `ok: false` with the error.
-- **Links and sessions**: on `open-session` and on `open-link` for `transcript` targets that are agent IDs, it opens
-  that agent. It reports `open-link` only for the kinds it can open.
+  without a queued answer) and the number queued. A press opens the agent panel `board`, which shows the view for the
+  board of that agent; when the agent comes to own another board while the panel is open, the panel sends `board`.
+- **Go**: on `go` the bridge reads the owner (`GET /api/boards/{board}`; a board without an owner is not flushed),
+  calls `POST /api/boards/{board}/flush` and sends the `text` to the owner with `agents.ref(owner).send(text)`. It
+  answers `go-result`. When the send fails it posts the answers back with `POST /api/boards/{board}/unflush` and answers
+  `ok: false` with the error. A second `go` for a board while one is on its way is answered `ok: false` at once.
+- **Links and sessions**: `open-session` opens that agent. `open-link`: a `transcript` or `message` target that names
+  an agent of the host opens that agent, a `commit` opens on GitHub, a `url` opens outside; for every other target
+  Paseo shows the target in a toast.
+- **Messages**: the plugin takes a message only from the window of the iframe of the view, at the origin of the core
+  (section 8).
 
 ## Open points
 
@@ -506,3 +518,13 @@ works; correct any of them.
     a slow one. A `refused` message to the frame would fix that if agents need it.
 25. The view itself gets a CSP of four directives only (`frame-src`, `object-src`, `base-uri`, `form-action`); a
     full policy for its scripts and styles waits until something needs it.
+26. The board label is written through the paseo CLI, since the plugin SDK has no label write; without the CLI on the
+    daemon the label stays as it is, and pills and panels still work from the board list of the core. Labels can't be
+    removed through the CLI, so "no board" is an empty value.
+27. `hello` can't list which link kinds a host opens. The Paseo bridge offers `open-link` and shows a target it can't
+    open (`file`, `issue`, a transcript path) in a toast.
+28. WebRTC in the embedded view stays on: Paseo gives a plugin no way to turn it off for its iframe (no iframe
+    attribute or permissions policy covers `RTCPeerConnection`, and the WebRTC policy of Electron is app-wide). Section
+    5 lists what that leaves open.
+29. The pill counts pins without a queued answer, status pins included; it doesn't put leaks first, since the board
+    list of the core has counts only.

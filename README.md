@@ -41,3 +41,11 @@ Dev mode, for working on the view while agents use the board:
 Open views reload themselves after each rebuild and come back to the same board, scroll position and expanded
 details. Without a core, `cd web && npm run dev` serves the view against the fixture board, with a stub host at
 `/dev/host.html` that plays the Paseo bridge side (Go, open-link, open-session) and logs every message.
+
+The Paseo bridge is TypeScript in `paseo/` (details in [paseo/README.md](paseo/README.md)):
+
+```sh
+cd paseo
+npm ci
+npm run typecheck && npm test && npm run build
+```

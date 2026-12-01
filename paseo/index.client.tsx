@@ -1,0 +1,59 @@
+import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { BoardPanel } from "./client/board-panel";
+import { BoardPills, followAgents, pillText } from "./client/session-pills";
+import { SettingsScreen } from "./client/settings-screen";
+import { waitForPlugin } from "./client/wait-for-plugin";
+import { BOARD_PANEL, boardsSubscription, coreUrlRpc } from "./shared/contracts";
+
+const ICON = "Pin";
+
+export default function contribute(client: PluginClientContext) {
+  client.addSettingsScreen({ id: "pinboard", title: "Pinboard", icon: ICON, Component: SettingsScreen });
+  client.addAgentPanel({ id: BOARD_PANEL, title: "Pinboard", icon: ICON, Component: BoardPanel });
+  client.addCommandCenterItem({
+    id: "open-board",
+    title: "Pinboard: this agent's board",
+    icon: ICON,
+    keywords: ["pinboard", "pins", "answers", "go"],
+    context: "agent",
+    onSelect: ({ openPanel }) => openPanel(BOARD_PANEL),
+  });
+
+  // A pill above the composer of every agent that owns a board, with the pins waiting and the answers queued
+  // (contract section 9). A press opens the board in the agent panel.
+  const pills = new BoardPills((target) => {
+    const open = () => client.openPanel(BOARD_PANEL, { workspaceId: target.workspaceId, agentId: target.agentId });
+    const registration = client.addComposerPill({
+      id: "pinboard",
+      workspaceId: target.workspaceId,
+      agentId: target.agentId,
+      button: { ...pillText(target), icon: ICON, behavior: { kind: "action", onPress: open } },
+    });
+    return {
+      update: (next) => registration.update(pillText(next)),
+      remove: () => registration.remove(),
+    };
+  });
+  const stopAgents = followAgents(client.paseo, pills, (error) =>
+    console.error("[agent-pinboard] watching agents failed:", error),
+  );
+
+  // The boards come from the plugin server once it runs; a subscription opened before it is up would stay closed.
+  let stopped = false;
+  let release: (() => void) | null = null;
+  waitForPlugin(() => client.rpc(coreUrlRpc, {})).then(
+    () => {
+      if (stopped) return;
+      const handle = client.subscribe(boardsSubscription, {}, (event) => pills.setBoards(event.boards));
+      release = () => handle.release();
+    },
+    (error: unknown) => console.error("[agent-pinboard] no core, so no pills:", error),
+  );
+
+  return () => {
+    stopped = true;
+    release?.();
+    stopAgents();
+    pills.clear();
+  };
+}

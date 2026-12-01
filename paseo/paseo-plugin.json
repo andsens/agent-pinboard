@@ -1,0 +1,8 @@
+{
+  "id": "agent-pinboard",
+  "name": "Agent pinboard",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.18.0"
+  }
+}

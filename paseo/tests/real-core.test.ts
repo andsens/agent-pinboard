@@ -1,0 +1,83 @@
+// Against a real `agent-pinboard serve`, when PINBOARD_BIN names the binary (go build -o /tmp/agent-pinboard . in the
+// repo root); skipped otherwise.
+import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { followBoards } from "../server/boards";
+import { CoreServer, baseOf, mcpUrl } from "../server/core";
+import { goBoard } from "../server/go";
+import type { BoardSummary } from "../shared/contracts";
+
+const BIN = process.env.PINBOARD_BIN;
+
+describe.skipIf(!BIN)("against the real core", () => {
+  const core = new CoreServer(
+    (command, args) => spawn(command, args, { stdio: "pipe" }) as ChildProcessWithoutNullStreams,
+    async (child) => {
+      if (child.exitCode !== null) return;
+      await new Promise<void>((resolve) => {
+        child.once("close", () => resolve());
+        child.kill("SIGTERM");
+      });
+    },
+  );
+  let base = "";
+
+  beforeAll(async () => {
+    base = baseOf(await core.url({ binary: BIN!, state: mkdtempSync(join(tmpdir(), "pinboard-state-")) }));
+  });
+  afterAll(() => core.stop());
+
+  const pin = async (agent: string, summary: string) => {
+    const res = await fetch(mcpUrl(base, agent), {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "pin_decision", arguments: { summary } } }),
+    });
+    const body = (await res.json()) as { result: { structuredContent: { board: string; pin: string } } };
+    return body.result.structuredContent;
+  };
+  const answer = (board: string, pinId: string, text: string) =>
+    fetch(new URL(`api/boards/${board}/pins/${pinId}/answer`, base), {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "answer", text }),
+    });
+  const getBoard = async (board: string) => (await (await fetch(new URL(`api/boards/${board}`, base))).json()) as { owner?: string; pins: { id: string }[] };
+
+  it("follows the boards, sends Go to the owner, and puts the answers back when the send fails", async () => {
+    const seen: BoardSummary[][] = [];
+    const stop = followBoards(base, (b) => seen.push(b), () => {}, fetch, 20);
+    try {
+      const { board, pin: p1 } = await pin("agent-1", "Ship it?");
+      const { pin: p2 } = await pin("agent-1", "Rename it?");
+      expect((await answer(board, p1, "yes")).status).toBe(204);
+      await vi.waitFor(() => expect(seen.at(-1)).toEqual([{ id: board, owner: "agent-1", pins: 2, queued: 1 }]));
+
+      const failed = await goBoard(base, board, async () => Promise.reject(new Error("agent closed")));
+      expect(failed).toEqual({ ok: false, count: 0, message: "Sending to the agent failed: agent closed; 1 answers are back in the queue" });
+      expect((await getBoard(board)).pins.map((p) => p.id)).toEqual([p1, p2]);
+
+      const sent: [string, string][] = [];
+      const ok = await goBoard(base, board, async (agent, text) => void sent.push([agent, text]));
+      expect(ok).toEqual({ ok: true, count: 1, message: "" });
+      expect(sent[0]![0]).toBe("agent-1");
+      expect(sent[0]![1]).toMatch(/^Pinboard answers \(1\), board b-[0-9a-z]{6}:\n\np1 decision "Ship it\?": answer\n> yes\n/);
+      expect((await getBoard(board)).pins.map((p) => p.id)).toEqual([p2]);
+      await vi.waitFor(() => expect(seen.at(-1)).toEqual([{ id: board, owner: "agent-1", pins: 1, queued: 0 }]));
+
+      // a transfer, as the label mirror makes it
+      const moved = await fetch(new URL(`api/boards/${board}/owner`, base), {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agent: "agent-2" }),
+      });
+      expect(moved.status).toBe(200);
+      await vi.waitFor(() => expect(seen.at(-1)?.[0]?.owner).toBe("agent-2"));
+    } finally {
+      stop();
+    }
+  });
+});
