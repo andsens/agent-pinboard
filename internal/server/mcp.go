@@ -317,7 +317,7 @@ func array(items obj, desc string, max int) obj {
 func contentProps() obj {
 	return obj{
 		"summary": str("What the pin is about: plain text, one line, fits on a card.", pinboard.SummaryMax),
-		"detail":  str("Markdown, shown folded under the summary: context, tradeoffs, what you tried.", pinboard.DetailMax),
+		"detail":  str("Markdown, shown folded under the summary: context, tradeoffs, what you tried. Raw text, not JSON-escaped: write real line breaks and plain quotes, since a \\n or \\\" shows as typed.", pinboard.DetailMax),
 		"links": array(object(obj{
 			"kind":   obj{"type": "string", "enum": pinboard.LinkKinds},
 			"target": str("issue: a br ID; commit: owner/repo@sha; file: path or path:line; message: a message ID of this session; transcript: a file path or session ID; url: an http(s) URL.", pinboard.LinkTargetMax),
@@ -334,7 +334,7 @@ func contentProps() obj {
 		"attachments": array(object(obj{
 			"name":    str("", pinboard.AttachmentNameMax),
 			"type":    obj{"type": "string", "enum": []string{"diff", "text", "image"}},
-			"content": str("For diff and text.", pinboard.AttachmentContentMax),
+			"content": str("For diff and text. Raw text, not JSON-escaped: write real line breaks and plain quotes, since a \\n or \\\" shows as typed.", pinboard.AttachmentContentMax),
 			"path":    str("For image: absolute path of a PNG, JPEG, WebP or GIF of at most 5 MB, read when pinned.", 0),
 		}, "name", "type"), "What the change changes.", pinboard.AttachmentsMax),
 		"command": str("A command for the user to run, shown with a copy button.", pinboard.CommandMax),
@@ -345,7 +345,7 @@ func contentProps() obj {
 			"name":       str("", pinboard.NameMax),
 			"transcript": str("Transcript of the worker: a file path or session ID.", pinboard.LinkTargetMax),
 		}, "agent"),
-		"html": str("One HTML document, at most 64 kB (the cap is in bytes).", pinboard.HTMLBytesMax),
+		"html": str("One HTML document, at most 64 kB (the cap is in bytes). Raw text, not JSON-escaped: write real line breaks and plain quotes, since a \\n or \\\" shows as typed.", pinboard.HTMLBytesMax),
 	}
 }
 

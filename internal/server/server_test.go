@@ -260,6 +260,10 @@ func TestSchemasCarryCaps(t *testing.T) {
 	if props("pin_task")["command"].(map[string]any)["maxLength"].(float64) != 2000 {
 		t.Error("command cap missing")
 	}
+	// Tool examples are JSON, so agents escaped line breaks and quotes in the raw text of a field.
+	if d := props("pin_decision")["detail"].(map[string]any)["description"].(string); !strings.Contains(d, "not JSON-escaped") {
+		t.Error("detail should say it is raw text, not JSON-escaped")
+	}
 }
 
 func TestMCPEndToEnd(t *testing.T) {
