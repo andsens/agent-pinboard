@@ -29,6 +29,3 @@ A rephrase answer asks for clearer wording, with an optional note: call pin_upda
 Be short. The caps in the tool schemas are hard: the summary is one line that fits on a card, context goes in detail (markdown, shown folded), references in links.
 
 Each pin_* tool says when to use it, with an example; pin_html holds the callback API for free-form HTML pins.
-
-To point the user at your board in chat, link to http://127.0.0.1:48790/?board=<board> (the port of the plugin setting
-Port; the setting Public URL in its place when set), with the board ID from any pin_* or board_* answer.
