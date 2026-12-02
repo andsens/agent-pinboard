@@ -67,29 +67,56 @@ What it does:
 
 ## Installing
 
+There are three ways in. A marketplace install takes the newest release; the Nix package and a checkout take the
+code of main, which runs ahead of the release (in `/plugin` the installed version is the commit the marketplace
+pins, its first 12 characters).
+
+### From the marketplace (the newest release)
+
 The repository is a plugin marketplace (`.claude-plugin/marketplace.json`). At the prompt of a terminal session:
 
 ```
 /plugin install pinboard --marketplace andsens/pinboard
 ```
 
-From a shell:
+Answer `y` to add the marketplace, then pick a scope: user for every session, the desktop app's Code tab included.
+Or, from a shell, which adds the marketplace and installs at the user scope in one go:
 
 ```sh
 claude plugin install pinboard --marketplace andsens/pinboard
 ```
 
 In the desktop app, where `/plugin` doesn't run: + next to the prompt box, then Plugins, Add marketplace with
-`andsens/pinboard`, then Add plugin. A release brings the core for Linux, macOS and Windows, each on x86 and
-arm, so nothing else needs installing. The binaries are not signed: macOS may quarantine the core and Windows
-SmartScreen may warn about it.
+`andsens/pinboard`, then Add plugin. A plugin installed from a terminal at the user scope loads in the Code tab's
+sessions too.
+
+A release brings the core for Linux, macOS and Windows, each on x86 and arm, so nothing else needs installing. The
+binaries are not signed: macOS may quarantine the core and Windows SmartScreen may warn about it. The settings
+(Binary, Port, View directory and the rest) keep their defaults until `/plugin configure pinboard@pinboard`.
 
 Third-party marketplaces don't update by themselves: turn on auto-update for `pinboard` in `/plugin` > Marketplaces,
 or update with `claude plugin update pinboard@pinboard`, then `/reload-plugins`.
 
-With Nix, `packages.<system>.claude-plugin` is the plugin as a directory, with Binary defaulting to the core of the
-same flake. Load it through `CLAUDE_CODE_PLUGIN_DIRS`, in the environment of Claude Code or the `env` block of
+### With Nix
+
+`packages.<system>.claude-plugin` is the plugin as a directory, with Binary defaulting to the core of the same
+flake. Load it through `CLAUDE_CODE_PLUGIN_DIRS`, in the environment of Claude Code or the `env` block of
 `~/.claude/settings.json`, as in `CLAUDE_CODE_PLUGIN_DIRS = "${inputs.pinboard.packages.${system}.claude-plugin}"`.
+
+### From a checkout
+
+For main as it is, or to work on the plugin. Clone the repository and name its `claude-desktop/` folder in
+`CLAUDE_CODE_PLUGIN_DIRS`, as above (or start one session with `claude --plugin-dir <checkout>/claude-desktop`):
+
+```sh
+git clone https://github.com/andsens/pinboard
+```
+
+A checkout bundles no core: the plugin starts `pinboard` from the PATH, or the one the setting Binary names. Build it
+with `nix build .#pinboard` in the checkout, which puts the view beside it, or with `go build` and the view from `npm
+--prefix web ci && npm --prefix web run build`, with the setting View directory set to `<checkout>/web/dist`. A session
+in a terminal reloads the module after every save; the desktop app's sessions do so with
+`CLAUDE_CODE_PLUGIN_DIR_WATCH=1` set the same way as `CLAUDE_CODE_PLUGIN_DIRS`.
 
 ## Developing
 
