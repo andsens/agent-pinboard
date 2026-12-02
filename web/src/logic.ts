@@ -1,5 +1,6 @@
 // The rules of the board that need no DOM: what each kind lets the user do, what counts as queued or behind, and the
-// labels the view shows. docs/contracts.md sections 2 and 4.
+// labels a board shows. Shared by the view (web/) and the native board of the Paseo plugin. docs/contracts.md
+// sections 2 and 4.
 import type { Action, Answer, Badge, Board, Draft, Kind, Pin } from "./types";
 
 /** The actions each kind takes (section 2), in the order the view shows their buttons. */

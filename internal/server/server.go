@@ -273,19 +273,25 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request) {
 	// revalidates each file instead of keeping a copy it guesses is still fresh from Last-Modified.
 	w.Header().Set("Cache-Control", "no-cache")
 	if r.URL.Path == "/" || r.URL.Path == "/index.html" {
-		s.index(w, r)
+		s.page(w, r, "index.html")
+		return
+	}
+	if r.URL.Path == "/pin.html" {
+		s.page(w, r, "pin.html")
 		return
 	}
 	http.FileServer(http.Dir(s.web)).ServeHTTP(w, r)
 }
 
-// assetRef matches the references of index.html to the files of the build.
-var assetRef = regexp.MustCompile(`(src|href)="(app\.js|style\.css)"`)
+// assetRef matches the references of the pages of the view (index.html, and pin.html for one free-form pin) to the
+// files of the build.
+var assetRef = regexp.MustCompile(`(src|href)="(app\.js|pin\.js|style\.css)"`)
 
-// index serves index.html with each reference to app.js and style.css carrying the modification time of that file,
-// so a browser that still holds an older copy under the plain name (from before no-cache) fetches the new one.
-func (s *Server) index(w http.ResponseWriter, r *http.Request) {
-	page, err := os.ReadFile(filepath.Join(s.web, "index.html"))
+// page serves a page of the view with each reference to app.js, pin.js and style.css carrying the modification time
+// of that file, so a browser that still holds an older copy under the plain name (from before no-cache) fetches the
+// new one.
+func (s *Server) page(w http.ResponseWriter, r *http.Request, name string) {
+	page, err := os.ReadFile(filepath.Join(s.web, name))
 	if err != nil {
 		http.NotFound(w, r)
 		return

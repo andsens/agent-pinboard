@@ -3,7 +3,10 @@ import { build } from "esbuild";
 import { cpSync, mkdirSync, rmSync } from "node:fs";
 
 export const options = {
-  entryPoints: [{ in: "src/main.ts", out: "app" }],
+  entryPoints: [
+    { in: "src/main.ts", out: "app" },
+    { in: "src/pin-view.ts", out: "pin" },
+  ],
   bundle: true,
   format: "esm",
   target: "es2022",

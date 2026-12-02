@@ -41,6 +41,11 @@ export class Host {
     return true;
   }
 
+  /** Tells the host the height of the page, for a host that sizes its frame to it (pin.html). */
+  size(height: number): void {
+    this.post("size", { height });
+  }
+
   private post(type: string, fields: Record<string, unknown>): void {
     if (!this.embedded) return;
     // The contract fixes no host origin; messages carry board, pin and agent IDs and link targets only.

@@ -5,7 +5,9 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { BoardFeed, type BoardFeedEvent } from "../server/board-feed";
 import { followBoards } from "../server/boards";
+import * as coreApi from "../server/core-api";
 import { CoreServer, baseOf, mcpUrl } from "../server/core";
 import { deliverBoard } from "../server/deliver";
 import type { BoardSummary } from "../shared/contracts";
@@ -104,6 +106,34 @@ describe.skipIf(!BIN)("against the real core", () => {
       await vi.waitFor(() => expect(seen.at(-1)?.find((b) => b.id === board)).toMatchObject({ queued: 0, pins: 0 }));
     } finally {
       stop();
+    }
+  });
+
+  it("feeds the native board and takes its drafts, answers, take-backs and seen reports", async () => {
+    const feed = new BoardFeed((b, id) => coreApi.getBoard(b, id));
+    const events: BoardFeedEvent[] = [];
+    feed.add("agent-4", (e) => events.push(e));
+    const stop = followBoards(base, (b) => feed.setBoards(base, b), () => {}, fetch, 20, (id) => feed.boardChanged(id));
+    try {
+      const { board, pin: p1 } = await pin("agent-4", "Merge it?");
+      const last = () => events.at(-1)?.board?.pins.find((p) => p.id === p1);
+      await vi.waitFor(() => expect(last()?.summary).toBe("Merge it?"));
+      expect(last()?.unseen).toBe(true);
+
+      await coreApi.putDraft(base, board, p1, { revision: 1, text: "maybe" });
+      await vi.waitFor(() => expect(last()?.draft).toEqual({ revision: 1, text: "maybe" }));
+      await coreApi.putAnswer(base, board, p1, { revision: 1, action: "answer", text: "yes" });
+      await vi.waitFor(() => expect(last()?.answer).toMatchObject({ action: "answer", text: "yes" }));
+      // taken back, the answer is the draft again
+      await coreApi.putAnswer(base, board, p1, null);
+      await vi.waitFor(() => expect(last()?.answer).toBeUndefined());
+      expect(last()?.draft).toMatchObject({ text: "yes" });
+      await coreApi.markSeen(base, board, p1);
+      await vi.waitFor(() => expect(last()?.unseen).toBeUndefined());
+      await expect(coreApi.putAnswer(base, board, p1, { revision: 1, action: "approve" })).rejects.toThrow(/400/);
+    } finally {
+      stop();
+      feed.clear();
     }
   });
 });

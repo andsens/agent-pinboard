@@ -14,7 +14,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build": "node scripts/build.mjs"
+    "build": "node scripts/build.mjs",
+    "sync": "node scripts/sync-board.mjs"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.18.0",

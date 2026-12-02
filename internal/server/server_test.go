@@ -454,4 +454,11 @@ func TestIndexVersionsAssets(t *testing.T) {
 	if !strings.Contains(body, `src="app.js?v=`) || !strings.Contains(body, `href="style.css?v=`) {
 		t.Fatalf("index.html without versioned assets: %s", body)
 	}
+	// the page of one free-form pin, which the native board of the Paseo plugin frames
+	os.WriteFile(web+"/pin.html", []byte(`<link rel="stylesheet" href="style.css"><script type="module" src="pin.js"></script>`), 0o644)
+	os.WriteFile(web+"/pin.js", []byte("x"), 0o644)
+	_, body = do(t, "GET", ts.URL+"/pin.html?board=b-1&pin=p1", "", "")
+	if !strings.Contains(body, `src="pin.js?v=`) || !strings.Contains(body, `href="style.css?v=`) {
+		t.Fatalf("pin.html without versioned assets: %s", body)
+	}
 }

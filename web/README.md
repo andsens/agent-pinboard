@@ -20,10 +20,17 @@ npm run dev        # http://127.0.0.1:8000/ and the stub host at /dev/host.html
   folded extras, options as buttons or checkboxes, the growing text field, queued state.
 - `src/logic.ts`: the rules without DOM: actions per kind, regions and their order, what can be sent, the answer built
   from a draft, ages.
+- `src/pin-ui.ts`: what a pin offers without drawing it: its text field and placeholder, the icon row in order with
+  its labels, what a press on an icon does.
+- `src/pin-view.ts`, `static/pin.html`: one free-form pin on a page of its own, for a host that draws the board itself
+  and frames only the agent HTML (the native board of the Paseo plugin); it tells the host its height with `size`.
 - `src/icons.ts`: the line icons of the pin buttons.
 - `src/frame.ts`: free-form pins: the sandboxed iframe, `window.pinboard` and its messages (section 5).
 - `src/host.ts`: the view side of the host messages (section 8).
 - `src/api.ts`, `src/markdown.ts`, `src/dom.ts`, `src/types.ts`, `src/dev-controls.ts`.
+
+`types.ts`, `logic.ts` and `pin-ui.ts` hold no DOM and are shared: the Paseo plugin draws the board natively from a
+copy of them (`paseo/shared/board/`, refreshed with `npm run sync` in `paseo/`).
 
 Drafts are saved to the core 400 ms after the last keystroke. A pin is redrawn only when its state changed, and a
 region never moves an element it keeps: a free-form frame would reload its document. A pin that leaves the board stays

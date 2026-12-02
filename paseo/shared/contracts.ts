@@ -1,5 +1,6 @@
 import { defineRpc, defineSettings, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
+import type { Board } from "./board/types";
 
 /**
  * The agent label that mirrors which board an agent owns (docs/contracts.md, sections 3 and 9). The value is the
@@ -39,6 +40,68 @@ export const boardsSubscription = defineSubscription({
     boards: z.array(BoardSummarySchema),
     error: z.string().optional(),
   }),
+});
+
+/** The board an agent owns, whole, for the native board (the agent panel); `board` null while it owns none. */
+export const boardSubscription = defineSubscription({
+  name: "board.watch",
+  input: z.object({ agent: z.string().min(1) }),
+  event: z.object({
+    board: z
+      .custom<Board>(
+        (v) =>
+          !!v &&
+          typeof v === "object" &&
+          typeof (v as { id?: unknown }).id === "string" &&
+          Array.isArray((v as { pins?: unknown }).pins),
+      )
+      .nullable(),
+    base: z.string().nullable(),
+    error: z.string().optional(),
+  }),
+});
+
+const DraftSchema = z.object({
+  revision: z.number().int(),
+  choice: z.string().optional(),
+  choices: z.array(z.string()).optional(),
+  text: z.string().optional(),
+  output: z.string().optional(),
+  value: z.unknown().optional(),
+});
+const AnswerSchema = DraftSchema.extend({
+  action: z.enum(["answer", "acknowledge", "dismiss", "approve", "reject", "done", "rephrase"]),
+});
+
+/** Stores the draft of a pin in the core; `draft` null drops it (contract section 4). */
+export const pinDraftRpc = defineRpc({
+  name: "pin.draft",
+  input: z.object({ board: z.string(), pin: z.string(), draft: DraftSchema.nullable() }),
+  output: z.object({}),
+});
+
+/**
+ * Queues an answer, replacing a queued one; `answer` null takes the queued answer back, which makes it the draft again.
+ * `seen` also reports the pin seen, as answering a changed or new pin does (contract section 4).
+ */
+export const pinAnswerRpc = defineRpc({
+  name: "pin.answer",
+  input: z.object({ board: z.string(), pin: z.string(), answer: AnswerSchema.nullable(), seen: z.boolean().optional() }),
+  output: z.object({}),
+});
+
+/** Reports a changed or new pin seen. */
+export const pinSeenRpc = defineRpc({
+  name: "pin.seen",
+  input: z.object({ board: z.string(), pin: z.string() }),
+  output: z.object({}),
+});
+
+/** An image attachment of an approval: its content type and bytes in base64, for a `data:` URL. */
+export const attachmentRpc = defineRpc({
+  name: "pin.attachment",
+  input: z.object({ board: z.string(), pin: z.string(), n: z.number().int().min(0) }),
+  output: z.object({ type: z.string(), data: z.string() }),
 });
 
 /** The base URL of the core (the view is served at its root); starts the core on first use. */

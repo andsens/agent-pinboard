@@ -427,6 +427,7 @@ refused with `403`, for `/mcp` and for every write under `/api`.
 | Method and path | Answer |
 |---|---|
 | `GET /` | the view: the static files of the built view directory (above) |
+| `GET /pin.html?board=<board>&pin=<pin>&theme=<mode>` | one free-form pin on a page of its own (below) |
 | `GET /api/health` | `204 No Content` while the core runs; for probes that only ask whether the core is up |
 | `GET /api/boards` | `{"boards": [{"id", "owner", "name", "pins", "queued", "unseen", "updatedAt", "answeredAt"}]}`: every board, newest update first; `pins` and `queued` counts; `unseen` the count of pins without a queued answer that are `changed` or `unseen`; `answeredAt` the time of the newest queued answer, left out while none is queued |
 | `GET /api/boards/{board}` | Board JSON; `404` for an unknown board |
@@ -534,6 +535,14 @@ Editing a draft makes it current: the view saves it with the
 revision of the pin as shown, so the mark "written against an earlier wording" stays only on a draft the user hasn't
 touched since the update.
 
+### Pin page
+
+`pin.html` shows the frame of one free-form pin and nothing else, for a host that draws the board itself (the native
+board of the Paseo bridge, section 9). The frame is the one of section 5, under the same page CSP as the board, and it
+saves its draft and sends its answer to the core itself, as the board does. The page draws nothing while the pin has a
+queued answer or is gone; the host shows that. It rebuilds the frame by the rules of section 5, follows the theme from
+`theme` and the host message `theme`, and tells the host its height with `size` (section 8) whenever it changes.
+
 ### Dev mode
 
 For working on the view while agents use the board: `agent-pinboard serve --dev <web-dir>` serves the view from
@@ -569,6 +578,7 @@ an older view.
 | Type | Fields | Meaning |
 |---|---|---|
 | `ready` | none | the view has loaded; the host answers with `hello` |
+| `size` | `height`: CSS pixels | the pin page (section 7) is this tall; the host sizes its frame to it |
 | `open-link` | `link`: a link object (section 2) | open it in the host as well as the host can: a `message` scrolled to, a `transcript` or session opened, a `file` opened in the editor, an `issue` on the graph |
 | `open-session` | `agent` | show this agent in the host (the `source` of a relayed question, the owner of a board) |
 
@@ -620,8 +630,23 @@ follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.
   pinboards don't need numbers, and any extra detail seems to be lost anyways."). While the board has something
   unseen (`unseen` above 0 in the board list: a new pin or a highlighted update) the pin icon of the pill carries a
   small dot in the accent colour. The SDK pill (0.18) has no badge, so the dot is drawn by a component
-  icon (`client/pill-icon.tsx`). A press opens the agent panel `board`, which shows the view for the
-  board of that agent; when the agent comes to own another board while the panel is open, the panel sends `board`.
+  icon (`client/pill-icon.tsx`). A press opens the agent panel `board`, which shows the board of that agent.
+- **Native board**: the agent panel draws the board with React Native components, so it works in every Paseo client
+  (desktop, browser, iOS, Android; on the daemon host or remote). SDK 0.18 has no web view and no plugin HTTP routes,
+  so board and answers go through the plugin server (decided 2026-12-02, "Hybrid"). The subscription `board.watch`
+  (input: the agent ID) sends the board the agent owns, whole as Board JSON, or null while it owns none: the plugin
+  server finds it by owner in the board list, fetches `GET /api/boards/{board}` when the list moves it or
+  `event: board` names it, and sends it when it changed. The RPCs `pin.draft`, `pin.answer` (null takes the answer
+  back; `seen` reports the pin seen too), `pin.seen` and `pin.attachment` (an image as its content type and base64)
+  call the matching API of section 7. The board looks and acts as the view does (section 7), with the rules of the
+  view: `web/src/types.ts`, `logic.ts` and `pin-ui.ts`, of which the plugin keeps a generated copy in
+  `paseo/shared/board/` (Paseo compiles only files inside the plugin). The leaks region folds on a press of its
+  heading. Enter sends from a field only where a client has a keyboard with Shift (Paseo on desktop and in a browser);
+  on a phone the icons send. The HTML of a free-form pin shows in a frame of the pin page (section 7) where the client
+  reaches the core (`GET /api/health` answers): Paseo on desktop or in a browser on the daemon host. Elsewhere the pin
+  says it can't show its controls and offers Open in browser, which opens the board in the view of the core; the same
+  goes for an image attachment that can't be drawn. That link opens only on the machine that runs the core, and the
+  text says so where the client can't reach it.
 - **Delivery** (implicit Go): the bridge follows the status of every agent (the agent list of the
   daemon) and the boards. A board with queued answers goes to its owner when the owner is `idle` and the board has had
   no answer change for 3 seconds: the newest `answeredAt` of the board list, or a change of `queued` (a take-back)
@@ -634,8 +659,8 @@ follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.
 - **Links and sessions**: `open-session` opens that agent. `open-link`: a `transcript` or `message` target that names
   an agent of the host opens that agent, a `commit` opens on GitHub, a `url` opens outside; for every other target
   Paseo shows the target in a toast.
-- **Messages**: the plugin takes a message only from the window of the iframe of the view, at the origin of the core
-  (section 8).
+- **Messages**: the plugin takes a message only from the window of the frame of the pin page, at the origin of the
+  core (section 8).
 
 ## Open points
 
@@ -685,9 +710,9 @@ works; correct any of them.
 26. The board label is written through the paseo CLI, since the plugin SDK has no label write; without the CLI on the
     daemon the label stays as it is, and pills and panels still work from the board list of the core. Labels can't be
     removed through the CLI, so "no board" is an empty value.
-27. `hello` can't list which link kinds a host opens. The Paseo bridge offers `open-link` and shows a target it can't
-    open (`file`, `issue`, a transcript path) in a toast.
-28. WebRTC in the embedded view stays on: Paseo gives a plugin no way to turn it off for its iframe (no iframe
+27. `hello` can't list which link kinds a host opens. The Paseo bridge shows a target it can't open (`file`, `issue`, a
+    transcript path) in a toast.
+28. WebRTC in the pin page stays on: Paseo gives a plugin no way to turn it off for its iframe (no iframe
     attribute or permissions policy covers `RTCPeerConnection`, and the WebRTC policy of Electron is app-wide). Section
     5 lists what that leaves open.
 29. The pill shows no counts (the user); the view header has them.

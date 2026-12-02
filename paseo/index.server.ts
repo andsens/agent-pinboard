@@ -9,7 +9,9 @@ import { accessSync, constants, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { watchAgents } from "./server/agents";
+import { BoardFeed } from "./server/board-feed";
 import { followBoards } from "./server/boards";
+import { getAttachment, getBoard, markSeen, putAnswer, putDraft } from "./server/core-api";
 import { findCheckout } from "./server/checkout";
 import { CoreServer, baseOf, mcpUrl } from "./server/core";
 import { DEFAULT_BINARY } from "./server/default-binary";
@@ -19,7 +21,18 @@ import { LabelMirror, labelArgs } from "./server/labels";
 import { NameMirror } from "./server/names";
 import { PACKAGED } from "./server/packaged";
 import { findPaseoCli } from "./server/paseo-cli";
-import { type BoardSummary, MCP_SERVER, boardsSubscription, coreUrlRpc, pinboardSettings } from "./shared/contracts";
+import {
+  type BoardSummary,
+  MCP_SERVER,
+  attachmentRpc,
+  boardSubscription,
+  boardsSubscription,
+  coreUrlRpc,
+  pinAnswerRpc,
+  pinDraftRpc,
+  pinSeenRpc,
+  pinboardSettings,
+} from "./shared/contracts";
 
 type PaseoApi = PluginHandlerContext["paseo"];
 type BoardsEvent = { base: string | null; boards: BoardSummary[]; error?: string };
@@ -177,7 +190,12 @@ export default function contribute(server: PluginServerContext) {
   const publish = (event: BoardsEvent) => {
     state = event;
     for (const push of subscribers) push(event);
+    if (event.base) feed.setBoards(event.base, event.boards);
+    else feed.setError(event.error ?? "no core");
   };
+
+  // The board of each open native board (board.watch).
+  const feed = new BoardFeed((base, id) => getBoard(base, id), log);
 
   // The base URL of the core: the Core URL setting, else the core this plugin starts. Whenever it changes, the plugin
   // follows the boards of the new one.
@@ -205,6 +223,9 @@ export default function contribute(server: PluginServerContext) {
         publish({ base, boards });
       },
       log,
+      fetch,
+      undefined,
+      (id) => feed.boardChanged(id),
     );
     following = { base, stop };
     return base;
@@ -228,6 +249,30 @@ export default function contribute(server: PluginServerContext) {
     signal.addEventListener("abort", () => subscribers.delete(send), { once: true });
     coreBase().catch((error) => send({ base: null, boards: [], error: errorText(error) }));
   });
+
+  server.handle(boardSubscription, ({ agent }, { paseo, push, signal }) => {
+    watch(paseo);
+    const stop = feed.add(agent, (event) => void push(event));
+    signal.addEventListener("abort", stop, { once: true });
+    coreBase().catch((error) => publish({ base: null, boards: [], error: errorText(error) }));
+  });
+
+  // The answers of the native board go to the core the plugin follows.
+  server.handle(pinDraftRpc, async ({ board, pin, draft }) => {
+    await putDraft(await coreBase(), board, pin, draft);
+    return {};
+  });
+  server.handle(pinAnswerRpc, async ({ board, pin, answer, seen }) => {
+    const base = await coreBase();
+    await putAnswer(base, board, pin, answer);
+    if (seen) await markSeen(base, board, pin);
+    return {};
+  });
+  server.handle(pinSeenRpc, async ({ board, pin }) => {
+    await markSeen(await coreBase(), board, pin);
+    return {};
+  });
+  server.handle(attachmentRpc, async ({ board, pin, n }) => getAttachment(await coreBase(), board, pin, n));
 
   server.handle(coreUrlRpc, async (_input, { paseo }) => {
     watch(paseo);
@@ -257,6 +302,7 @@ export default function contribute(server: PluginServerContext) {
     following = null;
     delivery.stop();
     subscribers.clear();
+    feed.clear();
     await agentsWatch?.();
     await core.stop();
   };

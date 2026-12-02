@@ -1,20 +1,17 @@
-import {
-  type PluginAgentPanelProps,
-  type PluginHostProps,
-  openExternalUrl,
-  useAgents,
-  useRpc,
-  useSubscription,
-} from "@getpaseo/plugin/client";
+import { type PluginAgentPanelProps, type PluginHostProps, openExternalUrl, useAgents, useRpc } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 import { Text, View } from "react-native";
-import { type BoardSummary, boardsSubscription, coreUrlRpc } from "../shared/contracts";
-import { type Link, boardUrl, linkAction, themeMode } from "./protocol";
-import { useHostBridge } from "./use-host-bridge";
+import type { Link } from "../shared/board/types";
+import { coreUrlRpc } from "../shared/contracts";
+import { palette } from "./board/colors";
+import { NativeBoard } from "./board/native-board";
+import type { PinEnv } from "./board/pin-card";
+import { useBoard } from "./board/use-board";
+import { linkAction, themeMode } from "./protocol";
 import { waitForPlugin } from "./wait-for-plugin";
-import { EmbeddedView, canEmbed } from "./web";
+import { canEmbed } from "./web";
 
 /** What the panel shows while the plugin server and the core come up. */
 export const STARTING = "Starting the pinboard…";
@@ -40,31 +37,68 @@ function useCoreUrl() {
 }
 
 /**
- * The board of one agent (the agent panel `board`): the view of the core in a frame, wired to the host bridge. Shows
- * a line of text until the core answers, and while the agent owns no board.
+ * Whether this client reaches the core at `base` itself, so a free-form pin can get its frame from the view: only
+ * Paseo on desktop or in a browser on the machine that runs the core does.
  */
-export function BoardPanel({ theme, navigation, params }: PluginAgentPanelProps) {
+function useCoreReachable(base: string | null) {
+  return useQuery({
+    queryKey: ["agent-pinboard", "reachable", base],
+    enabled: canEmbed && !!base,
+    queryFn: async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      try {
+        return (await fetch(new URL("api/health", base!).toString(), { signal: controller.signal })).ok;
+      } catch {
+        return false;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/**
+ * The board of one agent (the agent panel `board`), drawn natively in every Paseo client (desktop, web, iOS, Android)
+ * from the board the plugin server follows (board.watch). Answers go back through the plugin server to the core.
+ */
+export function BoardPanel(props: PluginAgentPanelProps) {
   const core = useCoreUrl();
-  if (!canEmbed) return <Message theme={theme} text="The board embeds on desktop and in the browser only." />;
+  const { theme } = props;
   if (core.isError) return <Message theme={theme} text={core.error instanceof Error ? core.error.message : String(core.error)} />;
   if (!core.data) return <Message theme={theme} text={STARTING} />;
-  return <LoadedPanel base={core.data} agentId={params.agentId} theme={theme} navigation={navigation} />;
+  return <LoadedPanel {...props} />;
 }
 
 /** Mounted once the plugin server has answered, so the subscription starts against a running plugin. */
-function LoadedPanel({
-  base,
-  agentId,
-  theme,
-  navigation,
-}: { base: string; agentId: string } & Pick<PluginAgentPanelProps, "theme" | "navigation">) {
-  const [boards, setBoards] = useState<{ base: string | null; list: BoardSummary[]; error?: string } | null>(null);
-  useSubscription(boardsSubscription, {}, (event) => setBoards({ base: event.base, list: event.boards, error: event.error }));
-  const board = boards?.list.find((b) => b.owner === agentId)?.id ?? null;
+function LoadedPanel({ theme, layout, navigation, params }: PluginAgentPanelProps) {
+  const board = useBoard(params.agentId);
+  const toast = useToast();
+  const agents = useAgents();
+  const agentIds = useRef(new Set<string>());
+  agentIds.current = new Set(agents.map((a) => a.id));
+  const base = board.feed?.base ?? null;
+  const reachable = useCoreReachable(base);
+  const p = useMemo(() => palette(theme), [theme]);
 
-  if (boards?.error) return <Message theme={theme} text={boards.error} />;
-  if (!boards) return <Message theme={theme} text={STARTING} />;
-  if (!board) {
+  const openAgent = useMemo(
+    () => (navigation ? (agentId: string) => navigation.openAgent({ agentId }) : undefined),
+    [navigation],
+  );
+  // Links (contract section 9): an agent of this host opens, a commit or URL opens outside; anything else is shown.
+  const openLink = (link: Link) => {
+    const action = linkAction(link, (id) => agentIds.current.has(id));
+    if (action.kind === "agent" && openAgent) openAgent(action.agentId);
+    else if (action.kind === "external") void openExternalUrl(action.url).catch(board.fail);
+    else toast.show(`Paseo can't open ${link.kind} links: ${link.target}`);
+  };
+
+  const feed = board.feed;
+  if (!feed) return <Message theme={theme} text={STARTING} />;
+  if (feed.error) return <Message theme={theme} text={feed.error} />;
+  if (!feed.board) {
     return (
       <Message
         theme={theme}
@@ -72,39 +106,16 @@ function LoadedPanel({
       />
     );
   }
-  // A core that came back on another address (restarted, or the Core URL setting changed) loads the view anew.
-  const current = boards.base ?? base;
-  return <BoardFrame key={current} base={current} board={board} theme={theme} navigation={navigation} />;
-}
-
-function BoardFrame({
-  base,
-  board,
-  theme,
-  navigation,
-}: { base: string; board: string } & Pick<PluginAgentPanelProps, "theme" | "navigation">) {
-  const toast = useToast();
-  const mode = themeMode(theme.colors.surface0);
-  const agents = useAgents();
-  const agentIds = useRef(new Set<string>());
-  agentIds.current = new Set(agents.map((a) => a.id));
-  // The first board and theme go in the URL; later changes reach the loaded view as messages.
-  // A fresh v per mount makes the browser fetch index.html anew, past any copy cached before the core sent no-cache.
-  const [url] = useState(() => `${boardUrl(base, board, mode)}&v=${Date.now()}`);
-  const openAgent = useMemo(
-    () => (navigation ? (agentId: string) => navigation.openAgent({ agentId }) : undefined),
-    [navigation],
-  );
-  const openLink = (link: Link) => {
-    const action = linkAction(link, (id) => agentIds.current.has(id));
-    if (action.kind === "agent") openAgent?.(action.agentId);
-    else if (action.kind === "external") void openExternalUrl(action.url);
-    else toast.show(`Paseo can't open ${link.kind} links: ${link.target}`);
+  const env: PinEnv = {
+    p,
+    mode: themeMode(theme.colors.surface0),
+    web: layout.platform === "web",
+    base,
+    frameable: !!reachable.data,
+    board: feed.board.id,
+    actions: board,
+    openLink,
+    openAgent,
   };
-  const host = useHostBridge({ openAgent, openLink, theme: mode, board });
-  return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.surface0 }}>
-      <EmbeddedView url={url} onMessage={host.onMessage} onPoster={host.onPoster} />
-    </View>
-  );
+  return <NativeBoard board={feed.board} env={env} compact={layout.compact} />;
 }

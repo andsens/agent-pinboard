@@ -29,6 +29,16 @@ export function parseBoards(body: unknown): BoardSummary[] {
   return out;
 }
 
+/** The board ID of the data of an `event: board`, or null when it names none. */
+function boardIdOf(data: string): string | null {
+  try {
+    const id = (JSON.parse(data) as { id?: unknown } | null)?.id;
+    return typeof id === "string" ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Pins waiting on the user: pins without a queued answer. */
 export function waiting(board: Pick<BoardSummary, "pins" | "queued">): number {
   return Math.max(0, board.pins - board.queued);
@@ -37,7 +47,8 @@ export function waiting(board: Pick<BoardSummary, "pins" | "queued">): number {
 /**
  * Follows the boards of a core: the list on every (re)connect and again after each `event: board` or `event: boards`,
  * a burst gathered into one fetch. Reconnects after a lost stream, waiting longer each time up to a minute. Returns
- * the stop function.
+ * the stop function. `onBoard` hears the ID of each `event: board`, and null on every (re)connect and `event: boards`,
+ * when any board may have changed.
  */
 export function followBoards(
   base: string,
@@ -45,6 +56,7 @@ export function followBoards(
   log: (message: string) => void = () => {},
   fetchImpl: typeof fetch = fetch,
   settleMs = SETTLE_MS,
+  onBoard: (id: string | null) => void = () => {},
 ): () => void {
   const stop = new AbortController();
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -78,9 +90,12 @@ export function followBoards(
         if (!events.ok || !events.body) throw new Error(`GET api/events: ${events.status}`);
         // the list after the stream is open, so no change falls between the two
         await fetchList();
+        onBoard(null);
         wait = 1_000;
-        const parser = new SseParser((event) => {
+        const parser = new SseParser((event, data) => {
           if (event === "board" || event === "boards") refetch();
+          if (event === "boards") onBoard(null);
+          if (event === "board") onBoard(boardIdOf(data));
         });
         const decoder = new TextDecoder();
         for await (const chunk of events.body as unknown as AsyncIterable<Uint8Array>) {

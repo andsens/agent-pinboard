@@ -5,7 +5,8 @@ import { attachmentURL } from "./api";
 import { copyIcon, h, markdown } from "./dom";
 import { pinFrame } from "./frame";
 import { type Icon, icon } from "./icons";
-import { ACTION_LABEL, ACTIONS, ago, BADGES, badgeOf, canSend, isBehind, isMulti, leadIn, OUTPUT_CAP, picked, QUEUED_LABEL, queuedLine, TEXT_CAP, tickDraft } from "./logic";
+import { ago, BADGES, badgeOf, canSend, isBehind, isMulti, leadIn, OUTPUT_CAP, picked, queuedLine, TEXT_CAP, tickDraft } from "./logic";
+import { fieldPlaceholder, iconRow, multiHint, optionTitle, outputPlaceholder, PRIMARY, pressAction, showField as fieldShown } from "./pin-ui";
 import type { Action, Attachment, Draft, Link, Pin, ThemeMode, Wording } from "./types";
 
 /** What a pin needs from the board around it. */
@@ -38,31 +39,6 @@ function toggle(ctx: PinContext, pin: Pin, f: string, on?: boolean): void {
   else s.delete(f);
   ctx.ui.set(pin.id, s);
 }
-
-const ICON: Record<Action, Icon> = {
-  answer: "reply",
-  acknowledge: "x",
-  dismiss: "x",
-  approve: "check",
-  // Reject took the place of dismiss on approvals, so it gets the x where every other pin has dismiss.
-  reject: "x",
-  done: "check",
-  rephrase: "rephrase",
-};
-
-/** Kinds whose text field always shows: there it is one of the answers. Other kinds open it with the note button. */
-const FIELD_SHOWN = new Set<Pin["kind"]>(["decision", "question"]);
-/** Kinds without a text field. */
-const NO_FIELD = new Set<Pin["kind"]>(["status", "html"]);
-
-/** The action Enter sends from a text field, where one is clear. */
-const PRIMARY: Partial<Record<Pin["kind"], Action>> = { decision: "answer", question: "answer", leak: "acknowledge", task: "done", approval: "answer" };
-
-const PLACEHOLDER: Partial<Record<Pin["kind"], string>> = {
-  leak: "Reply (optional), goes with dismiss",
-  approval: "Comment, goes with approve, reject or rephrase, or alone with reply",
-  task: "Note, or what you did instead",
-};
 
 export function renderPin(pin: Pin, ctx: PinContext): HTMLElement {
   const d = ctx.draft(pin);
@@ -98,25 +74,15 @@ export function renderPin(pin: Pin, ctx: PinContext): HTMLElement {
   const f = queued ? { text: pin.answer!.text, output: pin.answer!.output } : d;
   if (pin.kind === "html") el.append(frameEl(pin, ctx));
   if (pin.kind === "task" && pin.paste) {
-    el.append(field(pin, ctx, "output", f?.output ?? "", pin.warning ? `Paste the output here · ${pin.warning}` : "Paste the output here", OUTPUT_CAP, queued));
+    el.append(field(pin, ctx, "output", f?.output ?? "", outputPlaceholder(pin), OUTPUT_CAP, queued));
     if (pin.warning && f?.output) el.append(h("p", { class: "note warning" }, pin.warning));
   }
-  if (showField(pin, f as Draft | undefined, ctx)) {
-    const placeholder = FIELD_SHOWN.has(pin.kind)
-      ? isMulti(pin)
-        ? "Other answer, sent with the ticked options"
-        : pin.options?.length
-          ? "Other answer"
-          : "Your answer"
-      : (PLACEHOLDER[pin.kind] ?? "");
-    el.append(field(pin, ctx, "text", f?.text ?? "", placeholder, TEXT_CAP, queued));
-  }
+  if (showField(pin, f as Draft | undefined, ctx)) el.append(field(pin, ctx, "text", f?.text ?? "", fieldPlaceholder(pin), TEXT_CAP, queued));
   return el;
 }
 
 function showField(pin: Pin, d: Draft | undefined, ctx: PinContext): boolean {
-  if (NO_FIELD.has(pin.kind)) return false;
-  return FIELD_SHOWN.has(pin.kind) || flag(ctx, pin, "note") || !!d?.text;
+  return fieldShown(pin, d, flag(ctx, pin, "note"));
 }
 
 /** The summary with a bold lead-in where it has one, then its age; a slot for markers in front. */
@@ -166,65 +132,44 @@ function iconButton(name: Icon, label: string, onclick: () => void, extra: { cla
   );
 }
 
-/** The icon actions of a pin. Each carries the typed text with it. A queued pin has one: take back. */
+/** The icon actions of a pin (pin-ui.ts). Each carries the typed text with it. A queued pin has one: take back. */
 function actionsEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElement {
   const row = h("div", { class: "icons" });
-  if (pin.answer) {
-    const a = pin.answer;
-    // An answer shows in its marked option and its field; other actions say what they were, kept short so the row
-    // takes no more width than the buttons it replaces.
-    if (a.action !== "answer") row.append(h("span", { class: "badge queued-tag", title: `Queued: ${queuedLine(pin, a)}` }, QUEUED_LABEL[a.action]));
-    row.append(iconButton("undo", "Take the answer back", () => ctx.takeBack(pin), { class: "take-back" }));
-    return row;
-  }
-  const text = !!d?.text?.trim();
-  // A task and an approval have their own reply icon, which opens the field when it is empty, so a note icon beside it
-  // would do the same (the user, 2026-12-02).
-  if (!NO_FIELD.has(pin.kind) && !FIELD_SHOWN.has(pin.kind) && pin.kind !== "task" && pin.kind !== "approval") {
-    const open = showField(pin, d, ctx);
-    row.append(
-      // A leak takes no answer of its own: its reply goes with the dismiss (the user, 2026-12-02).
-      iconButton(
-        "reply",
-        open ? "Close the reply" : "Reply (goes with dismiss)",
-        () => {
-          if (open && text) return focusField(pin, "text");
-          toggle(ctx, pin, "note", !open);
-          ctx.rerender(pin);
-          if (!open) focusField(pin, "text");
-        },
-        { class: "note-btn", pressed: open },
-      ),
-    );
-  }
-  for (const action of ACTIONS[pin.kind]) {
-    // On a decision or question the check sends the typed text (an option click queues at once), or the ticked set on
-    // a pin with `multiple`; on a free-form pin, the value its frame saved (the user, 2026-12-02).
-    const why = canSend(pin, action, d);
-    const over = why?.includes("over") || why?.startsWith("at most");
-    let label =
-      action !== "answer" ? ACTION_LABEL[action] : pin.kind === "task" ? "Reply instead (sends the note)" : pin.kind === "approval" ? "Reply (sends the comment alone)" : ACTION_LABEL[action];
-    if (text && action !== "answer" && !NO_FIELD.has(pin.kind)) label += action === "rephrase" ? ", with the text as what is unclear" : ", with the text";
-    if (why) label += ` (${why})`;
-    // Enter in the field is a shortcut for this icon, never the only way (the user, 2026-12-02).
-    else if (action === PRIMARY[pin.kind] && !NO_FIELD.has(pin.kind)) label += " · Enter";
-    row.append(
-      iconButton(
-        action === "answer" && (pin.kind === "decision" || pin.kind === "question" || pin.kind === "html") ? "check" : ICON[action],
-        label,
-        () => {
-          // A missing text opens the field instead of failing; nothing ticked or typed on a pin with `multiple`
-          // goes to its field too.
-          // Checked again at the click: a free-form pin saves its value without a redraw.
-          const now = canSend(pin, action, ctx.draft(pin));
-          if (now && pin.kind === "html") return;
-          if (now) return void (toggle(ctx, pin, "note", true), ctx.rerender(pin), focusField(pin, "text"));
-          ctx.send(pin, action);
-        },
-        // A free-form pin has no field to open: its check waits for the frame to save a value.
-        { class: `act-${action}`, disabled: over || (!!why && pin.kind === "html") },
-      ),
-    );
+  for (const e of iconRow(pin, d, flag(ctx, pin, "note"))) {
+    if (e.kind === "queued") row.append(h("span", { class: "badge queued-tag", title: e.title }, e.label));
+    else if (e.kind === "take-back") row.append(iconButton(e.icon, e.label, () => ctx.takeBack(pin), { class: "take-back" }));
+    else if (e.kind === "note") {
+      const open = e.pressed;
+      row.append(
+        iconButton(
+          e.icon,
+          e.label,
+          () => {
+            if (open && d?.text?.trim()) return focusField(pin, "text");
+            toggle(ctx, pin, "note", !open);
+            ctx.rerender(pin);
+            if (!open) focusField(pin, "text");
+          },
+          { class: "note-btn", pressed: open },
+        ),
+      );
+    } else {
+      const action = e.action;
+      row.append(
+        iconButton(
+          e.icon,
+          e.label,
+          () => {
+            // Checked again at the click: a free-form pin saves its value without a redraw. A missing text opens the
+            // field instead of failing.
+            const what = pressAction(pin, action, ctx.draft(pin));
+            if (what === "open-field") return void (toggle(ctx, pin, "note", true), ctx.rerender(pin), focusField(pin, "text"));
+            if (what === "send") ctx.send(pin, action);
+          },
+          { class: `act-${action}`, disabled: e.disabled },
+        ),
+      );
+    }
   }
   return row;
 }
@@ -316,7 +261,7 @@ function optionsEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElement
     ...(pin.options ?? []).map((o) => {
       const isQueued = queued.includes(o.id);
       const isDrafted = !pin.answer && drafted.includes(o.id);
-      const title = isQueued ? "Queued; click to take it back" : pin.answer ? "Answer this instead" : d?.text?.trim() ? "Answer with this option and the text below" : "Answer with this option";
+      const title = optionTitle(pin, d, isQueued);
       return h(
         "button",
         {
@@ -346,7 +291,7 @@ function optionsEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElement
 function checkboxesEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElement {
   const ticked = picked(d);
   const full = !!pin.maxChoices && ticked.length >= pin.maxChoices;
-  const hint = `${pin.maxChoices ? `tick up to ${pin.maxChoices}` : "tick any"}, then send with the check`;
+  const hint = multiHint(pin);
   return h(
     "div",
     { class: "options multi", role: "group", "aria-label": `Options, ${hint}` },

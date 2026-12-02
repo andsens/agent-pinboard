@@ -75,6 +75,13 @@ export function boardUrl(base: string, board: string, theme: ThemeMode): string 
   return `${path}?${search.toString()}`;
 }
 
+/** The URL of the one-pin page of the view (web/static/pin.html) for a free-form pin. */
+export function pinPageUrl(base: string, board: string, pin: string, theme: ThemeMode): string {
+  const [path] = base.split(/[?#]/, 1) as [string];
+  const search = new URLSearchParams({ board, pin, theme });
+  return `${path.endsWith("/") ? path : `${path}/`}pin.html?${search.toString()}`;
+}
+
 /** What a link opens in Paseo (contract section 9): an agent, an outside URL, or nothing it can open. */
 export type LinkAction = { kind: "agent"; agentId: string } | { kind: "external"; url: string } | { kind: "none" };
 

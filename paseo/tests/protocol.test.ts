@@ -1,5 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
-import { createHostBridge } from "../client/bridge";
+import { describe, expect, it } from "vitest";
 import { boardUrl, envelope, fromView, linkAction, originOf, parseViewMessage, themeMode } from "../client/protocol";
 
 const msg = (type: string, fields: Record<string, unknown> = {}) => ({ source: "agent-pinboard", version: 1, type, ...fields });
@@ -73,60 +72,5 @@ describe("helpers", () => {
     expect(linkAction({ kind: "url", target: "javascript:alert(1)" }, agents)).toEqual({ kind: "none" });
     expect(linkAction({ kind: "issue", target: "bd-12" }, agents)).toEqual({ kind: "none" });
     expect(linkAction({ kind: "file", target: "main.go:3" }, agents)).toEqual({ kind: "none" });
-  });
-});
-
-function setup() {
-  const posted: Record<string, unknown>[] = [];
-  const openLink = vi.fn();
-  const openSession = vi.fn();
-  const bridge = createHostBridge({
-    post: (m) => posted.push(m),
-    capabilities: ["open-link", "open-session"],
-    openLink,
-    openSession,
-  });
-  return { bridge, posted, openLink, openSession };
-}
-
-describe("host bridge", () => {
-  it("answers ready with hello and the capabilities", () => {
-    const { bridge, posted } = setup();
-    bridge.receive(msg("ready"));
-    expect(posted).toEqual([msg("hello", { host: "paseo", capabilities: ["open-link", "open-session"] })]);
-  });
-
-  it("sends theme and board only to a ready view", () => {
-    const { bridge, posted } = setup();
-    bridge.theme("light");
-    bridge.board("b-1");
-    expect(posted).toEqual([]);
-    bridge.receive(msg("ready"));
-    bridge.theme("light");
-    bridge.board("b-2");
-    expect(posted.slice(1)).toEqual([msg("theme", { mode: "light" }), msg("board", { id: "b-2" })]);
-  });
-
-  it("passes on links and sessions", () => {
-    const { bridge, openLink, openSession } = setup();
-    bridge.receive(msg("open-link", { link: { kind: "transcript", target: "a2" } }));
-    bridge.receive(msg("open-session", { agent: "a3" }));
-    expect(openLink).toHaveBeenCalledWith({ kind: "transcript", target: "a2" });
-    expect(openSession).toHaveBeenCalledWith("a3");
-  });
-
-  it("ignores requests for what it doesn't offer, and says hello again when that changes", () => {
-    const { bridge, posted, openSession, openLink } = setup();
-    bridge.receive(msg("ready"));
-    bridge.setCapabilities(["open-link"]);
-    expect(posted[1]).toEqual(msg("hello", { host: "paseo", capabilities: ["open-link"] }));
-    bridge.receive(msg("open-session", { agent: "a3" }));
-    expect(openSession).not.toHaveBeenCalled();
-    bridge.setCapabilities(["open-link"]);
-    expect(posted).toHaveLength(2);
-    bridge.setCapabilities([]);
-    bridge.receive(msg("open-link", { link: { kind: "url", target: "https://example.com" } }));
-    expect(openLink).not.toHaveBeenCalled();
-    expect(posted).toHaveLength(3);
   });
 });

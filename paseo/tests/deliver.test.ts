@@ -289,8 +289,10 @@ describe("boards", () => {
       "GET /api/events": () => new Response(stream as never, { status: 200 }),
     });
     const seen: unknown[] = [];
-    const stop = followBoards(BASE, (boards) => seen.push(boards), () => {}, impl, 10);
+    const changed: (string | null)[] = [];
+    const stop = followBoards(BASE, (boards) => seen.push(boards), () => {}, impl, 10, (id) => changed.push(id));
     await vi.waitFor(() => expect(seen).toHaveLength(1));
+    expect(changed).toEqual([null]);
     push('event: board\ndata: {"id":"b-1"}\n\n');
     await new Promise((resolve) => setTimeout(resolve, 40));
     expect(seen).toHaveLength(1);
@@ -298,6 +300,8 @@ describe("boards", () => {
     await vi.waitFor(() => expect(seen).toHaveLength(2));
     expect(seen[1]).toEqual([{ id: "b-1", owner: "a1", pins: 2, queued: 1 }]);
     expect(calls.filter((c) => c === "GET /api/boards")).toHaveLength(3);
+    // each changed board by ID, and null when any may have changed
+    expect(changed).toEqual([null, "b-1", "b-1", null]);
     stop();
     lists = [];
   });
