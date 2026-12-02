@@ -153,9 +153,11 @@ both too.
 **Persistence** (bd-7w3d3): one file per board, `$XDG_STATE_HOME/agent-pinboard/boards/<board>.json` (default
 `~/.local/state/agent-pinboard/boards/`), holding Board JSON. Image attachments sit beside it in `<board>/<pin>.<n>`. The core
 writes atomically: a temporary file beside it, synced, renamed over the old one, the directory synced. It reads every
-board on start, so boards and their queues survive a restart of the core.
+board on start, so boards and their queues survive a restart of the core. Files of large answers that `board_take`
+saved sit in `$XDG_STATE_HOME/agent-pinboard/answers/<board>/` (section 4).
 
-Boards stay until the user deletes one in the view (`DELETE /api/boards/{board}`).
+Boards stay until the user deletes one in the view (`DELETE /api/boards/{board}`). Deleting a board deletes its answer
+files too.
 
 ## 4. Answers and the queue
 
@@ -179,7 +181,7 @@ not answered yet (the user, bd-bnim4.1).
 **Taking answers**: the queue is every answer on the board, in board order. Answers leave it in two ways:
 
 - the bridge sends it (implicit Go, bd-dkvlu.11): once the owner is idle and the board has had no answer change for
-  3 seconds, the bridge calls `POST /api/boards/{board}/flush`, which takes the whole queue out, and sends the `text`
+  3 seconds, the bridge calls `POST /api/boards/{board}/flush`, which takes the queue out (large answers stay, announced; see below), and sends the `text`
   of the result to the owner as one message (section 9). While the owner runs, answers wait in the core, and the user
   can take each back until it is sent; what queued up meanwhile goes as one message at the next idle. The quiet delay
   leaves a moment to take an answer back. Without
@@ -209,6 +211,46 @@ answer after a blank line: `<pin id> <kind> "<summary>": <action>` (a relayed qu
 per entry of `choices`), the text quoted
 with `> ` on every line, `Output:` and the output quoted the same way, `Value:` and the compact JSON value quoted,
 and `(answered against revision <n>, now <m>)` when the pin changed after the user wrote it.
+
+**Large answers** (the user, bd-dkvlu.21): an answer whose `text`, `output` and `value` (compact JSON) together come to
+more than 2,000 characters is large. A flush leaves it in the queue and announces it in one line of the flush text,
+ahead of the answers sent in full, for example:
+
+```
+p16 task "Run the tests": done, 12.4 kB of output; take it with board_take (pins: ["p16"]), which saves it to a file
+```
+
+that is `<pin id> <kind> "<summary>"` (with the relayed note as above), then `: <action>, <size> of <fields>; take it
+with board_take (pins: ["<pin id>"]), which saves it to a file`. The size is the UTF-8 size of the fields in bytes
+(`640 B`, `12.4 kB`), the fields those of `text`, `output` and `value` the answer has (`text and output`). The count
+in the first line includes announced answers. A flush that only announces still makes a message.
+
+A large answer is announced once: the flush sets `announced: true` on the answer in the core. A new answer replaces
+the old one and with it the flag, so a changed large answer is announced again; a take-back drops the answer. Until
+the agent takes it, the answer stays queued and the user can take it back or change it. An unflush clears the flag of
+the announcements of a failed send.
+
+the user, 2026-12-02:
+
+> When things are answered: Wouldn't it be better to just notify the agent that an ID has an answer
+> now? That way the agent can decide for itself when to fetch it and keep its context better managed.
+> Or is that overkill?
+
+and, on the files:
+
+> Couldn't we even put the data in a temp file so the agent can grep it instead of loading it all into context?
+
+> Put the temp files there, add an instruction that the agent can clean up those files whenever it feels like it.
+
+**Answer files**: when `board_take` takes a large answer, the core writes it to
+`$XDG_STATE_HOME/agent-pinboard/answers/<board>/<pin>-r<revision>.txt`, on the host the core runs on (the daemon host,
+where agents read files), and hands over `file` (the path), `size` (bytes) and `head` (the first 8 lines, at most 600
+characters) in place of `text`, `output` and `value`. The file is plain text with a section per field, `Text:`,
+`Output:` and `Value:` (indented JSON), each followed by its content, a blank line between them. It is written at take
+time only, never on announce. When the write fails the answer comes in full. `board_take` with `inline: true` hands
+large answers over in full and writes nothing, for agents that can't read that host. `pin_remove` hands over a large
+answer in full. The agent may delete answer files whenever it no longer needs them, with a plain `rm`; `board_read`
+lists those still on disk.
 
 **Rephrase** (the user, bd-dkvlu): the user can ask for a clearer wording of a pin, with an optional note. The request
 queues like any answer. The agent gets it in the answers message or with `board_take` and calls `pin_update` with the new wording. The pin lands in
@@ -340,8 +382,8 @@ Every pin tool takes the common fields `summary` (required), `detail`, `links` a
 | `pin_html` | common; `html` (required) | as above |
 | `pin_update` | `pin`; any content field of the kind of that pin (`summary`, `detail`, `links` and the kind fields; each given field replaces the old one whole) | `pin`, `revision`; `stale`: `true` when a draft or queued answer now refers to an older revision |
 | `pin_remove` | `pins`: pin IDs; optional `reason` (at most 160, shown to nobody, kept for the log of the core) | `removed`: the IDs; `answers`: the queued answers of removed pins, as in `board_take`; `missing`: IDs not on the board; left out when empty |
-| `board_read` | none | read only: `board`, `name`; `pins`: each `id`, `kind`, `summary`, `revision`, and `badge`, `queued: true`, `draft: true` or `rephrase` where they apply; `queued`: the number of queued answers. Without a board: `board: null` and no pins |
-| `board_take` | optional `pins`: pin IDs; optional `count`: at most that many, 0 for no limit | takes those answers out of the queue, in board order, all of them without arguments (section 4): `board`; `answers`: each `pin`, `kind`, `summary`, `action`, `revision` (of the answer), `pinRevision`, and `choice`, `label` (of the option), `choices` and `labels` (for a pin with `multiple`), `text`, `output`, `value`, `source` where they apply; `left`: answers still queued; `missing`: given pins without a queued answer, left out when none. Without a board: `board: null`, no answers |
+| `board_read` | none | read only: `board`, `name`; `pins`: each `id`, `kind`, `summary`, `revision`, and `badge`, `queued: true`, `draft: true` or `rephrase` where they apply; `queued`: the number of queued answers; `files`: the answer files of the board still on disk, each `pin`, `revision`, `path`, `size`, left out when none. Without a board: `board: null` and no pins |
+| `board_take` | optional `pins`: pin IDs; optional `count`: at most that many, 0 for no limit; optional `inline`: large answers in full instead of in a file | takes those answers out of the queue, in board order, all of them without arguments (section 4): `board`; `answers`: each `pin`, `kind`, `summary`, `action`, `revision` (of the answer), `pinRevision`, and `choice`, `label` (of the option), `choices` and `labels` (for a pin with `multiple`), `text`, `output`, `value`, `source` where they apply, and for a large answer `file`, `size`, `head` in place of `text`, `output`, `value` (section 4); `left`: answers still queued; `missing`: given pins without a queued answer, left out when none. Without a board: `board: null`, no answers |
 | `board_claim` | optional `board`; optional `name` | `board`, `name`, `pins` (a count), `from` (the previous owner, left out when none). Without `board`: creates the board of the caller, or names it when it exists |
 | `board_transfer` | `agent`: the agent ID to hand the board to | `board`, `owner` |
 
@@ -388,7 +430,7 @@ refused with `403`, for `/mcp` and for every write under `/api`.
 | Method and path | Answer |
 |---|---|
 | `GET /` | the view: the static files of the built view directory (above) |
-| `GET /api/boards` | `{"boards": [{"id", "owner", "name", "pins", "queued", "unseen", "updatedAt", "answeredAt"}]}`: every board, newest update first; `pins` and `queued` counts; `unseen` the count of pins without a queued answer that are `changed` or `unseen`; `answeredAt` the time of the newest queued answer, left out while none is queued |
+| `GET /api/boards` | `{"boards": [{"id", "owner", "name", "pins", "queued", "pending", "unseen", "updatedAt", "answeredAt"}]}`: every board, newest update first; `pins` and `queued` counts; `pending` the queued answers a flush has something to send for (all but the large ones already announced); `unseen` the count of pins without a queued answer that are `changed` or `unseen`; `answeredAt` the time of the newest queued answer, left out while none is queued |
 | `GET /api/boards/{board}` | Board JSON; `404` for an unknown board |
 | `DELETE /api/boards/{board}` | deletes the board with the board file and attachments; `204` |
 | `PUT /api/boards/{board}/owner` | `{"agent": "<agent ID>"}`: claim or transfer (section 3); `{"agent": null}` leaves it without an owner; `200` and Board JSON, `409` when that agent owns another board with pins |
@@ -398,8 +440,8 @@ refused with `403`, for `/mcp` and for every write under `/api`.
 | `DELETE /api/boards/{board}/pins/{pin}/answer` | takes the queued answer back and makes it the draft again; `204` |
 | `POST /api/boards/{board}/pins/{pin}/seen` | clears `changed` and `unseen`; `204` |
 | `GET /api/boards/{board}/attachments/{pin}/{n}` | the image of that attachment, with the matching content type |
-| `POST /api/boards/{board}/flush` | takes the queue out (section 4): `{"text": "…", "answers": [<as in board_take>]}`; `answers` empty and `text` empty when nothing was queued |
-| `POST /api/boards/{board}/unflush` | `{"answers": [<as flush gave them>]}`: puts answers of the latest flush back after a send failed, bringing back pins the flush took off, for pins without a newer answer; `{"restored": <n>}` |
+| `POST /api/boards/{board}/flush` | takes the queue out (section 4): `{"text": "…", "answers": [<as in board_take>], "announced": ["<pin id>", …]}`, `announced` the pins of the large answers the text announces, which stay queued; all empty when nothing was pending |
+| `POST /api/boards/{board}/unflush` | `{"answers": [<as flush gave them>], "announced": [<as flush gave them>]}`: puts answers of the latest flush back after a send failed, bringing back pins the flush took off, for pins without a newer answer, and clears the announced flag of the announced pins; `{"restored": <n>}`, counting both |
 | `GET /api/events` | server-sent events: `event: board` with `{"id": "<board>"}` after every change to that board; `event: boards` with an empty data line after a board was created, deleted, renamed or changed owner. A client that fell behind gets `event: boards` and refetches what it shows. In dev mode also `event: reload` with an empty data line after every rebuild of the view (below) |
 | `GET /api/dev` | dev mode only: `{"dev": true}`; `404` without `--dev` |
 | `POST /mcp` | the MCP server (section 6) |
@@ -540,12 +582,12 @@ follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.
   icon (`client/pill-icon.tsx`). A press opens the agent panel `board`, which shows the view for the
   board of that agent; when the agent comes to own another board while the panel is open, the panel sends `board`.
 - **Delivery** (implicit Go, bd-dkvlu.11): the bridge follows the status of every agent (the agent list of the
-  daemon) and the boards. A board with queued answers goes to its owner when the owner is `idle` and the board has had
+  daemon) and the boards. A board with pending answers (`pending` of the board list: queued answers but the large ones already announced) goes to its owner when the owner is `idle` and the board has had
   no answer change for 3 seconds: the newest `answeredAt` of the board list, or a change of `queued` (a take-back)
   the bridge saw, whichever is later. It then reads the owner (`GET /api/boards/{board}`; a board without an owner is
   not flushed, nor one whose owner left idle meanwhile), calls `POST /api/boards/{board}/flush` and sends the `text`
-  to the owner with `agents.ref(owner).send(text)`. When the send fails it posts the answers back with
-  `POST /api/boards/{board}/unflush` and tries again after 30 seconds or when the status of the owner changes. One
+  to the owner with `agents.ref(owner).send(text)`, also when it holds only announcements. When the send fails it posts
+  the answers and announcements back with `POST /api/boards/{board}/unflush` and tries again after 30 seconds or when the status of the owner changes. One
   send per board at a time; after a send the owner counts as busy until its status leaves `idle` (or a minute
   passed), so a later answer can't reach it mid-turn. Agents in any other status (`running`, `initializing`,
   `error`, `closed`) and archived ones get nothing until they are idle.
@@ -616,3 +658,6 @@ works; correct any of them.
     changes of `queued` the bridge sees.
 33. The dev plugin finds its checkout in the daemon config, since Paseo gives a plugin no directory; the Checkout
     setting overrides that when several checkouts are installed.
+34. An answer is large above 2,000 characters of `text`, `output` and `value` together, a constant of the core
+    (`LargeAnswer`). The notice gives the size in bytes.
+35. Answer files stay until the agent deletes them or the board is deleted; nothing expires them for now.

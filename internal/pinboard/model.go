@@ -143,6 +143,9 @@ type Reply struct {
 	Output   string          `json:"output,omitempty"`
 	Value    json.RawMessage `json:"value,omitempty"`
 	At       *time.Time      `json:"at,omitempty"`
+	// Announced marks a large answer the agent was told about in an answers message (contracts section 4). A new
+	// answer replaces the reply, so a changed large answer is announced again.
+	Announced bool `json:"announced,omitempty"`
 }
 
 type Rephrase struct {
@@ -187,6 +190,9 @@ type Summary struct {
 	Name   string `json:"name,omitempty"`
 	Pins   int    `json:"pins"`
 	Queued int    `json:"queued"`
+	// Pending counts the queued answers the bridge has something to send for: all but the large ones already
+	// announced
+	Pending int `json:"pending"`
 	// Unseen counts the pins without a queued answer that are new or changed and not yet seen
 	Unseen    int       `json:"unseen"`
 	UpdatedAt time.Time `json:"updatedAt"`
@@ -210,6 +216,11 @@ type AnswerOut struct {
 	Output      string          `json:"output,omitempty"`
 	Value       json.RawMessage `json:"value,omitempty"`
 	Source      *Source         `json:"source,omitempty"`
+	// File, Size and Head stand in for text, output and value when board_take saved a large answer to a file: its
+	// path, its size in bytes and its first lines
+	File string `json:"file,omitempty"`
+	Size int    `json:"size,omitempty"`
+	Head string `json:"head,omitempty"`
 }
 
 // PinBrief is one pin in the answer of board_read

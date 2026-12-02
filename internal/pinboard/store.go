@@ -18,9 +18,11 @@ import (
 // Store keeps every board in memory and in a file of its own under <state>/boards (contracts section 3). One mutex
 // guards everything: boards are small and writes are rare.
 type Store struct {
-	mu     sync.Mutex
-	dir    string
-	boards map[string]*Board
+	mu  sync.Mutex
+	dir string
+	// answers holds the files of large answers board_take saved, one directory per board
+	answers string
+	boards  map[string]*Board
 	// stash holds, per board, the pins with answers as they were before the latest flush that took any, so unflush
 	// can put back what a failed send lost. Memory only: a send fails within seconds of its flush.
 	stash map[string]map[string]*Pin
@@ -39,10 +41,11 @@ func Open(state string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{
-		dir:    dir,
-		boards: map[string]*Board{},
-		stash:  map[string]map[string]*Pin{},
-		Now:    func() time.Time { return time.Now().UTC().Truncate(time.Second) },
+		dir:     dir,
+		answers: filepath.Join(state, "answers"),
+		boards:  map[string]*Board{},
+		stash:   map[string]map[string]*Pin{},
+		Now:     func() time.Time { return time.Now().UTC().Truncate(time.Second) },
 	}
 	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
 	if err != nil {
@@ -214,6 +217,9 @@ func (s *Store) deleteLocked(b *Board) error {
 	if e := os.RemoveAll(s.imageDir(b.ID)); err == nil {
 		err = e
 	}
+	if e := os.RemoveAll(filepath.Join(s.answers, b.ID)); err == nil {
+		err = e
+	}
 	s.notify(b.ID, true)
 	return err
 }
@@ -231,6 +237,9 @@ func (s *Store) List() []Summary {
 			}
 			if p.Answer != nil {
 				sum.Queued++
+				if !p.Answer.Announced {
+					sum.Pending++
+				}
 				if at := p.Answer.At; at != nil && (sum.AnsweredAt == nil || at.After(*sum.AnsweredAt)) {
 					sum.AnsweredAt = at
 				}
@@ -562,24 +571,38 @@ func (s *Store) takeLocked(b *Board, pick func(*Pin) bool, limit int, stash bool
 
 func all(*Pin) bool { return true }
 
-// Flush takes the queue out of a board for Go
-func (s *Store) Flush(board string) (text string, answers []AnswerOut, err error) {
+// Flush takes the queue out of a board for Go. Large answers stay queued: each comes in announced once, for the
+// flush text to name, and the agent takes it with board_take.
+func (s *Store) Flush(board string) (text string, answers []AnswerOut, announced []AnswerOut, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b, err := s.board(board)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
-	answers = s.takeLocked(b, all, 0, true)
-	if len(answers) == 0 {
-		return "", []AnswerOut{}, nil
+	answers = s.takeLocked(b, func(p *Pin) bool { return !Large(answerOut(p)) }, 0, true)
+	for _, p := range b.Pins {
+		if p.Answer != nil && !p.Answer.Announced {
+			announced = append(announced, answerOut(p))
+			p.Answer.Announced = true
+		}
 	}
-	return FlushText(b.ID, answers), answers, s.changed(b, false)
+	if answers == nil {
+		answers = []AnswerOut{}
+	}
+	if announced == nil {
+		announced = []AnswerOut{}
+	}
+	if len(answers) == 0 && len(announced) == 0 {
+		return "", answers, announced, nil
+	}
+	return FlushText(b.ID, answers, announced), answers, announced, s.changed(b, false)
 }
 
 // Unflush puts answers back after a failed send, for pins without a newer answer. Pins the flush took off the board
-// come back in their place from the stash of that flush.
-func (s *Store) Unflush(board string, answers []AnswerOut) (int, error) {
+// come back in their place from the stash of that flush. announced names the pins whose large answers the flush
+// announced: they count as not announced again.
+func (s *Store) Unflush(board string, answers []AnswerOut, announced []string) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b, err := s.board(board)
@@ -588,6 +611,12 @@ func (s *Store) Unflush(board string, answers []AnswerOut) (int, error) {
 	}
 	stash := s.stash[b.ID]
 	n := 0
+	for _, id := range announced {
+		if _, p := findPin(b, id); p != nil && p.Answer != nil && p.Answer.Announced {
+			p.Answer.Announced = false
+			n++
+		}
+	}
 	for _, a := range answers {
 		st := stash[a.Pin]
 		_, p := findPin(b, a.Pin)
@@ -629,6 +658,8 @@ type ReadResult struct {
 	Name   string     `json:"name,omitempty"`
 	Pins   []PinBrief `json:"pins,omitempty"`
 	Queued int        `json:"queued"`
+	// Files lists the answer files of the board still on disk
+	Files []AnswerFile `json:"files,omitempty"`
 }
 
 // Read gives the board of an agent without taking anything out of the queue (board_read)
@@ -649,6 +680,7 @@ func (s *Store) Read(agent string) (ReadResult, error) {
 			out.Queued++
 		}
 	}
+	out.Files = s.answerFiles(b.ID)
 	return out, nil
 }
 
@@ -661,8 +693,9 @@ type TakeResult struct {
 }
 
 // Take hands queued answers of the board of an agent over once (board_take): those of pins (all when empty), at
-// most count of them when count > 0, in board order. Pins listed without a queued answer come back in missing.
-func (s *Store) Take(agent string, pins []string, count int) (TakeResult, error) {
+// most count of them when count > 0, in board order. Pins listed without a queued answer come back in missing. A
+// large answer is saved to a file and handed over as its path, size and first lines, unless inline is set.
+func (s *Store) Take(agent string, pins []string, count int, inline bool) (TakeResult, error) {
 	if count < 0 {
 		return TakeResult{}, invalid("count: 0 or more")
 	}
@@ -685,6 +718,13 @@ func (s *Store) Take(agent string, pins []string, count int) (TakeResult, error)
 		pick = func(p *Pin) bool { return want[p.ID] }
 	}
 	answers := s.takeLocked(b, pick, count, false)
+	if !inline {
+		for i := range answers {
+			if Large(answers[i]) {
+				s.saveAnswer(b.ID, &answers[i])
+			}
+		}
+	}
 	out := TakeResult{Board: &b.ID, Answers: answers, Missing: missing}
 	if out.Answers == nil {
 		out.Answers = []AnswerOut{}
@@ -708,7 +748,7 @@ func (s *Store) PutDraft(board, pin string, r Reply) error {
 	if err != nil {
 		return err
 	}
-	r.At = nil
+	r.At, r.Announced = nil, false
 	if err := validateReply(p, &r, false); err != nil {
 		return err
 	}
@@ -759,7 +799,7 @@ func (s *Store) PutAnswer(board, pin string, r Reply) error {
 		return err
 	}
 	now := s.Now()
-	r.At = &now
+	r.At, r.Announced = &now, false
 	p.Answer = &r
 	p.Draft = nil
 	p.Changed = false

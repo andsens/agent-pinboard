@@ -11,7 +11,7 @@ beads-graph plugin.
 | `server/boards.ts`, `server/sse.ts` | Following `GET /api/boards` and `/api/events` of the core |
 | `server/labels.ts` | Mirroring board owners onto the label `agent-pinboard.board`; a label set by hand is a transfer |
 | `server/agents.ts` | Watching the agents of the daemon and their status, for the mirror and delivery |
-| `server/deliver.ts` | Implicit Go: the queue of a board to its owner once the owner is idle and the board quiet for 3 seconds; flush, send, unflush on a failed send |
+| `server/deliver.ts` | Implicit Go: the queue of a board to its owner once the owner is idle and the board quiet for 3 seconds; flush, send (also a message of announcements of large answers only), unflush on a failed send |
 | `server/default-binary.ts`, `server/default-paseo.ts` | The core binary and the last-resort paseo CLI; a Nix package replaces them with store paths |
 | `server/paseo-cli.ts` | Finding the paseo CLI of the Paseo app the daemon runs from; the backoff of failed label writes |
 | `client/protocol.ts` | The postMessage messages, the check that a message comes from the view, the view URL, what a link opens |

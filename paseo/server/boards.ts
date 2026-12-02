@@ -22,6 +22,7 @@ export function parseBoards(body: unknown): BoardSummary[] {
       ...(name ? { name } : {}),
       pins: typeof b.pins === "number" ? b.pins : 0,
       queued: typeof b.queued === "number" ? b.queued : 0,
+      ...(typeof b.pending === "number" ? { pending: b.pending } : {}),
       ...(unseen ? { unseen } : {}),
       ...(answeredAt ? { answeredAt } : {}),
     });

@@ -262,10 +262,11 @@ func (s *Server) call(name string, args map[string]json.RawMessage, agent string
 	case "board_take":
 		var pins []string
 		var count int
-		if err := takeArgs(args, map[string]any{"pins": &pins, "count": &count}); err != nil {
+		var inline bool
+		if err := takeArgs(args, map[string]any{"pins": &pins, "count": &count, "inline": &inline}); err != nil {
 			return nil, err
 		}
-		return s.store.Take(agent, pins, count)
+		return s.store.Take(agent, pins, count, inline)
 	case "board_claim":
 		var board, bname string
 		if err := takeArgs(args, map[string]any{"board": &board, "name": &bname}); err != nil {
@@ -385,8 +386,9 @@ func Tools() []obj {
 		{"name": "board_read", "inputSchema": object(obj{}),
 			"annotations": obj{"readOnlyHint": true, "openWorldHint": false}},
 		{"name": "board_take", "inputSchema": object(obj{
-			"pins":  obj{"type": "array", "items": obj{"type": "string"}, "description": "Pin IDs whose answers to take; leave out for every answer."},
-			"count": obj{"type": "integer", "minimum": 0, "description": "Take at most this many, in board order; 0 or left out for no limit."},
+			"pins":   obj{"type": "array", "items": obj{"type": "string"}, "description": "Pin IDs whose answers to take; leave out for every answer."},
+			"count":  obj{"type": "integer", "minimum": 0, "description": "Take at most this many, in board order; 0 or left out for no limit."},
+			"inline": obj{"type": "boolean", "description": "Hand large answers over in full instead of saving them to a file, for an agent that can't read files of the host the core runs on."},
 		}), "annotations": obj{"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}},
 		{"name": "board_claim", "inputSchema": object(obj{
 			"board": str("The board ID to take over; leave out to create or name your own.", 0),
