@@ -6,7 +6,7 @@ import (
 )
 
 // FlushText is the message the bridge sends the agent with the queued answers (contracts section 4): each answer in
-// full, or for a large answer saved to a file one line with its path and size
+// full, or for a large answer saved to a file its path and size in place of text and output
 func FlushText(board string, answers []AnswerOut) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Pinboard answers (%d), board %s:\n", len(answers), board)
@@ -15,9 +15,9 @@ func FlushText(board string, answers []AnswerOut) string {
 		lead(&b, a)
 		if a.File != "" {
 			fmt.Fprintf(&b, ": %s, %s of %s in %s\n", a.Action, sizeText(a.Size), a.holds, a.File)
-			continue
+		} else {
+			fmt.Fprintf(&b, ": %s\n", a.Action)
 		}
-		fmt.Fprintf(&b, ": %s\n", a.Action)
 		if a.Choice != "" {
 			label := a.Label
 			if label == "" {

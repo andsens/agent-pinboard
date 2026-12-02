@@ -162,8 +162,9 @@ both too.
 
 **Persistence**: one file per board, `$XDG_STATE_HOME/pinboard/boards/<board>.json` (default
 `~/.local/state/pinboard/boards/`), holding Board JSON. Image attachments sit beside it in `<board>/<pin>.<n>`. The core
-writes atomically: a temporary file beside it, synced, renamed over the old one, the directory synced. It reads every
-board on start, so boards and their queues survive a restart of the core. Without `--state`, a core that finds no
+writes atomically: a temporary file beside it, synced, renamed over the old one, the directory synced (Windows can't
+sync a directory, so there the core skips that). When a write fails the call fails and the board stays as it was, with
+its queue. It reads every board on start, so boards and their queues survive a restart of the core. Without `--state`, a core that finds no
 `$XDG_STATE_HOME/pinboard` on start renames `$XDG_STATE_HOME/agent-pinboard`, the directory from before the project
 was called Pinboard, to it. A pin stored with the kind `leak`, the old name of `critical`, loads as `critical` and is
 written under the new name with the next change of its board. A pin of the kind `html`, the free-form HTML pins
@@ -211,7 +212,8 @@ The user, 2026-12-01, on reading the queue:
 
 An answer is handed over once. What an agent took never comes back; only answers of a flush can be put back, with
 `unflush`, when the bridge fails to send them. The core keeps the pins of the latest flush in memory for that, so
-unflush brings back pins the flush took off the board, in their place.
+unflush brings back pins the flush took off the board, in their place. An answer the agent took since, and one of a
+pin the agent removed or updated since, stays out.
 
 Taking answers records the time in `flushedAt`. Then each pin goes by the action of the answer:
 
@@ -228,7 +230,8 @@ with `> ` on every line, `Output:` and the output quoted the same way, and `(ans
 
 **Large answers** (the user): an answer whose `text` and `output`
 together come to more than 2,000 characters is large. A flush takes it out like any answer and saves it to its answer
-file (below); the pin leaves the board. The flush text gives it one line in place of its block, for example:
+file (below); the pin leaves the board. In the flush text one line stands in place of the first line of its block
+and of the quoted text and output; the `Option:` lines and the revision note follow it as in any block. For example:
 
 ```
 p16 task "Run the tests": done, 12.4 kB of output in ~/.local/state/pinboard/answers/b-x/p16-r1.txt
@@ -390,7 +393,7 @@ web page in a browser on the same machine from writing to the core (DNS rebindin
 | `POST /api/boards/{board}/pins/{pin}/seen` | clears `changed` and `unseen`; `204` |
 | `GET /api/boards/{board}/attachments/{pin}/{n}` | the image of that attachment, with the matching content type |
 | `POST /api/boards/{board}/flush` | takes the queue out (section 4): `{"text": "…", "answers": [<as in board_take>]}`, a large answer saved to its file with `file`, `size` and `head`; `answers` empty and `text` empty when nothing was queued |
-| `POST /api/boards/{board}/unflush` | `{"answers": [<as flush gave them>]}`: puts answers of the latest flush back after a send failed, bringing back pins the flush took off, for pins without a newer answer, and deletes the files the flush saved for them; `{"restored": <n>}` |
+| `POST /api/boards/{board}/unflush` | `{"answers": [<as flush gave them>]}`: puts answers of the latest flush back after a send failed, bringing back pins the flush took off, for pins without a newer answer that the agent hasn't taken from, removed or updated since, and deletes the files the flush saved for them; `{"restored": <n>}` |
 | `GET /api/events` | server-sent events: `event: board` with `{"id": "<board>"}` after every change to that board; `event: boards` with an empty data line after a board was created, deleted, renamed or changed owner. A client that fell behind gets `event: boards` and refetches what it shows |
 | `POST /mcp` | the MCP server (section 6) |
 
@@ -576,11 +579,12 @@ works; correct any of them.
 15. Link targets for `message` and `transcript` are whatever ID the harness uses; the host decides whether it can
     open them.
 16. Text caps count characters; images count bytes. Link targets and `source.transcript`
-    are at most 500 characters, agent IDs at most 200 (both set by the core).
+    are at most 500 characters, agent IDs at most 200 (both set by the core). IDs, names, labels, link targets and
+    the reason of a `pin_remove` are one line each: a line break in one is refused.
 17. Image attachments are read from an absolute path; only the images of the current revision are kept.
 18. Removed with the view.
 19. The pins of the latest flush, kept for `unflush`, live in memory only: a restart of the core between a flush and its
-    unflush brings back only answers of pins still on the board.
+    unflush brings back nothing.
 20. Removed with free-form pins.
 21. An edited draft takes the current revision; only an untouched draft keeps the mark of an earlier wording.
 22. to 25. Removed with dev mode, free-form pins and the view.

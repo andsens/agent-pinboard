@@ -2,6 +2,7 @@ package pinboard
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -29,9 +30,10 @@ func capText(field, s string, max int) error {
 	return nil
 }
 
-func capBytes(field string, n, max int) error {
-	if n > max {
-		return invalid("%s: at most %d bytes (got %d)", field, max, n)
+// oneLine refuses line breaks in a name, label or ID: the flush text and the log write each on a line of its own
+func oneLine(field, s string) error {
+	if strings.ContainsAny(s, "\r\n") {
+		return invalid("%s: one line, no line breaks", field)
 	}
 	return nil
 }
@@ -81,7 +83,9 @@ func ParseContent(kind string, fields map[string]json.RawMessage, into *Content)
 		case "multiple":
 			err = json.Unmarshal(raw, &into.Multiple)
 		case "maxChoices":
-			err = json.Unmarshal(raw, &into.MaxChoices)
+			if err = json.Unmarshal(raw, &into.MaxChoices); err == nil && into.MaxChoices == 0 && string(raw) != "null" {
+				return invalid("maxChoices: from 2 to the number of options; leave it out for no limit")
+			}
 		case "badge":
 			err = json.Unmarshal(raw, &into.Badge)
 		case "command":
@@ -116,8 +120,8 @@ func ValidateContent(kind string, c *Content) error {
 	if err := required("summary", c.Summary); err != nil {
 		return err
 	}
-	if strings.ContainsAny(c.Summary, "\r\n") {
-		return invalid("summary: one line, no line breaks")
+	if err := oneLine("summary", c.Summary); err != nil {
+		return err
 	}
 	if err := capText("summary", c.Summary, SummaryMax); err != nil {
 		return err
@@ -140,6 +144,9 @@ func ValidateContent(kind string, c *Content) error {
 			return err
 		}
 		if err := capText(f+".label", l.Label, LinkLabelMax); err != nil {
+			return err
+		}
+		if err := cmp.Or(oneLine(f+".target", l.Target), oneLine(f+".label", l.Label)); err != nil {
 			return err
 		}
 		if l.Kind == "url" {
@@ -180,8 +187,10 @@ func ValidateContent(kind string, c *Content) error {
 		seen[o.ID] = true
 		for _, e := range []error{
 			capText(f+".id", o.ID, OptionIDMax),
+			oneLine(f+".id", o.ID),
 			required(f+".label", o.Label),
 			capText(f+".label", o.Label, OptionLabelMax),
+			oneLine(f+".label", o.Label),
 			capText(f+".description", o.Description, OptionDescriptionMax),
 		} {
 			if e != nil {
@@ -211,7 +220,7 @@ func ValidateContent(kind string, c *Content) error {
 		if err := required(f+".name", a.Name); err != nil {
 			return err
 		}
-		if err := capText(f+".name", a.Name, AttachmentNameMax); err != nil {
+		if err := cmp.Or(capText(f+".name", a.Name, AttachmentNameMax), oneLine(f+".name", a.Name)); err != nil {
 			return err
 		}
 		switch a.Type {
@@ -249,8 +258,11 @@ func ValidateContent(kind string, c *Content) error {
 		for _, e := range []error{
 			required("source.agent", c.Source.Agent),
 			capText("source.agent", c.Source.Agent, AgentMax),
+			oneLine("source.agent", c.Source.Agent),
 			capText("source.name", c.Source.Name, NameMax),
+			oneLine("source.name", c.Source.Name),
 			capText("source.transcript", c.Source.Transcript, LinkTargetMax),
+			oneLine("source.transcript", c.Source.Transcript),
 		} {
 			if e != nil {
 				return e

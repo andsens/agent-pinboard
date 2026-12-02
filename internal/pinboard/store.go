@@ -1,9 +1,11 @@
 package pinboard
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -23,6 +25,8 @@ type Store struct {
 	// answers holds the files of large answers a flush or board_take saved, one directory per board
 	answers string
 	boards  map[string]*Board
+	// saved holds every board as last written or loaded: what a failed save puts back
+	saved map[string][]byte
 	// stash holds, per board, the pins with answers as they were before the latest flush that took any, so unflush
 	// can put back what a failed send lost. Memory only: a send fails within seconds of its flush.
 	stash map[string]map[string]*Pin
@@ -44,6 +48,7 @@ func Open(state string) (*Store, error) {
 		dir:     dir,
 		answers: filepath.Join(state, "answers"),
 		boards:  map[string]*Board{},
+		saved:   map[string][]byte{},
 		stash:   map[string]map[string]*Pin{},
 		Now:     func() time.Time { return time.Now().UTC().Truncate(time.Second) },
 	}
@@ -54,7 +59,8 @@ func Open(state string) (*Store, error) {
 	for _, f := range files {
 		data, err := os.ReadFile(f)
 		if err != nil {
-			return nil, err
+			log.Printf("pinboard: skipping %s: %v", f, err)
+			continue
 		}
 		var b Board
 		if err := json.Unmarshal(data, &b); err != nil {
@@ -86,6 +92,9 @@ func Open(state string) (*Store, error) {
 			b.Pins = []*Pin{}
 		}
 		s.boards[b.ID] = &b
+		if s.saved[b.ID], err = json.Marshal(&b); err != nil {
+			return nil, err
+		}
 	}
 	return s, nil
 }
@@ -108,6 +117,7 @@ func clone[T any](v *T) *T {
 }
 
 // writeAtomic writes a file beside its final place, syncs it, renames it over the old one and syncs the directory
+// (syncDir, a no-op on Windows)
 func writeAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp*")
@@ -130,29 +140,44 @@ func writeAtomic(path string, data []byte) error {
 	if err := os.Rename(tmp, path); err != nil {
 		return err
 	}
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer d.Close()
-	return d.Sync()
+	return syncDir(dir)
 }
 
 func (s *Store) boardFile(id string) string { return filepath.Join(s.dir, id+".json") }
 func (s *Store) imageDir(id string) string  { return filepath.Join(s.dir, id) }
 
-// changed saves a board and reports the change
+// changed saves a board and reports the change. When the save fails the board is back as it was before the call
+// (revert), so a mutator changes nothing else (stash, image and answer files) until changed has returned nil.
 func (s *Store) changed(b *Board, list bool) error {
 	b.UpdatedAt = s.Now()
 	data, err := json.MarshalIndent(b, "", "  ")
+	if err == nil {
+		err = writeAtomic(s.boardFile(b.ID), append(data, '\n'))
+	}
 	if err != nil {
-		return err
+		id := b.ID
+		s.revert(b)
+		return fmt.Errorf("saving board %s: %w", id, err)
 	}
-	if err := writeAtomic(s.boardFile(b.ID), append(data, '\n')); err != nil {
-		return fmt.Errorf("saving board %s: %w", b.ID, err)
-	}
+	s.saved[b.ID] = data
 	s.notify(b.ID, list)
 	return nil
+}
+
+// revert puts a board back as it was last saved, and forgets one that never was
+func (s *Store) revert(b *Board) {
+	data, ok := s.saved[b.ID]
+	if !ok {
+		delete(s.boards, b.ID)
+		os.RemoveAll(s.imageDir(b.ID))
+		return
+	}
+	var old Board
+	if err := json.Unmarshal(data, &old); err != nil {
+		panic(err)
+	}
+	*b = old
+	s.gcImages(b)
 }
 
 func (s *Store) notify(id string, list bool) {
@@ -222,20 +247,19 @@ func (s *Store) newBoard(owner string) *Board {
 }
 
 func (s *Store) deleteLocked(b *Board) error {
+	if err := os.Remove(s.boardFile(b.ID)); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("deleting board %s: %w", b.ID, err)
+	}
 	delete(s.boards, b.ID)
+	delete(s.saved, b.ID)
 	delete(s.stash, b.ID)
-	err := os.Remove(s.boardFile(b.ID))
-	if os.IsNotExist(err) {
-		err = nil
-	}
-	if e := os.RemoveAll(s.imageDir(b.ID)); err == nil {
-		err = e
-	}
-	if e := os.RemoveAll(filepath.Join(s.answers, b.ID)); err == nil {
-		err = e
+	for _, dir := range []string{s.imageDir(b.ID), filepath.Join(s.answers, b.ID)} {
+		if err := os.RemoveAll(dir); err != nil {
+			log.Printf("pinboard: deleting board %s: %v", b.ID, err)
+		}
 	}
 	s.notify(b.ID, true)
-	return err
+	return nil
 }
 
 // List gives every board, newest update first
@@ -299,7 +323,8 @@ func (s *Store) Delete(id string) error {
 	return s.deleteLocked(b)
 }
 
-// readImages reads the image files of fresh attachments (those with a path), checking type and size
+// readImages reads the image files of fresh attachments (those with a path), checking type and size. It runs
+// without the store lock: a path may be slow to read.
 func readImages(atts []Attachment) ([][]byte, error) {
 	out := make([][]byte, len(atts))
 	for i, a := range atts {
@@ -310,16 +335,25 @@ func readImages(atts []Attachment) ([][]byte, error) {
 		if !filepath.IsAbs(a.Path) {
 			return nil, invalid("%s: an absolute path", f)
 		}
+		// a device or a pipe has no size to check and may never end
 		st, err := os.Stat(a.Path)
 		if err != nil {
 			return nil, invalid("%s: %v", f, err)
 		}
-		if st.Size() > ImageBytesMax {
-			return nil, invalid("%s: at most %d bytes (got %d)", f, ImageBytesMax, st.Size())
+		if !st.Mode().IsRegular() {
+			return nil, invalid("%s: a regular file", f)
 		}
-		data, err := os.ReadFile(a.Path)
+		file, err := os.Open(a.Path)
 		if err != nil {
 			return nil, invalid("%s: %v", f, err)
+		}
+		data, err := io.ReadAll(io.LimitReader(file, ImageBytesMax+1))
+		file.Close()
+		if err != nil {
+			return nil, invalid("%s: %v", f, err)
+		}
+		if len(data) > ImageBytesMax {
+			return nil, invalid("%s: at most %d bytes", f, ImageBytesMax)
 		}
 		switch http.DetectContentType(data) {
 		case "image/png", "image/jpeg", "image/webp", "image/gif":
@@ -331,29 +365,57 @@ func readImages(atts []Attachment) ([][]byte, error) {
 	return out, nil
 }
 
-func (s *Store) writeImages(b *Board, pin string, atts []Attachment, imgs [][]byte) error {
+// stageImages writes fresh images as <pin>.<n>.new beside their place and gives the places. placeImages moves them
+// there once the board is saved, so a failed save leaves the images of the pin as they were.
+func (s *Store) stageImages(b *Board, pin string, atts []Attachment, imgs [][]byte) ([]string, error) {
+	var staged []string
 	for i, data := range imgs {
 		if data == nil {
 			continue
 		}
 		if err := os.MkdirAll(s.imageDir(b.ID), 0o700); err != nil {
-			return err
+			return nil, err
 		}
-		if err := writeAtomic(filepath.Join(s.imageDir(b.ID), fmt.Sprintf("%s.%d", pin, i)), data); err != nil {
-			return err
+		file := filepath.Join(s.imageDir(b.ID), fmt.Sprintf("%s.%d", pin, i))
+		if err := writeAtomic(file+".new", data); err != nil {
+			return nil, err
 		}
+		staged = append(staged, file)
 		atts[i].Path = ""
 		atts[i].Size = int64(len(data))
+	}
+	return staged, nil
+}
+
+func placeImages(staged []string) error {
+	for _, file := range staged {
+		if err := os.Rename(file+".new", file); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-// gcImages removes image files of pins that are neither on the board nor in the stash
+// gcImages removes every file beside a board that is no image of a pin on the board or in the stash: those of pins
+// that left, of earlier revisions, and what a failed write left behind
 func (s *Store) gcImages(b *Board) {
+	keep := map[string]bool{}
+	note := func(p *Pin) {
+		for i, a := range p.Attachments {
+			if a.Type == "image" {
+				keep[fmt.Sprintf("%s.%d", p.ID, i)] = true
+			}
+		}
+	}
+	for _, p := range b.Pins {
+		note(p)
+	}
+	for _, p := range s.stash[b.ID] {
+		note(p)
+	}
 	files, _ := os.ReadDir(s.imageDir(b.ID))
 	for _, f := range files {
-		pin, _, _ := strings.Cut(f.Name(), ".")
-		if _, p := findPin(b, pin); p == nil && s.stash[b.ID][pin] == nil {
+		if !keep[f.Name()] {
 			os.Remove(filepath.Join(s.imageDir(b.ID), f.Name()))
 		}
 	}
@@ -378,7 +440,7 @@ func (s *Store) AddPin(agent, kind string, c Content, name string) (board, pin s
 	if err := ValidateContent(kind, &c); err != nil {
 		return "", "", err
 	}
-	if err := capText("name", name, NameMax); err != nil {
+	if err := cmp.Or(capText("name", name, NameMax), oneLine("name", name)); err != nil {
 		return "", "", err
 	}
 	imgs, err := readImages(c.Attachments)
@@ -394,7 +456,9 @@ func (s *Store) AddPin(agent, kind string, c Content, name string) (board, pin s
 	}
 	b.LastPin++
 	id := fmt.Sprintf("p%d", b.LastPin)
-	if err := s.writeImages(b, id, c.Attachments, imgs); err != nil {
+	staged, err := s.stageImages(b, id, c.Attachments, imgs)
+	if err != nil {
+		s.revert(b)
 		return "", "", err
 	}
 	now := s.Now()
@@ -402,7 +466,10 @@ func (s *Store) AddPin(agent, kind string, c Content, name string) (board, pin s
 		ID: id, Kind: kind, Content: c, From: From{Agent: agent, Name: name},
 		CreatedAt: now, UpdatedAt: now, Revision: 1, Unseen: kind != KindStatus,
 	})
-	return b.ID, id, s.changed(b, created)
+	if err := s.changed(b, created); err != nil {
+		return "", "", err
+	}
+	return b.ID, id, placeImages(staged)
 }
 
 func (s *Store) agentBoard(agent string) (*Board, error) {
@@ -417,6 +484,16 @@ func (s *Store) agentBoard(agent string) (*Board, error) {
 // written against an older revision. A status pin the user dismissed is pinned again with the new content, as a fresh
 // status in its place by ID, and repinned reports it.
 func (s *Store) UpdatePin(agent, pin string, fields map[string]json.RawMessage) (rev int, stale, repinned bool, err error) {
+	// fresh images come only with the attachments field; they are read ahead of the lock, and a failure is reported
+	// where the content is checked
+	var imgs [][]byte
+	var imgErr error
+	if raw, ok := fields["attachments"]; ok {
+		var atts []Attachment
+		if strictUnmarshal(raw, &atts) == nil && len(atts) <= AttachmentsMax {
+			imgs, imgErr = readImages(atts)
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b, err := s.agentBoard(agent)
@@ -443,11 +520,12 @@ func (s *Store) UpdatePin(agent, pin string, fields map[string]json.RawMessage) 
 	if err := ValidateContent(p.Kind, c); err != nil {
 		return 0, false, false, err
 	}
-	imgs, err := readImages(c.Attachments)
-	if err != nil {
-		return 0, false, false, err
+	if imgErr != nil {
+		return 0, false, false, imgErr
 	}
-	if err := s.writeImages(b, p.ID, c.Attachments, imgs); err != nil {
+	staged, err := s.stageImages(b, p.ID, c.Attachments, imgs)
+	if err != nil {
+		s.revert(b)
 		return 0, false, false, err
 	}
 	p.Previous = &Previous{Revision: p.Revision, Content: p.Content}
@@ -479,8 +557,16 @@ func (s *Store) UpdatePin(agent, pin string, fields map[string]json.RawMessage) 
 		}
 		d.Choices = keep
 	}
-	stale = (p.Draft != nil && p.Draft.Revision < p.Revision) || (p.Answer != nil && p.Answer.Revision < p.Revision)
-	return p.Revision, stale, repinned, s.changed(b, false)
+	rev = p.Revision
+	stale = (p.Draft != nil && p.Draft.Revision < rev) || (p.Answer != nil && p.Answer.Revision < rev)
+	if err := s.changed(b, false); err != nil {
+		return 0, false, false, err
+	}
+	err = placeImages(staged)
+	// the agent acted on the pin: an unflush no longer puts back what a flush took from it
+	delete(s.stash[b.ID], pin)
+	s.gcImages(b)
+	return rev, stale, repinned, err
 }
 
 // dismissed finds a status pin the user dismissed
@@ -510,7 +596,7 @@ func undismiss(b *Board, id string) bool {
 // RemovePins retracts pins of the board of an agent (pin_remove), handing over their queued answers. A critical pin
 // among them refuses the whole call.
 func (s *Store) RemovePins(agent string, ids []string, reason string) (removed []string, answers []AnswerOut, missing []string, err error) {
-	if err := capText("reason", reason, ReasonMax); err != nil {
+	if err := cmp.Or(capText("reason", reason, ReasonMax), oneLine("reason", reason)); err != nil {
 		return nil, nil, nil, err
 	}
 	if len(ids) == 0 {
@@ -545,11 +631,17 @@ func (s *Store) RemovePins(agent string, ids []string, reason string) (removed [
 		removed = append(removed, id)
 	}
 	if len(removed) > 0 {
+		if err := s.changed(b, false); err != nil {
+			return nil, nil, nil, err
+		}
 		log.Printf("pinboard: %s removed %s from %s: %s", agent, strings.Join(removed, " "), b.ID, reason)
+		// what the agent removed can't come back through unflush
+		for _, id := range removed {
+			delete(s.stash[b.ID], id)
+		}
 		s.gcImages(b)
-		err = s.changed(b, false)
 	}
-	return removed, answers, missing, err
+	return removed, answers, missing, nil
 }
 
 func answerOut(p *Pin) AnswerOut {
@@ -584,14 +676,14 @@ func optionLabel(p *Pin, id string) string {
 	return ""
 }
 
-// takeLocked takes answers out of the queue of a board (contracts section 4): those of pins for which pick is true,
-// at most limit of them when limit > 0, in board order. Answered pins leave the board; a rephrase stays with
-// rephrase set. stash keeps what was taken for unflush (Go only). The caller saves.
-func (s *Store) takeLocked(b *Board, pick func(*Pin) bool, limit int, stash bool) []AnswerOut {
+// takeLocked takes answers out of the queue of a board (contracts section 4) and saves the board: those of pins for
+// which pick is true, at most limit of them when limit > 0, in board order. Answered pins leave the board; a rephrase
+// stays with rephrase set. stash keeps what was taken for unflush (Go only).
+func (s *Store) takeLocked(b *Board, pick func(*Pin) bool, limit int, stash bool) ([]AnswerOut, error) {
 	var answers []AnswerOut
 	stashed := map[string]*Pin{}
 	now := s.Now()
-	kept := b.Pins[:0]
+	var kept []*Pin
 	for _, p := range b.Pins {
 		if p.Answer == nil || !pick(p) || (limit > 0 && len(answers) >= limit) {
 			kept = append(kept, p)
@@ -605,23 +697,24 @@ func (s *Store) takeLocked(b *Board, pick func(*Pin) bool, limit int, stash bool
 			kept = append(kept, p)
 		}
 	}
-	for i := len(kept); i < len(b.Pins); i++ {
-		b.Pins[i] = nil
+	if len(answers) == 0 {
+		return nil, nil
 	}
-	b.Pins = kept
-	if len(answers) > 0 {
-		if stash {
-			s.stash[b.ID] = stashed
-		} else {
-			// an agent took these: nothing it took can come back through unflush
-			for id := range stashed {
-				delete(s.stash[b.ID], id)
-			}
+	b.Pins = append([]*Pin{}, kept...)
+	b.FlushedAt = &now
+	if err := s.changed(b, false); err != nil {
+		return nil, err
+	}
+	if stash {
+		s.stash[b.ID] = stashed
+	} else {
+		// an agent took these: nothing it took can come back through unflush
+		for id := range stashed {
+			delete(s.stash[b.ID], id)
 		}
-		b.FlushedAt = &now
-		s.gcImages(b)
 	}
-	return answers
+	s.gcImages(b)
+	return answers, nil
 }
 
 func all(*Pin) bool { return true }
@@ -635,7 +728,10 @@ func (s *Store) Flush(board string) (text string, answers []AnswerOut, err error
 	if err != nil {
 		return "", nil, err
 	}
-	answers = s.takeLocked(b, all, 0, true)
+	answers, err = s.takeLocked(b, all, 0, true)
+	if err != nil {
+		return "", nil, err
+	}
 	if len(answers) == 0 {
 		return "", []AnswerOut{}, nil
 	}
@@ -644,12 +740,13 @@ func (s *Store) Flush(board string) (text string, answers []AnswerOut, err error
 			s.saveAnswer(b.ID, &answers[i])
 		}
 	}
-	return FlushText(b.ID, answers), answers, s.changed(b, false)
+	return FlushText(b.ID, answers), answers, nil
 }
 
-// Unflush puts answers back after a failed send, for pins without a newer answer. Pins the flush took off the board
-// come back in their place from the stash of that flush, and the files the flush saved for large answers among them
-// are deleted.
+// Unflush puts answers back after a failed send, from the stash of the latest flush, for pins without a newer
+// answer. Pins the flush took off the board come back in their place, and the files the flush saved for large
+// answers among them are deleted. What is not in the stash stays out: an agent took it, removed the pin or updated
+// it since.
 func (s *Store) Unflush(board string, answers []AnswerOut) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -658,45 +755,37 @@ func (s *Store) Unflush(board string, answers []AnswerOut) (int, error) {
 		return 0, err
 	}
 	stash := s.stash[b.ID]
-	n := 0
+	var back []AnswerOut
 	for _, a := range answers {
 		st := stash[a.Pin]
-		_, p := findPin(b, a.Pin)
-		switch {
-		case p == nil && st != nil:
+		if st == nil {
+			continue
+		}
+		switch _, p := findPin(b, a.Pin); {
+		case p == nil:
 			pos := sort.Search(len(b.Pins), func(i int) bool { return pinNumber(b.Pins[i].ID) > pinNumber(st.ID) })
 			b.Pins = append(b.Pins[:pos], append([]*Pin{st}, b.Pins[pos:]...)...)
-			s.dropAnswerFile(b.ID, a)
-		case p == nil || p.Answer != nil:
+		case p.Answer != nil:
 			continue
-		case st != nil && st.Answer != nil:
+		default:
 			p.Answer = st.Answer
 			if st.Answer.Action == "rephrase" {
 				p.Rephrase = st.Rephrase
 			}
-			s.dropAnswerFile(b.ID, a)
-		case a.File != "":
-			// the fields are in the file only: without the stash the answer can't come back whole
-			continue
-		default:
-			r := &Reply{Revision: a.Revision, Action: a.Action, Choice: a.Choice, Choices: a.Choices, Text: a.Text, Output: a.Output}
-			if validateReply(p, r, true) != nil {
-				continue
-			}
-			now := s.Now()
-			r.At = &now
-			p.Answer = r
-			if r.Action == "rephrase" {
-				p.Rephrase = nil
-			}
 		}
-		delete(stash, a.Pin)
-		n++
+		back = append(back, a)
 	}
-	if n == 0 {
+	if len(back) == 0 {
 		return 0, nil
 	}
-	return n, s.changed(b, false)
+	if err := s.changed(b, false); err != nil {
+		return 0, err
+	}
+	for _, a := range back {
+		delete(stash, a.Pin)
+		s.dropAnswerFile(b.ID, a)
+	}
+	return len(back), nil
 }
 
 // ReadResult is the answer of board_read
@@ -764,7 +853,10 @@ func (s *Store) Take(agent string, pins []string, count int, inline bool) (TakeR
 		}
 		pick = func(p *Pin) bool { return want[p.ID] }
 	}
-	answers := s.takeLocked(b, pick, count, false)
+	answers, err := s.takeLocked(b, pick, count, false)
+	if err != nil {
+		return TakeResult{}, err
+	}
 	if !inline {
 		for i := range answers {
 			if Large(answers[i]) {
@@ -780,9 +872,6 @@ func (s *Store) Take(agent string, pins []string, count int, inline bool) (TakeR
 		if p.Answer != nil {
 			out.Left++
 		}
-	}
-	if len(answers) > 0 {
-		return out, s.changed(b, false)
 	}
 	return out, nil
 }
@@ -924,7 +1013,7 @@ func (s *Store) setOwnerLocked(b *Board, agent string) (prev string, err error) 
 
 // SetOwner claims or transfers a board for the API; agent "" leaves it without an owner
 func (s *Store) SetOwner(board, agent string) (*Board, error) {
-	if err := capText("agent", agent, AgentMax); err != nil {
+	if err := cmp.Or(capText("agent", agent, AgentMax), oneLine("agent", agent)); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
@@ -949,11 +1038,8 @@ type ClaimResult struct {
 
 // SetName names a board for the API: the host names it after the session that owns it; "" takes the name off
 func (s *Store) SetName(board, name string) (*Board, error) {
-	if err := capText("name", name, BoardNameMax); err != nil {
+	if err := cmp.Or(capText("name", name, BoardNameMax), oneLine("name", name)); err != nil {
 		return nil, err
-	}
-	if strings.ContainsAny(name, "\r\n") {
-		return nil, invalid("name: one line, no line breaks")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1005,7 +1091,7 @@ func (s *Store) Transfer(agent, to string) (string, error) {
 	if strings.TrimSpace(to) == "" {
 		return "", invalid("agent: required")
 	}
-	if err := capText("agent", to, AgentMax); err != nil {
+	if err := cmp.Or(capText("agent", to, AgentMax), oneLine("agent", to)); err != nil {
 		return "", err
 	}
 	s.mu.Lock()

@@ -845,3 +845,289 @@ func TestStatusDismiss(t *testing.T) {
 		t.Fatalf("dismissed kept: %d", n)
 	}
 }
+
+func boardJSON(t *testing.T, s *Store, board string) string {
+	t.Helper()
+	b, err := s.Get(board)
+	if err != nil {
+		return err.Error()
+	}
+	return string(must(json.Marshal(b)))
+}
+
+// TestFailedSaveChangesNothing breaks the boards directory (a plain file takes its place) under each mutator in turn:
+// the call fails, memory still equals what is on disk, and once the directory is back the answers are still queued.
+func TestFailedSaveChangesNothing(t *testing.T) {
+	s, dir := open(t)
+	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 100)...)
+	gif := append([]byte("GIF89a"), make([]byte, 50)...)
+	img, img2 := filepath.Join(t.TempDir(), "a.png"), filepath.Join(t.TempDir(), "b.gif")
+	ok(t, os.WriteFile(img, png, 0o600))
+	ok(t, os.WriteFile(img2, gif, 0o600))
+	shot := func(path string) []Attachment { return []Attachment{{Name: "shot", Type: "image", Path: path}} }
+
+	board, p1 := pin(t, s, me, KindDecision, decision("Answered"))
+	_, p2 := pin(t, s, me, KindTask, Content{Summary: "Rephrase me"})
+	_, p3 := pin(t, s, me, KindApproval, Content{Summary: "Look", Attachments: shot(img)})
+	_, p4 := pin(t, s, me, KindStatus, Content{Summary: "Status"})
+	_, p5 := pin(t, s, me, KindDecision, decision("Draft"))
+	_, p6 := pin(t, s, me, KindTask, Content{Summary: "Long", Paste: true})
+	ok(t, s.PutAnswer(board, p1, Reply{Action: "answer", Choice: "a"}))
+	ok(t, s.PutAnswer(board, p2, Reply{Action: "rephrase", Text: "clearer"}))
+	ok(t, s.PutAnswer(board, p6, Reply{Action: "done", Output: strings.Repeat("out\n", 600)}))
+	ok(t, s.PutDraft(board, p5, Reply{Choice: "b"}))
+	other, _ := pin(t, s, "agent-2", KindStatus, Content{Summary: "Other"})
+	// an earlier flush whose send failed, so the stash holds p1, p2 and p6 for the unflush below
+	_, flushed, err := s.Flush(board)
+	ok(t, err)
+	if n := must(s.Unflush(board, flushed)); n != 3 {
+		t.Fatalf("unflush restored %d", n)
+	}
+	_, flushed, err = s.Flush(board)
+	ok(t, err)
+
+	boards, aside := filepath.Join(dir, "boards"), filepath.Join(dir, "boards.aside")
+	events := 0
+	s.OnChange = func(string, bool) { events++ }
+	fails := func(name string, call func() error) {
+		t.Helper()
+		before, beforeOther, n := boardJSON(t, s, board), boardJSON(t, s, other), len(s.List())
+		ok(t, os.Rename(boards, aside))
+		ok(t, os.WriteFile(boards, nil, 0o600))
+		events = 0
+		err := call()
+		ok(t, os.Remove(boards))
+		ok(t, os.Rename(aside, boards))
+		var refusal *Error
+		if err == nil || errors.As(err, &refusal) {
+			t.Fatalf("%s: want a failed save, got %v", name, err)
+		}
+		if events != 0 {
+			t.Errorf("%s: a failed save reported %d changes", name, events)
+		}
+		if got := boardJSON(t, s, board); got != before {
+			t.Errorf("%s: the board changed in memory:\n%s\nbefore:\n%s", name, got, before)
+		}
+		if got := boardJSON(t, s, other); got != beforeOther {
+			t.Errorf("%s: the other board changed in memory:\n%s\nbefore:\n%s", name, got, beforeOther)
+		}
+		if got := len(s.List()); got != n {
+			t.Errorf("%s: %d boards, before %d", name, got, n)
+		}
+		disk := must(Open(dir))
+		if got := boardJSON(t, disk, board); got != before {
+			t.Errorf("%s: memory and disk differ:\n%s\ndisk:\n%s", name, before, got)
+		}
+		if got := must(os.ReadFile(must(s.AttachmentFile(board, p3, 0)))); !bytes.Equal(got, png) {
+			t.Errorf("%s: the stored image changed", name)
+		}
+	}
+	e := func(_ any, err error) error { return err }
+
+	fails("unflush", func() error { return e(s.Unflush(board, flushed)) })
+	if n := must(s.Unflush(board, flushed)); n != 3 {
+		t.Fatalf("after a failed unflush the next one restores %d", n)
+	}
+	fails("pin", func() error { _, _, err := s.AddPin(me, KindStatus, Content{Summary: "New"}, ""); return err })
+	fails("pin with an image", func() error {
+		_, _, err := s.AddPin(me, KindApproval, Content{Summary: "New", Attachments: shot(img2)}, "")
+		return err
+	})
+	fails("first pin", func() error { _, _, err := s.AddPin("agent-3", KindStatus, Content{Summary: "New"}, ""); return err })
+	fails("update", func() error {
+		_, _, _, err := s.UpdatePin(me, p2, fields(t, map[string]any{"summary": "Clearer"}))
+		return err
+	})
+	fails("update with an image", func() error {
+		_, _, _, err := s.UpdatePin(me, p3, fields(t, map[string]any{"attachments": shot(img2)}))
+		return err
+	})
+	fails("remove", func() error { _, _, _, err := s.RemovePins(me, []string{p1, p3}, "stale"); return err })
+	fails("draft", func() error { return s.PutDraft(board, p5, Reply{Text: "typed"}) })
+	fails("delete draft", func() error { return s.DeleteDraft(board, p5) })
+	fails("answer", func() error { return s.PutAnswer(board, p5, Reply{Action: "answer", Choice: "a"}) })
+	fails("dismiss", func() error { return s.PutAnswer(board, p4, Reply{Action: "dismiss"}) })
+	fails("take back", func() error { return s.DeleteAnswer(board, p1) })
+	fails("seen", func() error { return s.Seen(board, p3) })
+	fails("name", func() error { return e(s.SetName(board, "Named")) })
+	fails("owner", func() error { return e(s.SetOwner(board, "agent-3")) })
+	fails("claim", func() error { return e(s.Claim("agent-3", "")) })
+	fails("claim a board", func() error { return e(s.Claim("agent-3", board)) })
+	fails("transfer", func() error { return e(s.Transfer(me, "agent-3")) })
+	fails("flush", func() error { _, _, err := s.Flush(board); return err })
+	fails("take", func() error { return e(s.Take(me, nil, 0, false)) })
+
+	if files, _ := os.ReadDir(filepath.Join(dir, "answers", board)); len(files) != 0 {
+		t.Fatalf("a failed take or flush saved %d answer files", len(files))
+	}
+	if files, _ := os.ReadDir(filepath.Join(boards, board)); len(files) != 1 {
+		t.Fatalf("failed writes left image files behind: %v", files)
+	}
+	tk := must(s.Take(me, nil, 0, true))
+	if len(tk.Answers) != 3 || tk.Answers[0].Pin != p1 || tk.Answers[0].Choice != "a" || tk.Answers[1].Text != "clearer" || len(tk.Answers[2].Output) != 2400 {
+		t.Fatalf("the answers should still be queued after the failed take and flush: %+v", tk.Answers)
+	}
+}
+
+func TestFlushTextOfLargeAnswerKeepsOptionAndRevision(t *testing.T) {
+	s, dir := open(t)
+	board, p := pin(t, s, me, KindDecision, Content{Summary: "Which?", Multiple: true, Options: []Option{{ID: "a", Label: "Alpha"}, {ID: "b", Label: "Beta"}, {ID: "c", Label: "Gamma"}}})
+	ok(t, s.PutAnswer(board, p, Reply{Action: "answer", Choices: []string{"a", "c"}, Text: strings.Repeat("x", 2100)}))
+	must4(s.UpdatePin(me, p, fields(t, map[string]any{"summary": "Which one?"})))
+	text, _, err := s.Flush(board)
+	ok(t, err)
+	want := "Pinboard answers (1), board " + board + ":\n\n" +
+		`p1 decision "Which one?": answer, 2.1 kB of text in ` + filepath.Join(dir, "answers", board, "p1-r1.txt") + "\n" +
+		"Option: Alpha\nOption: Gamma\n(answered against revision 1, now 2)\n"
+	if text != want {
+		t.Fatalf("flush text:\n%s\nwant:\n%s", text, want)
+	}
+}
+
+func TestImagePathMustBeARegularFileWithinTheCap(t *testing.T) {
+	s, _ := open(t)
+	shot := func(path string) Content {
+		return Content{Summary: "Look", Attachments: []Attachment{{Name: "shot", Type: "image", Path: path}}}
+	}
+	_, _, err := s.AddPin(me, KindApproval, shot(t.TempDir()), "")
+	refused(t, err, "attachments[0].path: a regular file")
+	if _, err := os.Stat("/dev/zero"); err == nil {
+		_, _, err := s.AddPin(me, KindApproval, shot("/dev/zero"), "")
+		refused(t, err, "attachments[0].path: a regular file")
+	}
+	big := filepath.Join(t.TempDir(), "big.png")
+	ok(t, os.WriteFile(big, append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, ImageBytesMax)...), 0o600))
+	_, _, err = s.AddPin(me, KindApproval, shot(big), "")
+	refused(t, err, "attachments[0].path: at most 5242880 bytes")
+	if len(s.List()) != 0 {
+		t.Fatal("a refused pin leaves no board")
+	}
+}
+
+// What an agent took, removed or updated after a flush stays out of the queue when the unflush of that flush comes
+func TestUnflushLeavesWhatTheAgentHandled(t *testing.T) {
+	s, _ := open(t)
+	board, p1 := pin(t, s, me, KindDecision, decision("Taken"))
+	_, p2 := pin(t, s, me, KindTask, Content{Summary: "Rephrase, then taken"})
+	_, p3 := pin(t, s, me, KindTask, Content{Summary: "Rephrase, then removed"})
+	_, p4 := pin(t, s, me, KindTask, Content{Summary: "Rephrase, then updated"})
+	_, p5 := pin(t, s, me, KindDecision, decision("Untouched"))
+	ok(t, s.PutAnswer(board, p1, Reply{Action: "answer", Choice: "a"}))
+	for _, p := range []string{p2, p3, p4} {
+		ok(t, s.PutAnswer(board, p, Reply{Action: "rephrase", Text: "clearer"}))
+	}
+	ok(t, s.PutAnswer(board, p5, Reply{Action: "answer", Choice: "b"}))
+	_, answers, err := s.Flush(board)
+	ok(t, err)
+	if n := must(s.Unflush(board, answers)); n != 5 {
+		t.Fatalf("restored %d", n)
+	}
+	if tk := must(s.Take(me, []string{p1, p2}, 0, false)); len(tk.Answers) != 2 {
+		t.Fatalf("took %+v", tk.Answers)
+	}
+	_, answers2, err := s.Flush(board)
+	ok(t, err)
+	must4(s.RemovePins(me, []string{p3}, "moot"))
+	must4(s.UpdatePin(me, p4, fields(t, map[string]any{"summary": "Clearer now"})))
+
+	// the unflush of the second flush, then a replay of the first
+	if n := must(s.Unflush(board, answers2)); n != 1 {
+		t.Fatalf("only the untouched answer comes back, restored %d", n)
+	}
+	if n := must(s.Unflush(board, answers)); n != 0 {
+		t.Fatalf("a replayed unflush restored %d", n)
+	}
+	b := must(s.Get(board))
+	if got := strings.Join(pinIDs(b), " "); got != p2+" "+p4+" "+p5 {
+		t.Fatalf("pins: %s", got)
+	}
+	if b.Pins[0].Answer != nil || b.Pins[0].Rephrase == nil || b.Pins[1].Answer != nil || b.Pins[2].Answer == nil {
+		t.Fatalf("queue after unflush: %+v %+v %+v", b.Pins[0], b.Pins[1], b.Pins[2])
+	}
+}
+
+func TestUpdateDropsImagesOfEarlierRevisions(t *testing.T) {
+	s, dir := open(t)
+	img := filepath.Join(t.TempDir(), "shot.png")
+	ok(t, os.WriteFile(img, append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 100)...), 0o600))
+	shot := Attachment{Name: "shot", Type: "image", Path: img}
+	board, p := pin(t, s, me, KindApproval, Content{Summary: "Look", Attachments: []Attachment{shot, shot, shot}})
+	names := func() string {
+		var out []string
+		files, _ := os.ReadDir(filepath.Join(dir, "boards", board))
+		for _, f := range files {
+			out = append(out, f.Name())
+		}
+		return strings.Join(out, " ")
+	}
+	if got := names(); got != "p1.0 p1.1 p1.2" {
+		t.Fatalf("stored: %s", got)
+	}
+	must4(s.UpdatePin(me, p, fields(t, map[string]any{"attachments": []Attachment{{Name: "note", Type: "text", Content: "x"}, shot}})))
+	if got := names(); got != "p1.1" {
+		t.Fatalf("after an update with one image at index 1: %s", got)
+	}
+	must4(s.UpdatePin(me, p, fields(t, map[string]any{"summary": "Look again"})))
+	if got := names(); got != "p1.1" {
+		t.Fatalf("an update of another field keeps the image: %s", got)
+	}
+	must4(s.UpdatePin(me, p, fields(t, map[string]any{"attachments": []Attachment{}})))
+	if got := names(); got != "" {
+		t.Fatalf("after an update without images: %s", got)
+	}
+}
+
+func TestOpenSkipsUnreadableBoard(t *testing.T) {
+	s, dir := open(t)
+	board, _ := pin(t, s, me, KindStatus, Content{Summary: "Kept"})
+	// a directory under the name of a board file can't be read as one
+	ok(t, os.Mkdir(filepath.Join(dir, "boards", "b-unread.json"), 0o700))
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	s, err := Open(dir)
+	ok(t, err)
+	if l := s.List(); len(l) != 1 || l[0].ID != board {
+		t.Fatalf("boards: %+v", l)
+	}
+	if !strings.Contains(logged.String(), "skipping") || !strings.Contains(logged.String(), "b-unread.json") {
+		t.Fatalf("log: %s", logged.String())
+	}
+}
+
+func TestOneLineFields(t *testing.T) {
+	s, _ := open(t)
+	two := "one\ntwo"
+	source := &Source{Agent: "w1"}
+	for field, c := range map[string]Content{
+		"options[0].id":     {Summary: "x", Source: source, Options: []Option{{ID: two, Label: "A"}}},
+		"options[0].label":  {Summary: "x", Source: source, Options: []Option{{ID: "a", Label: "A\r\nB"}}},
+		"source.agent":      {Summary: "x", Source: &Source{Agent: two}},
+		"source.name":       {Summary: "x", Source: &Source{Agent: "w1", Name: two}},
+		"source.transcript": {Summary: "x", Source: &Source{Agent: "w1", Transcript: two}},
+		"links[0].target":   {Summary: "x", Source: source, Links: []Link{{Kind: "file", Target: two}}},
+		"links[0].label":    {Summary: "x", Source: source, Links: []Link{{Kind: "file", Target: "a", Label: two}}},
+	} {
+		_, _, err := s.AddPin(me, KindQuestion, c, "")
+		refused(t, err, field+": one line")
+	}
+	_, _, err := s.AddPin(me, KindApproval, Content{Summary: "x", Attachments: []Attachment{{Name: two, Type: "text", Content: "c"}}}, "")
+	refused(t, err, "attachments[0].name: one line")
+	_, _, err = s.AddPin(me, KindStatus, Content{Summary: "x"}, two)
+	refused(t, err, "name: one line")
+	board, p := pin(t, s, me, KindStatus, Content{Summary: "x"})
+	_, _, _, err = s.RemovePins(me, []string{p}, two)
+	refused(t, err, "reason: one line")
+	_, err = s.Transfer(me, two)
+	refused(t, err, "agent: one line")
+	_, err = s.SetOwner(board, two)
+	refused(t, err, "agent: one line")
+	_, err = s.SetName(board, two)
+	refused(t, err, "name: one line")
+}
+
+func TestMaxChoicesZeroIsRefused(t *testing.T) {
+	err := ParseContent(KindDecision, fields(t, map[string]any{"maxChoices": 0}), &Content{})
+	refused(t, err, "maxChoices: from 2")
+	ok(t, ParseContent(KindDecision, fields(t, map[string]any{"maxChoices": nil}), &Content{}))
+}
