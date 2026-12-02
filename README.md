@@ -7,14 +7,14 @@ the next time it is idle.
 It runs on your machine as one small binary, with plugins for [Claude Code](#claude-code) and [Paseo](#paseo).
 
 <p>
-<picture>
+<a href="docs/images/claude-desktop-light.png"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/claude-desktop-dark.png">
   <img src="docs/images/claude-desktop-light.png" alt="A Claude Code session in the desktop app: the chat on the left with the Pinboard band above the prompt, the board of the session in the Pinboard pane on the right" width="49%">
-</picture>
-<picture>
+</picture></a>
+<a href="docs/images/paseo-light.png"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/paseo-dark.png">
   <img src="docs/images/paseo-light.png" alt="The same board in Paseo: the agent chat on the left with the Pinboard pill above the composer, the board drawn natively in the panel on the right" width="49%">
-</picture>
+</picture></a>
 </p>
 
 ## Why
