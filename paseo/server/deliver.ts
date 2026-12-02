@@ -29,10 +29,12 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
  * Sends the queue of a board to its owner (contract sections 4 and 7): reads the owner, takes the queue out with
  * `POST /api/boards/{board}/flush` and sends the flush text as one message; the core saves large answers to files and
  * the text names each in one line with its path. When the send fails, the answers go back with
- * `POST /api/boards/{board}/unflush`. When that fails too, the result carries them as `unflush`; handed in again,
- * they are put back before anything else, and the board is not flushed until they are, since a flush that takes
- * something replaces what the core keeps for the unflush. A board without an owner, or whose owner `ready` turns
- * down (it started a turn in the meantime), is not flushed. Never throws: what came of it is in the result.
+ * `POST /api/boards/{board}/unflush`. When that fails too, the result carries them as `unflush`, unless the core
+ * turned them down with a 4xx, which another try would not change. Handed in again, they are put back and nothing
+ * else happens: the board is not flushed until they are back, since a flush that takes something replaces what the
+ * core keeps for the unflush, and not in the same call, so the quiet delay of the caller holds. A board without an
+ * owner, or whose owner `ready` turns down (it started a turn in the meantime), is not flushed. Never throws: what
+ * came of it is in the result.
  */
 export async function deliverBoard(
   base: string,
@@ -48,8 +50,8 @@ export async function deliverBoard(
   const putBack = async (answers: unknown[]): Promise<{ restored: number } | { error: string; unflush?: unknown[] }> => {
     try {
       const res = await fetchImpl(path("/unflush"), { method: "POST", headers: json, body: JSON.stringify({ answers }) });
-      // a board that is gone has no queue to put them in
-      if (res.status === 404) return { error: `404 ${await errorOf(res)}` };
+      // final: a board that is gone has no queue to put them in, and a body the core refuses stays refused
+      if (res.status >= 400 && res.status < 500) return { error: `${res.status} ${await errorOf(res)}` };
       if (!res.ok) throw new Error(`${res.status} ${await errorOf(res)}`);
       const restored = ((await res.json()) as { restored?: unknown }).restored;
       return { restored: typeof restored === "number" ? restored : 0 };
@@ -59,10 +61,9 @@ export async function deliverBoard(
   };
   if (unflush) {
     const back = await putBack(unflush);
-    if ("unflush" in back) {
-      const text = `Putting the answers of a failed send back failed: ${back.error}`;
-      return { ok: false, count: 0, message: text, unflush: back.unflush };
-    }
+    if ("restored" in back) return { ok: true, count: 0, message: `${back.restored} answers are back in the queue` };
+    const text = `Putting the answers of a failed send back failed: ${back.error}`;
+    return { ok: false, count: 0, message: text, ...(back.unflush ? { unflush: back.unflush } : {}) };
   }
   let owner: string | undefined;
   try {
@@ -140,7 +141,8 @@ export interface DeliveryOptions {
  * up meanwhile goes as one message at the next idle. One send per board at a time. After a send the owner counts as
  * busy until the agent list shows it left idle (or 10 s passed), so a second answer can't reach it mid-turn. A
  * failed send is tried again after a pause or when the status of the owner changes. Answers a failed send could not
- * put back are tried again after the same pause, whatever the queue and the owner are by then.
+ * put back are tried again after the same pause, whatever the queue and the owner are by then; once they are back
+ * the board is checked like any other, quiet delay included.
  */
 export class Delivery {
   private boards: BoardSummary[] = [];
@@ -275,8 +277,9 @@ export class Delivery {
 
   private start(board: string, owner: string): void {
     this.inFlight.add(board);
+    const pending = this.unflush.get(board);
     this.options
-      .deliver(board, this.ready, this.unflush.get(board))
+      .deliver(board, this.ready, pending)
       .catch((error: unknown): SendResult => ({ ok: false, count: 0, message: message(error), unflush: this.unflush.get(board) }))
       .then((result) => {
         this.inFlight.delete(board);
@@ -303,7 +306,13 @@ export class Delivery {
             }, this.retryMs),
           );
         }
-        // no check here: the flush changes the board, and the next list of boards brings the next check
+        // no check after a flush: it changes the board, and the next list of boards brings the next check. A
+        // put-back counts as a change of the queue, and one that restores nothing brings no list: check here.
+        if (pending && result.ok) {
+          const seen = this.seen.get(board);
+          if (seen) seen.changedAt = this.now();
+          this.check();
+        }
       });
   }
 }

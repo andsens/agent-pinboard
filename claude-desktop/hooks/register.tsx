@@ -342,7 +342,8 @@ async function deliver($: EngineInterface, id: string) {
 }
 
 // Puts the answers of a failed send back in the queue. A failure leaves them in live.unflush for the poll to try
-// again; a board that is gone has no queue to put them in.
+// again, unless the core turned them down with a 4xx: a board that is gone has no queue to put them in, and a body
+// the core refuses stays refused.
 async function unflush($: EngineInterface) {
   if (!live.unflush) return
   const { board: id, answers } = live.unflush
@@ -358,7 +359,7 @@ async function unflush($: EngineInterface) {
   } catch {
     // the core didn't answer
   }
-  if ((status >= 200 && status < 300) || status === 404) live.unflush = undefined
+  if (status >= 200 && status < 500) live.unflush = undefined
   else live.retryAt = (await $.clock.now()) + RETRY_MS
 }
 

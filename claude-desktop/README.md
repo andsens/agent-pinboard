@@ -45,7 +45,7 @@ What it does:
   session runs no turn and the board has had no answer change for 3 seconds, it flushes the queue and submits the text
   as a prompt, which starts a turn of its own. When the submit fails or the prompt is refused (a hook, a limit of
   the host) it unflushes and tries again after 30 seconds. A flush or an unflush that fails is tried again
-  after 30 seconds too, and nothing is flushed while an unflush is open. When answers stay queued all the same, type `go pinboard`
+  after 30 seconds too, and nothing is flushed while an unflush is open; an unflush the core refuses (a 4xx) is given up, with its answers. When answers stay queued all the same, type `go pinboard`
   in the chat: the agent then takes every queued answer itself.
 - **Band**: above the prompt, while the session owns a board: "Pinboard", a dot while something on the board is unseen,
   the number of queued answers, and Open on the right, which opens the pane.

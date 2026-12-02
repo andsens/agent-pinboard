@@ -149,6 +149,20 @@ test('a failed unflush is tried again every 30 seconds, and the board is not flu
   expect(w.prompts.length).toBe(2)
 })
 
+test('an unflush the core turns down with a 4xx is not tried again', async ($, on) => {
+  const w = world({ submit: 'drop', unflush: 400 })
+  const clock = await start($, on, w)
+  const flushes = () => w.reqs.filter(r => r.includes('flush')).map(r => r.split(' ')[1]!.replace(/^.*\//, ''))
+  await seconds(clock, 4)
+  expect(flushes()).toEqual(['flush', 'unflush'])
+  // The answers are dropped: the next answer on the board goes after the pause of the failed send.
+  w.boards[0]!.queued = 1
+  w.submit = 'enter'
+  await seconds(clock, 35)
+  expect(flushes()).toEqual(['flush', 'unflush', 'flush'])
+  expect(w.prompts.length).toBe(2)
+})
+
 test('a failed flush is tried again after 30 seconds', async ($, on) => {
   const w = world({ flush: 500 })
   const clock = await start($, on, w)

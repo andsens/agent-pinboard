@@ -1282,30 +1282,32 @@ func TestUpdateTakesMaxChoicesOff(t *testing.T) {
 	}
 }
 
-// A core stopped between the two steps of a claim leaves two board files with one owner: the claimed board keeps the
-// owner and the empty one goes, its answer files kept
+// Open finishes a claim the core was stopped in: of the boards of one owner, the one with pins that changed last keeps
+// the owner, an empty one is deleted with its answer files kept, and another with pins loses the owner in its file
 func TestOpenFinishesAClaim(t *testing.T) {
 	s, dir := open(t)
-	claimed, _ := pin(t, s, "old", KindStatus, Content{Summary: "Theirs"})
+	a, _ := pin(t, s, "old", KindStatus, Content{Summary: "Theirs"})
 	empty, p := pin(t, s, me, KindTask, Content{Summary: "Long", Paste: true})
 	ok(t, s.PutAnswer(empty, p, Reply{Action: "done", Output: strings.Repeat("out\n", 600)}))
 	answer := must(s.Take(me, nil, 0, false)).Answers[0].File
-	loose, _ := pin(t, s, "third", KindStatus, Content{Summary: "A second board with pins"})
-	setOwner := func(board, owner string) {
+	b, _ := pin(t, s, "third", KindStatus, Content{Summary: "A second board with pins"})
+	// the order of the IDs would pick the other one
+	winner, loser := max(a, b), min(a, b)
+	own := func(board, updatedAt string) {
 		t.Helper()
 		file := filepath.Join(dir, "boards", board+".json")
 		var b map[string]any
 		ok(t, json.Unmarshal(must(os.ReadFile(file)), &b))
-		b["owner"] = owner
+		b["owner"], b["updatedAt"] = me, updatedAt
 		ok(t, os.WriteFile(file, must(json.Marshal(b)), 0o600))
 	}
-	setOwner(claimed, me)
-	setOwner(loose, me)
 
 	for range 20 { // the order of a map decides nothing
+		own(winner, "2026-01-01T00:00:02Z")
+		own(loser, "2026-01-01T00:00:01Z")
 		s = must(Open(dir))
-		if got := s.OwnedBy(me); got != claimed && got != loose {
-			t.Fatalf("%s owns %q, want a board with pins", me, got)
+		if got := s.OwnedBy(me); got != winner {
+			t.Fatalf("%s owns %q, want %q, the board with pins that changed last", me, got, winner)
 		}
 	}
 	if _, err := s.Get(empty); err == nil {
@@ -1317,23 +1319,24 @@ func TestOpenFinishesAClaim(t *testing.T) {
 	if _, err := os.Stat(answer); err != nil {
 		t.Fatalf("the answer file handed over should stay: %v", err)
 	}
-	owned := 0
-	for _, b := range s.List() {
-		if b.Owner == me {
-			owned++
-		}
+	if got := must(s.Get(loser)).Owner; got != "" || len(s.List()) != 2 {
+		t.Fatalf("the other board with pins has owner %q among %d boards, want none among 2", got, len(s.List()))
 	}
-	if owned != 1 || len(s.List()) != 2 {
-		t.Fatalf("%s owns %d of %d boards, want 1 of 2", me, owned, len(s.List()))
+	// the owner is off in the file too: it stays off once the winner is gone
+	ok(t, s.Delete(winner))
+	if got := must(Open(dir)).OwnedBy(me); got != "" {
+		t.Fatalf("%s owns %q after the next start, want no board", me, got)
 	}
 }
 
-// A claim that can't delete the file of the empty board still leaves the claimer with one board
+// A claim that can't delete the file of the empty board still leaves the claimer with one board, and Open deletes
+// the file that stayed
 func TestClaimWithAnUndeletableEmptyBoard(t *testing.T) {
 	s, dir := open(t)
 	claimed, _ := pin(t, s, "old", KindStatus, Content{Summary: "Theirs"})
 	empty := must(s.Claim(me, "")).Board
 	file := filepath.Join(dir, "boards", empty+".json")
+	data := must(os.ReadFile(file))
 	ok(t, os.Remove(file))
 	ok(t, os.MkdirAll(filepath.Join(file, "in the way"), 0o700))
 	if r := must(s.Claim(me, claimed)); r.Board != claimed {
@@ -1341,5 +1344,15 @@ func TestClaimWithAnUndeletableEmptyBoard(t *testing.T) {
 	}
 	if got := s.OwnedBy(me); got != claimed || len(s.List()) != 1 {
 		t.Fatalf("%s owns %q among %d boards", me, got, len(s.List()))
+	}
+	// the file as a delete that failed leaves it
+	ok(t, os.RemoveAll(file))
+	ok(t, os.WriteFile(file, data, 0o600))
+	s = must(Open(dir))
+	if got := s.OwnedBy(me); got != claimed || len(s.List()) != 1 {
+		t.Fatalf("after the next start %s owns %q among %d boards", me, got, len(s.List()))
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatalf("the file of the empty board should be gone: %v", err)
 	}
 }

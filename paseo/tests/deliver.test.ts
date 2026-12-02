@@ -108,10 +108,33 @@ describe("deliverBoard", () => {
       unflush: FLUSHED.answers,
     });
     expect(calls).toEqual(["POST /api/boards/b-1/unflush"]);
+    // once they are back, the flush is left to the next check, which waits for the board to be quiet
     status = 200;
     calls.length = 0;
-    expect(await deliverBoard(BASE, "b-1", send, undefined, impl, failed.unflush)).toEqual({ ok: true, count: 2, message: "" });
-    expect(calls).toEqual(["POST /api/boards/b-1/unflush", "GET /api/boards/b-1", "POST /api/boards/b-1/flush"]);
+    expect(await deliverBoard(BASE, "b-1", send, undefined, impl, failed.unflush)).toEqual({
+      ok: true,
+      count: 0,
+      message: "2 answers are back in the queue",
+    });
+    expect(calls).toEqual(["POST /api/boards/b-1/unflush"]);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("gives up on answers the core turns down with a 4xx", async () => {
+    const { impl, calls } = fakeFetch({
+      "GET /api/boards/b-1": () => json({ id: "b-1", owner: "a1" }),
+      "POST /api/boards/b-1/flush": () => json(FLUSHED),
+      "POST /api/boards/b-1/unflush": () => json({ error: "answers: required" }, 400),
+    });
+    const failed = await deliverBoard(BASE, "b-1", async () => Promise.reject(new Error("closed")), undefined, impl);
+    expect(failed.message).toBe("Sending to the agent failed: closed; putting the answers back failed too: 400 answers: required");
+    expect(failed.unflush).toBeUndefined();
+    // the same for answers handed in from an earlier try
+    calls.length = 0;
+    const again = await deliverBoard(BASE, "b-1", async () => {}, undefined, impl, FLUSHED.answers);
+    expect(again).toEqual({ ok: false, count: 0, message: "Putting the answers of a failed send back failed: 400 answers: required" });
+    expect(again.unflush).toBeUndefined();
+    expect(calls).toEqual(["POST /api/boards/b-1/unflush"]);
   });
 
   it("sends nothing when nothing was queued", async () => {
@@ -290,6 +313,62 @@ describe("Delivery", () => {
     delivery.setBoards([b(1, 0)]);
     await settle(60_000);
     expect(calls).toHaveLength(3);
+    delivery.stop();
+    vi.useRealTimers();
+  });
+
+  it("waits for the board to be quiet after a retried unflush put the answers back", async () => {
+    vi.useFakeTimers({ now: T0 });
+    const calls: (unknown[] | undefined)[] = [];
+    const delivery = new Delivery({
+      deliver: async (_board, _ready, unflush) => {
+        calls.push(unflush);
+        if (calls.length === 1) return { ok: false, count: 0, message: "closed", unflush: [{ pin: "p1" }] };
+        return unflush ? { ok: true, count: 0, message: "1 answers are back in the queue" } : { ok: true, count: 1, message: "" };
+      },
+      retryMs: 30_000,
+    });
+    delivery.replaceAgents([{ id: "a1", status: "idle" }]);
+    delivery.setBoards([b(1, -5_000)]);
+    await settle();
+    delivery.setBoards([b(0)]);
+    // an answer queued a second before the retry
+    await settle(29_000);
+    delivery.setBoards([b(1, 29_000)]);
+    await settle(1_000);
+    expect(calls).toEqual([undefined, [{ pin: "p1" }]]);
+    // the unflush changes the board: the queue goes 3 seconds after that
+    delivery.setBoards([b(2, 29_000)]);
+    await settle(2_900);
+    expect(calls).toHaveLength(2);
+    await settle(200);
+    expect(calls).toEqual([undefined, [{ pin: "p1" }], undefined]);
+    delivery.stop();
+    vi.useRealTimers();
+  });
+
+  it("checks the board itself after a retried unflush that put nothing back", async () => {
+    vi.useFakeTimers({ now: T0 });
+    const calls: (unknown[] | undefined)[] = [];
+    const delivery = new Delivery({
+      deliver: async (_board, _ready, unflush) => {
+        calls.push(unflush);
+        if (calls.length === 1) return { ok: false, count: 0, message: "closed", unflush: [{ pin: "p1" }] };
+        return unflush ? { ok: true, count: 0, message: "0 answers are back in the queue" } : { ok: true, count: 1, message: "" };
+      },
+      retryMs: 30_000,
+    });
+    delivery.replaceAgents([{ id: "a1", status: "idle" }]);
+    delivery.setBoards([b(1, -5_000)]);
+    await settle();
+    // a newer answer of the same pin: the unflush restores nothing and the core sends no event
+    delivery.setBoards([b(1, 10_000)]);
+    await settle(30_000);
+    expect(calls).toEqual([undefined, [{ pin: "p1" }]]);
+    await settle(2_900);
+    expect(calls).toHaveLength(2);
+    await settle(200);
+    expect(calls).toEqual([undefined, [{ pin: "p1" }], undefined]);
     delivery.stop();
     vi.useRealTimers();
   });

@@ -493,7 +493,9 @@ The bridge is a Paseo plugin in `paseo/`.
   the bridge saw, whichever is later. It then reads the owner (`GET /api/boards/{board}`; a board without an owner is
   not flushed, nor one whose owner left idle meanwhile), calls `POST /api/boards/{board}/flush` and sends the `text`
   to the owner with `agents.ref(owner).send(text)`. When the send fails it posts the answers back with `POST /api/boards/{board}/unflush` and tries again after 30 seconds or when the status of the owner changes. An unflush
-  that fails is tried again every 30 seconds, and the board is not flushed until it worked or the board is gone. One
+  that fails is tried again every 30 seconds, and the board is not flushed until it worked or the core turned it
+  down with a 4xx (the board is gone, for one), which drops those answers. After a retried unflush the board waits
+  3 quiet seconds again. One
   send per board at a time; after a send the owner counts as busy until its status leaves `idle` (or 10 s
   passed), so a later answer can't reach it mid-turn. Agents in any other status (`running`, `initializing`,
   `error`, `closed`) and archived ones get nothing until they are idle.

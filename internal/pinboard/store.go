@@ -98,9 +98,11 @@ func Open(state string) (*Store, error) {
 }
 
 // oneBoardPerOwner mends what a core stopped in the middle of a claim left: the board it saved for the new owner and
-// the empty board of that owner, not yet deleted. Of the boards of one owner, the one with pins that changed last
-// keeps the owner; an empty one is deleted with its answer files kept, as the claim would have, and one with pins
-// (no claim leaves that) loses the owner until the next save.
+// the empty board of that owner, not yet deleted. Of the boards of one owner, one keeps the owner: a board with pins
+// before an empty one, then the one that changed last (updatedAt, in whole seconds), then the lower ID. So of two
+// empty boards changed in the same second the claimed one can be the one that goes. An empty board that loses is
+// deleted with its answer files kept, as the claim would have; one with pins (no claim leaves that) is saved without
+// the owner.
 func (s *Store) oneBoardPerOwner() {
 	owned := map[string][]*Board{}
 	for _, b := range s.boards {
@@ -119,7 +121,14 @@ func (s *Store) oneBoardPerOwner() {
 			}
 			log.Printf("pinboard: board %s has no owner now: %s owns board %s too", b.ID, owner, boards[0].ID)
 			b.Owner = ""
-			s.saved[b.ID], _ = json.Marshal(b) // a failed save must not put the owner back
+			data, err := json.MarshalIndent(b, "", "  ")
+			if err == nil {
+				s.saved[b.ID] = data // a later save that fails must not put the owner back
+				err = writeAtomic(s.boardFile(b.ID), append(data, '\n'))
+			}
+			if err != nil {
+				log.Printf("pinboard: saving board %s without its owner: %v", b.ID, err)
+			}
 		}
 	}
 }
