@@ -89,7 +89,8 @@ function BoardFrame({
   const agentIds = useRef(new Set<string>());
   agentIds.current = new Set(agents.map((a) => a.id));
   // The first board and theme go in the URL; later changes reach the loaded view as messages.
-  const [url] = useState(() => boardUrl(base, board, mode));
+  // A fresh v per mount makes the browser fetch index.html anew, past any copy cached before the core sent no-cache.
+  const [url] = useState(() => `${boardUrl(base, board, mode)}&v=${Date.now()}`);
   const openAgent = useMemo(
     () => (navigation ? (agentId: string) => navigation.openAgent({ agentId }) : undefined),
     [navigation],
