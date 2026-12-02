@@ -72,3 +72,17 @@ nix develop                  # go, gopls and nodejs
 `server/default-binary.ts` names the store path of the core. `server/default-paseo.ts` stays `paseo`, a name on
 the PATH of the daemon; where the daemon has no `paseo` on its PATH, point the setting Paseo CLI at one, or replace
 that file with the path of a paseo CLI in a copy of the package.
+
+## Releasing
+
+A release is a tag `v<version>`, with `<version>` the `version` in `claude-desktop/.claude-plugin/plugin.json`:
+set it, commit, then tag that commit and push the tag.
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+The workflow `.github/workflows/release.yml` then checks that the tag matches the version, runs `nix flake check`,
+points the plugin entry of `.claude-plugin/marketplace.json` on main at the tag (a `git-subdir` source with `ref` and
+`sha`, committed by the workflow), and makes a GitHub release with generated notes. Marketplace installs and
+`claude plugin update` see only released versions; until the first release the entry is the folder on main.

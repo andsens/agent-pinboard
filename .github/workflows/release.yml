@@ -1,0 +1,66 @@
+# A v* tag publishes: the marketplace on main points the Claude Code plugin at the tag, and a GitHub release names it.
+# The tag must equal v + the version in claude-desktop/.claude-plugin/plugin.json.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Tag matches the plugin version
+        run: |
+          version=$(jq -r .version claude-desktop/.claude-plugin/plugin.json)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::tag $TAG, but claude-desktop/.claude-plugin/plugin.json has version $version"
+            exit 1
+          fi
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+
+      - name: Flake check
+        run: nix flake check -L
+
+      - name: Point the marketplace at the tag
+        run: |
+          sha=$(git rev-parse "$TAG^{commit}")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for _ in 1 2 3; do
+            git fetch -q origin main
+            git checkout -q -B main origin/main
+            jq --arg url "https://github.com/${{ github.repository }}" --arg ref "$TAG" --arg sha "$sha" \
+              '(.plugins[] | select(.name == "agent-pinboard") | .source) =
+                 {source: "git-subdir", url: $url, path: "claude-desktop", ref: $ref, sha: $sha}' \
+              .claude-plugin/marketplace.json > marketplace.json
+            mv marketplace.json .claude-plugin/marketplace.json
+            if git diff --quiet; then
+              echo "the marketplace already points at $TAG"
+              exit 0
+            fi
+            git commit -q -m "chore: Marketplace on $TAG" .claude-plugin/marketplace.json
+            if git push -q origin main; then
+              exit 0
+            fi
+          done
+          echo "::error::could not push the marketplace change to main"
+          exit 1
+
+      - name: GitHub release
+        run: gh release create "$TAG" --verify-tag --generate-notes --title "$TAG"
