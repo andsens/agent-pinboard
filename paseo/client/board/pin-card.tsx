@@ -102,7 +102,13 @@ function IconButton({
       hitSlop={6}
       style={{ width: 26, height: 26, alignItems: "center", justifyContent: "center", opacity: disabled ? 0.45 : 1 }}
     >
-      {({ pressed }) => <ActionGlyph icon={icon} size={18} color={pressed ? activeColor : color} />}
+      {({ pressed }) => (
+        // The glyph takes no touches, so the press target stays the button: the rephrase glyph is new markup in every
+        // colour, and a target swapped out on press-in drops the press on web.
+        <View pointerEvents="none">
+          <ActionGlyph icon={icon} size={18} color={pressed ? activeColor : color} />
+        </View>
+      )}
     </Pressable>
   );
 }
