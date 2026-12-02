@@ -20,12 +20,13 @@ beads-graph plugin.
 | `client/use-host-bridge.ts` | The bridge wired to the panel |
 | `client/board-panel.tsx` | The agent panel `board`: the view for the board of that agent |
 | `client/session-pills.ts` | One composer pill per agent that owns a board, following agents and boards |
+| `client/pill-icon.tsx` | The pin icon, and the pin icon with the dot for a board with something unseen |
 | `client/settings-screen.tsx` | Settings: binary, state directory, port, core URL, checkout, paseo CLI |
 | `client/wait-for-plugin.ts` | Retrying an RPC while the plugin server starts |
 
 Surfaces (`index.client.tsx`): the composer pill "Pinboard" on each agent that owns a board opens the agent panel
-`board`; the Command Center item "Pinboard: this agent's board" does the same. The settings screen sits under
-Settings > Plugins.
+`board`; the Command Center item "Pinboard: this agent's board" does the same. The pill icon carries a dot while the
+board has a new pin or an update the user hasn't seen. The settings screen sits under Settings > Plugins.
 
 The plugin server starts the core on the first RPC, subscription or agent launch, on `127.0.0.1:8790` (setting
 Port; `0` for a free port on every start). Every interactive agent gets the MCP server `pinboard` at

@@ -249,12 +249,14 @@ async function api(req, res, url) {
       pin.answer = { ...a, revision: a.revision ?? pin.revision, at: new Date().toISOString() };
       delete pin.draft;
       delete pin.changed;
+      delete pin.unseen;
     }
     changed(b);
     return none(res);
   }
   if (what === "seen" && req.method === "POST") {
     delete pin.changed;
+    delete pin.unseen;
     changed(b);
     return none(res);
   }

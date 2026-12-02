@@ -160,9 +160,11 @@ type Pin struct {
 	Revision  int       `json:"revision"`
 	Previous  *Previous `json:"previous,omitempty"`
 	Changed   bool      `json:"changed,omitempty"`
-	Draft     *Reply    `json:"draft,omitempty"`
-	Answer    *Reply    `json:"answer,omitempty"`
-	Rephrase  *Rephrase `json:"rephrase,omitempty"`
+	// Unseen marks a new pin the view hasn't reported seen yet (never a status pin)
+	Unseen   bool      `json:"unseen,omitempty"`
+	Draft    *Reply    `json:"draft,omitempty"`
+	Answer   *Reply    `json:"answer,omitempty"`
+	Rephrase *Rephrase `json:"rephrase,omitempty"`
 }
 
 // Board JSON (contracts section 3). LastPin counts pin IDs so none is reused; FlushedAt is the time of the latest
@@ -180,11 +182,13 @@ type Board struct {
 
 // Summary is one board in GET /api/boards
 type Summary struct {
-	ID        string    `json:"id"`
-	Owner     string    `json:"owner,omitempty"`
-	Name      string    `json:"name,omitempty"`
-	Pins      int       `json:"pins"`
-	Queued    int       `json:"queued"`
+	ID     string `json:"id"`
+	Owner  string `json:"owner,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Pins   int    `json:"pins"`
+	Queued int    `json:"queued"`
+	// Unseen counts the pins without a queued answer that are new or changed and not yet seen
+	Unseen    int       `json:"unseen"`
 	UpdatedAt time.Time `json:"updatedAt"`
 	// AnsweredAt is the time of the newest queued answer; left out while nothing is queued
 	AnsweredAt *time.Time `json:"answeredAt,omitempty"`

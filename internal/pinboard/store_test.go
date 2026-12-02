@@ -584,3 +584,36 @@ func TestListAnsweredAt(t *testing.T) {
 		t.Fatalf("taken back: %+v", l[0])
 	}
 }
+
+func TestListUnseen(t *testing.T) {
+	s, _ := open(t)
+	board, p1 := pin(t, s, me, KindDecision, decision("One"))
+	_, p2 := pin(t, s, me, KindDecision, decision("Two"))
+	_, st := pin(t, s, me, KindStatus, Content{Summary: "1/5"})
+	unseen := func() int { return s.List()[0].Unseen }
+	if n := unseen(); n != 2 {
+		t.Fatalf("two new pins, the status pin left out: %d", n)
+	}
+	if b := must(s.Get(board)); !b.Pins[0].Unseen || b.Pins[0].Changed || b.Pins[2].Unseen {
+		t.Fatalf("a new pin is unseen without the highlight; a status pin never: %+v", b.Pins)
+	}
+	ok(t, s.Seen(board, p1))
+	ok(t, s.PutAnswer(board, p2, Reply{Action: "answer", Choice: "a"}))
+	if n := unseen(); n != 0 {
+		t.Fatalf("seen and answered: %d", n)
+	}
+	// an update of a status pin counts for nothing, one of an ask counts again
+	must3(s.UpdatePin(me, st, fields(t, map[string]any{"summary": "2/5"})))
+	if n := unseen(); n != 0 {
+		t.Fatalf("status update: %d", n)
+	}
+	must3(s.UpdatePin(me, p1, fields(t, map[string]any{"summary": "One, clearer"})))
+	if n := unseen(); n != 1 {
+		t.Fatalf("changed pin: %d", n)
+	}
+	// a taken-back answer is the pin as it was: seen
+	ok(t, s.DeleteAnswer(board, p2))
+	if n := unseen(); n != 1 {
+		t.Fatalf("taken back: %d", n)
+	}
+}

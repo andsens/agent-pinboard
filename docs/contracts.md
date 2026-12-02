@@ -48,6 +48,7 @@ update keeps a pin where it is.
 | `revision` | number | 1 when pinned, one more after every `pin_update` |
 | `previous` | object | after an update: `revision`, `summary`, `detail` and the kind fields as they were before the latest update; left out at revision 1 |
 | `changed` | boolean | `true` after an update the view should highlight (section 4) until the view reports it seen; left out when false |
+| `unseen` | boolean | `true` on a new pin until the view reports it seen or the user answers it; never on a status pin; left out when false. The view draws nothing for it |
 | `draft` | object | optional; what the user has typed or picked and not yet sent (section 4) |
 | `answer` | object | optional; the answer queued for the agent (section 4) |
 | `rephrase` | object | optional; `note` (text, may be empty) and `at`: the user asked for a rephrase, the agent has it, and the new wording is still to come |
@@ -213,7 +214,7 @@ and `(answered against revision <n>, now <m>)` when the pin changed after the us
 queues like any answer. The agent gets it in the answers message or with `board_take` and calls `pin_update` with the new wording. The pin lands in
 place, keeps the same ID, gets `changed: true`, and keeps the wording before in `previous`. The view highlights it until
 the user has seen it (`POST /api/boards/{board}/pins/{pin}/seen`, sent when the pin was in view while the window had
-focus, or when he answers it).
+focus, or when he answers it). A new pin is reported seen the same way, through its `unseen` flag, without a highlight.
 
 A draft whose `revision` is older than the pin is kept, marked in the view as written against the earlier wording,
 with a way to see that wording (`previous`). The same goes for a queued answer the agent updated the pin under: it
@@ -387,7 +388,7 @@ refused with `403`, for `/mcp` and for every write under `/api`.
 | Method and path | Answer |
 |---|---|
 | `GET /` | the view: the static files of the built view directory (above) |
-| `GET /api/boards` | `{"boards": [{"id", "owner", "name", "pins", "queued", "updatedAt", "answeredAt"}]}`: every board, newest update first; `pins` and `queued` counts; `answeredAt` the time of the newest queued answer, left out while none is queued |
+| `GET /api/boards` | `{"boards": [{"id", "owner", "name", "pins", "queued", "unseen", "updatedAt", "answeredAt"}]}`: every board, newest update first; `pins` and `queued` counts; `unseen` the count of pins without a queued answer that are `changed` or `unseen`; `answeredAt` the time of the newest queued answer, left out while none is queued |
 | `GET /api/boards/{board}` | Board JSON; `404` for an unknown board |
 | `DELETE /api/boards/{board}` | deletes the board with the board file and attachments; `204` |
 | `PUT /api/boards/{board}/owner` | `{"agent": "<agent ID>"}`: claim or transfer (section 3); `{"agent": null}` leaves it without an owner; `200` and Board JSON, `409` when that agent owns another board with pins |
@@ -395,7 +396,7 @@ refused with `403`, for `/mcp` and for every write under `/api`.
 | `DELETE /api/boards/{board}/pins/{pin}/draft` | drops the draft; `204` |
 | `PUT /api/boards/{board}/pins/{pin}/answer` | an answer without `at` (section 4); queues it, replacing a queued one, and clears the draft; `204`. `400` for an action the kind doesn't take, a choice that isn't an option, `choice` on a pin with `multiple` or `choices` on one without, more choices than `maxChoices`, or a cap |
 | `DELETE /api/boards/{board}/pins/{pin}/answer` | takes the queued answer back and makes it the draft again; `204` |
-| `POST /api/boards/{board}/pins/{pin}/seen` | clears `changed`; `204` |
+| `POST /api/boards/{board}/pins/{pin}/seen` | clears `changed` and `unseen`; `204` |
 | `GET /api/boards/{board}/attachments/{pin}/{n}` | the image of that attachment, with the matching content type |
 | `POST /api/boards/{board}/flush` | takes the queue out (section 4): `{"text": "…", "answers": [<as in board_take>]}`; `answers` empty and `text` empty when nothing was queued |
 | `POST /api/boards/{board}/unflush` | `{"answers": [<as flush gave them>]}`: puts answers of the latest flush back after a send failed, bringing back pins the flush took off, for pins without a newer answer; `{"restored": <n>}` |
@@ -533,7 +534,10 @@ follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.
   passes it on with `PUT /api/boards/{board}/owner`, and sets the label back when the core refuses. Labels found when
   the bridge starts are not transfers: there the core wins.
 - **Pill**: a composer pill labelled "Pinboard" on every agent that owns a board, without counts (the user: "The
-  pinboards don't need numbers, and any extra detail seems to be lost anyways."). A press opens the agent panel `board`, which shows the view for the
+  pinboards don't need numbers, and any extra detail seems to be lost anyways."). While the board has something
+  unseen (`unseen` above 0 in the board list: a new pin or a highlighted update) the pin icon of the pill carries a
+  small dot in the accent colour (bd-dkvlu.17). The SDK pill (0.18) has no badge, so the dot is drawn by a component
+  icon (`client/pill-icon.tsx`). A press opens the agent panel `board`, which shows the view for the
   board of that agent; when the agent comes to own another board while the panel is open, the panel sends `board`.
 - **Delivery** (implicit Go, bd-dkvlu.11): the bridge follows the status of every agent (the agent list of the
   daemon) and the boards. A board with queued answers goes to its owner when the owner is `idle` and the board has had

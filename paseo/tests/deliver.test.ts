@@ -229,14 +229,14 @@ describe("boards", () => {
     expect(
       parseBoards({
         boards: [
-          { id: "b-1", owner: "a1", name: "x", pins: 3, queued: 1, updatedAt: "…" },
-          { id: "b-2", owner: "", pins: 0, queued: 0 },
+          { id: "b-1", owner: "a1", name: "x", pins: 3, queued: 1, unseen: 2, updatedAt: "…" },
+          { id: "b-2", owner: "", pins: 0, queued: 0, unseen: 0 },
           { owner: "a3" },
           null,
         ],
       }),
     ).toEqual([
-      { id: "b-1", owner: "a1", name: "x", pins: 3, queued: 1 },
+      { id: "b-1", owner: "a1", name: "x", pins: 3, queued: 1, unseen: 2 },
       { id: "b-2", pins: 0, queued: 0 },
     ]);
     expect(parseBoards({})).toEqual([]);

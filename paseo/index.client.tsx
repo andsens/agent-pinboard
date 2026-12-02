@@ -1,11 +1,13 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { BoardPanel } from "./client/board-panel";
-import { BoardPills, followAgents, pillText } from "./client/session-pills";
+import { ICON, PinWithDot } from "./client/pill-icon";
+import { BoardPills, type PillTarget, followAgents, pillText } from "./client/session-pills";
 import { SettingsScreen } from "./client/settings-screen";
 import { waitForPlugin } from "./client/wait-for-plugin";
 import { BOARD_PANEL, boardsSubscription, coreUrlRpc } from "./shared/contracts";
 
-const ICON = "Pin";
+/** What a pill shows: the label, and the pin icon with a dot while the board has something new. */
+const pillLook = (target: PillTarget) => ({ ...pillText(target), icon: target.unseen ? PinWithDot : ICON });
 
 export default function contribute(client: PluginClientContext) {
   client.addSettingsScreen({ id: "pinboard", title: "Pinboard", icon: ICON, Component: SettingsScreen });
@@ -27,10 +29,10 @@ export default function contribute(client: PluginClientContext) {
       id: "pinboard",
       workspaceId: target.workspaceId,
       agentId: target.agentId,
-      button: { ...pillText(target), icon: ICON, behavior: { kind: "action", onPress: open } },
+      button: { ...pillLook(target), behavior: { kind: "action", onPress: open } },
     });
     return {
-      update: (next) => registration.update(pillText(next)),
+      update: (next) => registration.update(pillLook(next)),
       remove: () => registration.remove(),
     };
   });

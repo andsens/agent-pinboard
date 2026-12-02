@@ -13,11 +13,13 @@ export interface PillTarget {
   readonly agentId: string;
   readonly workspaceId: string;
   readonly board: string;
+  /** The board has pins or changes the user hasn't seen: the pill shows a dot. */
+  readonly unseen: boolean;
 }
 
 /** The label and title of a pill: just "Pinboard", without counts (the user, bd-dkvlu.12). */
-export function pillText(target: Pick<PillTarget, "board">): { label: string; title: string } {
-  return { label: "Pinboard", title: `Board ${target.board}` };
+export function pillText(target: Pick<PillTarget, "board" | "unseen">): { label: string; title: string } {
+  return { label: "Pinboard", title: target.unseen ? `Board ${target.board}, something new` : `Board ${target.board}` };
 }
 
 export interface Pill {
@@ -75,7 +77,7 @@ export class BoardPills {
     for (const b of this.boards) {
       const workspaceId = b.owner ? this.agents.get(b.owner) : null;
       if (!b.owner || !workspaceId) continue;
-      want.set(b.owner, { agentId: b.owner, workspaceId, board: b.id });
+      want.set(b.owner, { agentId: b.owner, workspaceId, board: b.id, unseen: (b.unseen ?? 0) > 0 });
     }
     for (const [agentId, current] of [...this.pills]) {
       const next = want.get(agentId);

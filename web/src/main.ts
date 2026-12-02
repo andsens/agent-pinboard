@@ -25,7 +25,10 @@ const redrafting = new Set<string>();
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const ui = new Map<string, Set<string>>();
 /** The rendered element of each pin and the state it was rendered from. */
-const rendered = new Map<string, { el: HTMLElement; sig: string }>();
+const rendered = new Map<string, { el: HTMLElement; sig: string; report: boolean }>();
+
+/** A pin the view reports seen: changed, or new (section 4). */
+const toReport = (pin: Pin): boolean => !!(pin.changed || pin.unseen);
 
 // Theme: the URL, then the host, else the browser.
 const themeParam = params.get("theme");
@@ -117,7 +120,7 @@ function send(pin: Pin, action: Action, from?: Draft): void {
   act(async () => {
     await api.putAnswer(id, pin.id, answer);
     local.delete(pin.id);
-    if (pin.changed) await api.seen(id, pin.id);
+    if (toReport(pin)) await api.seen(id, pin.id);
   });
 }
 
@@ -130,7 +133,7 @@ function showError(e: unknown): void {
   render();
 }
 
-// Seen (section 4): a changed pin that was in view while the window had focus, for a second.
+// Seen (section 4): a changed or new pin that was in view while the window had focus, for a second.
 const seenTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const observer = new IntersectionObserver(
   (entries) => {
@@ -154,11 +157,12 @@ function markSeen(id: string): void {
 }
 window.addEventListener("focus", () => {
   // Re-observe so pins already in view count from now.
-  for (const { el } of rendered.values()) if (el.classList.contains("changed")) (observer.unobserve(el), observer.observe(el));
+  for (const { el, report } of rendered.values()) if (report) (observer.unobserve(el), observer.observe(el));
 });
 
 function signature(pin: Pin): string {
-  const { draft, ...rest } = pin;
+  // `unseen` draws nothing; clearing it must not rebuild the pin (a free-form frame would reload).
+  const { draft, unseen: _unseen, ...rest } = pin;
   const d = local.has(pin.id) ? local.get(pin.id) : draft;
   // A free-form frame keeps its own state and hears the theme by message: a draft it saved, or a new theme, must not
   // rebuild it. Only the revision of the draft shows outside the frame.
@@ -185,8 +189,9 @@ function renderPinInPlace(pin: Pin, force = false): HTMLElement {
       if (box && sel) box.setSelectionRange(sel[0] ?? null, sel[1] ?? null);
     }
   }
-  if (pin.changed) observer.observe(el);
-  rendered.set(pin.id, { el, sig });
+  const report = toReport(pin);
+  if (report) observer.observe(el);
+  rendered.set(pin.id, { el, sig, report });
   return el;
 }
 

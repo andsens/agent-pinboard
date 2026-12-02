@@ -226,6 +226,9 @@ func (s *Store) List() []Summary {
 	for _, b := range s.boards {
 		sum := Summary{ID: b.ID, Owner: b.Owner, Name: b.Name, Pins: len(b.Pins), UpdatedAt: b.UpdatedAt}
 		for _, p := range b.Pins {
+			if p.Answer == nil && (p.Changed || p.Unseen) {
+				sum.Unseen++
+			}
 			if p.Answer != nil {
 				sum.Queued++
 				if at := p.Answer.At; at != nil && (sum.AnsweredAt == nil || at.After(*sum.AnsweredAt)) {
@@ -377,7 +380,7 @@ func (s *Store) AddPin(agent, kind string, c Content, name string) (board, pin s
 	now := s.Now()
 	b.Pins = append(b.Pins, &Pin{
 		ID: id, Kind: kind, Content: c, From: From{Agent: agent, Name: name},
-		CreatedAt: now, UpdatedAt: now, Revision: 1,
+		CreatedAt: now, UpdatedAt: now, Revision: 1, Unseen: kind != KindStatus,
 	})
 	return b.ID, id, s.changed(b, created)
 }
@@ -760,6 +763,7 @@ func (s *Store) PutAnswer(board, pin string, r Reply) error {
 	p.Answer = &r
 	p.Draft = nil
 	p.Changed = false
+	p.Unseen = false
 	return s.changed(b, false)
 }
 
@@ -780,7 +784,7 @@ func (s *Store) DeleteAnswer(board, pin string) error {
 	return s.changed(b, false)
 }
 
-// Seen clears the highlight of a pin
+// Seen clears the highlight of a pin and marks a new pin seen
 func (s *Store) Seen(board, pin string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -788,10 +792,11 @@ func (s *Store) Seen(board, pin string) error {
 	if err != nil {
 		return err
 	}
-	if !p.Changed {
+	if !p.Changed && !p.Unseen {
 		return nil
 	}
 	p.Changed = false
+	p.Unseen = false
 	return s.changed(b, false)
 }
 

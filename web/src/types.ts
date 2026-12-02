@@ -81,6 +81,8 @@ export interface Pin extends Wording {
   revision: number;
   previous?: Wording & { revision: number };
   changed?: boolean;
+  /** a new pin not reported seen yet */
+  unseen?: boolean;
   draft?: Draft;
   answer?: Answer;
   rephrase?: { note?: string; at: string };

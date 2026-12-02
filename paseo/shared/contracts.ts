@@ -20,6 +20,8 @@ export const BoardSummarySchema = z.object({
   name: z.string().optional(),
   pins: z.number(),
   queued: z.number(),
+  /** Pins without a queued answer that are new or changed and the user hasn't seen; left out when none. */
+  unseen: z.number().optional(),
   /** The time of the newest queued answer (RFC 3339); left out while nothing is queued. */
   answeredAt: z.string().optional(),
 });

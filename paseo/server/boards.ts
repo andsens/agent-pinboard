@@ -15,12 +15,14 @@ export function parseBoards(body: unknown): BoardSummary[] {
     const owner = typeof b.owner === "string" && b.owner.trim() ? b.owner.trim() : undefined;
     const name = typeof b.name === "string" && b.name ? b.name : undefined;
     const answeredAt = typeof b.answeredAt === "string" && b.answeredAt ? b.answeredAt : undefined;
+    const unseen = typeof b.unseen === "number" && b.unseen > 0 ? b.unseen : 0;
     out.push({
       id: b.id,
       ...(owner ? { owner } : {}),
       ...(name ? { name } : {}),
       pins: typeof b.pins === "number" ? b.pins : 0,
       queued: typeof b.queued === "number" ? b.queued : 0,
+      ...(unseen ? { unseen } : {}),
       ...(answeredAt ? { answeredAt } : {}),
     });
   }
