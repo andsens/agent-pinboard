@@ -1,18 +1,16 @@
-# Releases the head of main as v<version>, run by hand: gh workflow run release.yml -f version=v<version>
-# It writes the version into the Paseo plugin (paseo/server/version.ts) and points the marketplace at a commit of its
-# own with the Claude Code plugin and its cores (outside main, without a parent, tagged release-<tag>), commits both on
-# main, tags that commit v<version>, makes a GitHub release with the cores as assets (scripts/bundle-plugins.sh) and
-# fast-forwards the default branch stable to the tag. A Paseo plugin installed from stable downloads the core of its
-# version from that release. The tag is the only version: plugin.json carries none, so Claude Code takes the pinned
-# commit as the version.
+# Releases a tag v<version> pushed on a commit of main: git tag v<version> && git push origin v<version>
+# It bundles the Claude Code plugin with its cores into a commit of its own (outside main, without a parent, tagged
+# release-<tag>), makes a GitHub release of the tag with the cores as assets (scripts/bundle-plugins.sh), and points
+# the default branch stable at a commit on top of the tag that writes the version into the Paseo plugin
+# (paseo/server/version.ts) and points the marketplace at the bundle commit. That commit merges the previous stable,
+# so stable fast-forwards from release to release, and main stays untouched. A Paseo plugin installed from stable
+# downloads the core of its version from that release. The tag is the only version: plugin.json carries none, so
+# Claude Code takes the pinned commit as the version.
 name: Release
 
 on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: "The tag of the release, v<major>.<minor>.<patch>"
-        required: true
+  push:
+    tags: ["v*"]
 
 permissions:
   contents: write
@@ -24,29 +22,22 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
     env:
-      TAG: ${{ inputs.version }}
+      TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
           fetch-depth: 0
 
-      - name: Check the version
+      - name: Check the tag
         run: |
           if [[ ! $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::$TAG is no version v<major>.<minor>.<patch>"
             exit 1
           fi
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
-            echo "::error::the tag $TAG exists already"
-            exit 1
-          fi
-          # stable has to fast-forward to the release, so main has to contain it
-          if git ls-remote --exit-code --heads origin stable >/dev/null && ! git merge-base --is-ancestor origin/stable HEAD; then
-            echo "::error::stable has commits that main lacks"
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$TAG is on a commit that main lacks"
             exit 1
           fi
 
@@ -68,7 +59,7 @@ jobs:
             GIT_INDEX_FILE="$RUNNER_TEMP/bundle.index" git write-tree)
           bundle=$(git commit-tree "$tree" -m "Release $TAG: the Claude Code plugin with its cores, from $base")
 
-          # On main: the version of the Paseo plugin and the marketplace on the bundle commit
+          # On top of the tag, for stable: the version of the Paseo plugin and the marketplace on the bundle commit
           sed -i "s/^export const VERSION: string | null = .*;\$/export const VERSION: string | null = \"$TAG\";/" paseo/server/version.ts
           grep -qF "= \"$TAG\";" paseo/server/version.ts
           jq --arg url "https://github.com/${{ github.repository }}" --arg ref "release-$TAG" --arg sha "$bundle" \
@@ -76,13 +67,17 @@ jobs:
                {source: "git-subdir", url: $url, path: "claude-desktop", ref: $ref, sha: $sha}' \
             .claude-plugin/marketplace.json > marketplace.json
           mv marketplace.json .claude-plugin/marketplace.json
-          git commit -q -m "chore: Release $TAG" paseo/server/version.ts .claude-plugin/marketplace.json
-          git tag "$TAG"
-          # Fails when main moved since the checkout; run the workflow again then
-          git push -q --atomic origin HEAD:refs/heads/main "refs/tags/$TAG" "$bundle:refs/tags/release-$TAG"
+          git add paseo/server/version.ts .claude-plugin/marketplace.json
+          # A merge of the tag and the previous stable with the tree of the tag plus these two files, so stable
+          # fast-forwards from release to release while main stays untouched
+          parents=(-p HEAD)
+          if git rev-parse -q --verify origin/stable >/dev/null; then parents+=(-p origin/stable); fi
+          stable=$(git commit-tree "$(git write-tree)" "${parents[@]}" -m "chore: Release $TAG")
+          git push -q origin "$bundle:refs/tags/release-$TAG"
+          echo "STABLE=$stable" >> "$GITHUB_ENV"
 
       - name: GitHub release
         run: gh release create "$TAG" --verify-tag --generate-notes --title "$TAG" "$RUNNER_TEMP"/bundle/assets/*
 
-      - name: Fast-forward stable
-        run: git push -q origin HEAD:refs/heads/stable
+      - name: Point stable at the release
+        run: git push -q origin "$STABLE:refs/heads/stable"

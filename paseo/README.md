@@ -114,10 +114,11 @@ A Paseo without Nix installs the plugin from GitHub:
 paseo plugin install github:andsens/pinboard:paseo
 ```
 
-Paseo clones the repository, checks out the default branch `stable` (or the `--ref` given, such as a tag `v0.2.0`)
-and registers `paseo/` of that checkout as the plugin folder, `$PASEO_HOME/plugins/<id>/<uuid>/checkout/paseo`. It
-compiles the TypeScript itself and runs no `npm install`, as the manifest has no `build` commands. `paseo plugin
-update` moves to the head of `stable`, which each release fast-forwards to its tag (docs/development.md, Releasing).
+Paseo clones the repository, checks out the default branch `stable` and registers `paseo/` of that checkout as the
+plugin folder, `$PASEO_HOME/plugins/<id>/<uuid>/checkout/paseo`. It compiles the TypeScript itself and runs no
+`npm install`, as the manifest has no `build` commands. `paseo plugin update` moves to the head of `stable`, which
+each release moves to a commit on top of its tag (docs/development.md, Releasing). Only those commits carry a
+version, so an install with `--ref` of a tag has none and downloads no core.
 
 Paseo tells a plugin neither the folder nor the ID it runs under, so the plugin looks itself up in the daemon config
 (`$PASEO_HOME/config.json`, default `~/.paseo`) among the enabled plugins with the manifest ID `pinboard`. A
