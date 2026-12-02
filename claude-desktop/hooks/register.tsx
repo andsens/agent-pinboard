@@ -835,10 +835,12 @@ export const register: Register = (on, options) => {
     // isPlaced says some surface draws the pane, not the one the command came from: the phone app draws none, and
     // still heard "opened" while the desktop app held it (the user, 2026-12-02: "lol. No it didn't").
     const { isPlaced } = await openPane($)
+    // Which apps draw this session's plugin UI at all: a phone that never attached to draw is not among them.
+    const surfaces = (await $.session.surfaces()).join(', ') || 'none'
     return {
       text: isPlaced
-        ? 'Pinboard pane opened in the apps that draw panes (the desktop app, a terminal in fullscreen); the phone app draws none.'
-        : 'No app attached draws the Pinboard pane right now.',
+        ? `Pinboard pane opened in the apps that draw panes (the desktop app, a terminal in fullscreen); the phone app draws none. Drawing this session: ${surfaces}.`
+        : `No app attached draws the Pinboard pane right now. Drawing this session: ${surfaces}.`,
     }
   })
 
