@@ -5,29 +5,22 @@ bridge (`docs/contracts.md`, section 9) for sessions in Claude Code, the desktop
 
 The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, its skill `pinboard:pinboard`).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../docs/images/claude-desktop-dark.png">
-  <img src="../docs/images/claude-desktop-light.png" alt="A Claude Code session in the desktop app: the chat on the left with the Pinboard band above the prompt, the board of the session in the browser pane on the right" width="900">
-</picture>
-
 | Path | What |
 |---|---|
-| `.claude-plugin/plugin.json` | The manifest, with the settings: binary, port, view directory |
-| `hooks/register.tsx` | The bridge: core, tools, delivery, the band |
+| `.claude-plugin/plugin.json` | The manifest, with the settings: binary, port |
+| `hooks/register.tsx` | The bridge: core, tools, delivery, the band and the pane |
 | `types/index.d.ts` | The plugin state the band and the pane read: the board of the session, what the pane unfolded |
 | `tests/pane.test.tsx` | The pane against a mocked core: `claude plugin test claude-desktop` |
 | `skills/pinboard/SKILL.md` | The server instructions as a skill, verbatim (`internal/server/server_test.go` checks) |
 
 What it does:
 
-- **Core**: at session start, when nothing answers on `127.0.0.1:48790` (setting Port), it starts
-  `pinboard serve --listen 127.0.0.1:<port> --detach`, with a further `--listen` for each of the setting Extra
-  addresses and `--public-url` for the setting Public URL, which the Browser and Open in browser buttons use too.
-  The core detaches itself (a session of its own; on Windows, no console), so it outlives the session and other sessions share it, with its output in `core.log` in its
-  state directory. The binary is the setting Binary when set (the Nix package sets it to its own core); else the one a
-  release bundles in this folder for the platform, `cores/<os>-<arch>/pinboard[.exe]` with the view in `web/`
-  (`$CLAUDE_PLUGIN_ROOT`, from `$.process.hookEnv()`); else `pinboard` on the PATH. The setting View directory
-  adds `--web`. A core that stops answering for 5 seconds is started again, at most every 30 seconds.
+- **Core**: at session start, when nothing answers on `127.0.0.1:48790` (setting Port), it starts `pinboard serve
+  --listen 127.0.0.1:<port> --detach`. The core detaches itself (a session of its own; on Windows, no console), so it
+  outlives the session and other sessions share it, with its output in `core.log` in its state directory. The binary is
+  the setting Binary when set (the Nix package sets it to its own core); else the one a release bundles in this folder
+  for the platform, `cores/<os>-<arch>/pinboard[.exe]` (`$CLAUDE_PLUGIN_ROOT`, from `$.process.hookEnv()`); else
+  `pinboard` on the PATH. A core that stops answering for 5 seconds is started again, at most every 30 seconds.
 - **Tools**: in place of an MCP server entry, the plugin reads `initialize` and `tools/list` from
   `<core>/mcp?agent=<session ID>` and registers each tool as `mcp__pinboard__<tool>`, answering the calls by
   forwarding them to the core with the same address, with only the properties of the input schema of the tool (the
@@ -40,24 +33,19 @@ What it does:
 - **Delivery** (implicit Go): every second it reads `GET /api/boards` and finds the board the session owns. When the
   session runs no turn and the board has had no answer change for 3 seconds, it flushes the queue and submits the text
   as a prompt, which starts a turn of its own. When the submit fails it unflushes and tries again after 30 seconds.
-- **Band**: above the prompt, while the session owns a board: "Pinboard", a dot while something on the board is
-  unseen, the number of queued answers, Open, which opens the pane, and Browser, which loads the web view in the
-  desktop app's browser pane through the `Claude_Browser` MCP server and brings the pane into view through the app's
-  `ccd_view` server (the app shows the pane by itself only for the model's own call). A plugin can't draw an
-  `http://` link on the desktop surface or embed the view, hence the browser pane. Where loading fails, Browser says
-  why in a toast and copies the URL.
-- **Pane**: the board drawn with the elements of the plugin API, beside the chat (the desktop app, the terminal in
-  fullscreen) or above the prompt, opened from the band or with `/pinboard-pane`. The same regions as the view: critical
-  pins, then the other pins in board order, then status pins newest update first with Clear all. Each pin has its
-  summary with the badge and markers, options as buttons (ticks with `multiple`, sent with Send), a text field,
-  the paste box and command of a task, folded details (markdown), attachments (diffs and text as code) and earlier
-  wording, and the actions of the kind; a queued pin shows its action and Take back. Typing is saved as the draft on
-  the next poll tick. The board is read again whenever its `updatedAt` in the board list moves, and after every
-  write. As a minimized widget in the desktop app it shows the name and the counts. What the elements can't draw
-  goes to the browser pane: image attachments (desktop has no image element) and free-form pins (no DOM for the
-  sandboxed frame), each with an Open in browser button. Not like the view: pins are reported seen when the user
-  acts in the pane rather than when they scroll into view, and a pin that leaves the board goes at once instead of
-  fading for 2 seconds.
+- **Band**: above the prompt, while the session owns a board: "Pinboard", a dot while something on the board is unseen,
+  the number of queued answers, and Open on the right, which opens the pane.
+- **Pane**: the board, drawn with the elements of the plugin API beside the chat (the desktop app, the terminal in
+  fullscreen) or above the prompt, opened from the band or with `/pinboard-pane`; there is no browser view. Critical
+  pins come first, then the other pins in board order, then status pins newest update first with Clear all. Each pin is
+  a card with a border in the colour of its kind: its summary with the badge and markers and its actions as glyphs on
+  the right (✓ send, done or approve, ↻ rephrase, ✕ dismiss or reject, ↶ take a queued answer back), options as buttons
+  (ticks with `multiple`, sent with ✓), a text field, the paste box and command of a task, folded details (markdown),
+  attachments (diffs and text as code) and earlier wording. Typing is saved as the draft on the next poll tick without
+  drawing the pane again. The board is read again whenever its `updatedAt` in the board list moves, and after every
+  write. As a minimized widget in the desktop app it shows the name and the counts. What the elements can't draw is
+  named and left out: an image attachment shows its name and size, and a free-form pin its summary and actions, its HTML
+  undrawn. Pins are reported seen when the user acts in the pane, and a pin that leaves the board goes at once.
 
 - **Board name**: as section 9 has the Paseo bridge do, the board is named after the session: every 10 seconds the
   plugin reads the session title and, when it differs from the board name, puts it with `PUT /api/boards/{board}/name`,
@@ -92,7 +80,7 @@ sessions too.
 
 A release brings the core for Linux, macOS and Windows, each on x86 and arm, so nothing else needs installing. The
 binaries are not signed: macOS may quarantine the core and Windows SmartScreen may warn about it. The settings
-(Binary, Port, View directory and the rest) keep their defaults until `/plugin configure pinboard@pinboard`.
+(Binary and Port) keep their defaults until `/plugin configure pinboard@pinboard`.
 
 Third-party marketplaces don't update by themselves: turn on auto-update for `pinboard` in `/plugin` > Marketplaces,
 or update with `claude plugin update pinboard@pinboard`, then `/reload-plugins`.
@@ -113,10 +101,9 @@ git clone https://github.com/andsens/pinboard
 ```
 
 A checkout bundles no core: the plugin starts `pinboard` from the PATH, or the one the setting Binary names. Build it
-with `nix build .#pinboard` in the checkout, which puts the view beside it, or with `go build` and the view from `npm
---prefix web ci && npm --prefix web run build`, with the setting View directory set to `<checkout>/web/dist`. A session
-in a terminal reloads the module after every save; the desktop app's sessions do so with
-`CLAUDE_CODE_PLUGIN_DIR_WATCH=1` set the same way as `CLAUDE_CODE_PLUGIN_DIRS`.
+with `nix build .#pinboard` in the checkout, or with `go build` (`CGO_ENABLED=0` on NixOS). A session in a terminal
+reloads the module after every save; the desktop app's sessions do so with `CLAUDE_CODE_PLUGIN_DIR_WATCH=1` set the same
+way as `CLAUDE_CODE_PLUGIN_DIRS`.
 
 ## Developing
 

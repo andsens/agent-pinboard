@@ -42,13 +42,8 @@ type McpContent = { type: string; text?: string }
 // Module state: starts over on a reload, which is fine, since everything is read again from the core.
 const live = {
   core: 'http://127.0.0.1:48790',
-  // The setting Public URL, without a trailing slash: the core in what the user opens; empty for live.core
-  publicUrl: '',
-  // The setting Extra addresses: more --listen addresses for a core this plugin starts
-  listen: [] as string[],
   // The setting Binary; empty to find the core (resolveCore)
   binary: '',
-  web: '',
   sessionId: '',
   // The tools of the core, registered under this plugin once the core answered, each with the names of the
   // properties of its input schema: tool.call mixes engine fields (tool_use_id, the agent loop) into the input.
@@ -125,21 +120,7 @@ async function nameBoard($: EngineInterface, row: BoardRow, now: number) {
 function configure(options: PluginOptions) {
   const port = typeof options.port === 'number' ? options.port : 48790
   live.core = `http://127.0.0.1:${port}`
-  live.publicUrl = typeof options.publicUrl === 'string' ? options.publicUrl.trim().replace(/\/+$/, '') : ''
-  live.listen =
-    typeof options.listen === 'string'
-      ? options.listen
-          .split(/[\s,]+/)
-          .filter(a => a !== '')
-          .map(a => (/^(\[[^\]]*\]|[^:]*):\d+$/.test(a) ? a : `${a}:${port}`))
-      : []
   if (typeof options.binary === 'string' && options.binary !== '') live.binary = options.binary
-  if (typeof options.web === 'string') live.web = options.web
-}
-
-// The core in what the user opens: the Public URL setting, else the loopback address
-function viewBase(): string {
-  return live.publicUrl || live.core
 }
 
 async function coreUp($: EngineInterface): Promise<boolean> {
@@ -161,22 +142,21 @@ function platform(sysname: string, machine: string): { os: string; arch: string;
 }
 
 // The core to start: the setting Binary when set (the Nix package sets it to its own core), else the one a release
-// bundles in this plugin's folder for this platform, else pinboard on the PATH. A bundled core gets the view
-// bundled beside it.
-async function resolveCore($: EngineInterface): Promise<{ binary: string; web: string }> {
-  if (live.binary !== '') return { binary: live.binary, web: live.web }
+// bundles in this plugin's folder for this platform, else pinboard on the PATH.
+async function resolveCore($: EngineInterface): Promise<string> {
+  if (live.binary !== '') return live.binary
   try {
     const root = (await $.process.hookEnv()).CLAUDE_PLUGIN_ROOT
     const machine = await $.session.machine()
     const p = platform(machine.sysname, machine.machine)
     if (root && p) {
       const binary = `${root}/cores/${p.os}-${p.arch}/pinboard${p.exe}`
-      if ((await $.fs.stat(binary)).kind === 'file') return { binary, web: live.web || `${root}/web` }
+      if ((await $.fs.stat(binary)).kind === 'file') return binary
     }
   } catch {
     // No bundled core: a plugin from the repository rather than a release.
   }
-  return { binary: 'pinboard', web: live.web }
+  return 'pinboard'
 }
 
 // Starts `pinboard serve --detach`: the core detaches itself (a session of its own; on Windows, no console)
@@ -184,17 +164,8 @@ async function resolveCore($: EngineInterface): Promise<{ binary: string; web: s
 async function startCore($: EngineInterface): Promise<boolean> {
   live.startedAt = await $.clock.now()
   const listen = live.core.replace(/^http:\/\//, '')
-  const { binary, web } = await resolveCore($)
-  const argv = [
-    binary,
-    'serve',
-    '--listen',
-    listen,
-    ...live.listen.flatMap(a => ['--listen', a]),
-    ...(live.publicUrl ? ['--public-url', live.publicUrl] : []),
-    '--detach',
-    ...(web ? ['--web', web] : []),
-  ]
+  const binary = await resolveCore($)
+  const argv = [binary, 'serve', '--listen', listen, '--detach']
   try {
     const res = await $.process.run(argv)
     if (res.exitCode !== 0) {
@@ -444,38 +415,10 @@ async function openPane($: EngineInterface) {
   return $.ui.open({ id: PANE, title: PANE_TITLE })
 }
 
-// Opens the board in the desktop app's browser pane. A mod can't draw an http:// link on the desktop surface,
-// so it asks the Claude_Browser server to load the board, then the app's ccd_view server to show the pane: the app
-// brings the pane into view for the model's own preview_start, not for one a plugin makes. Where loading fails, the
-// toast says why and the URL goes to the clipboard, the toast first, since a copy can fail on its own.
-async function openBoard($: EngineInterface, url: string, surface: string) {
-  let why: string
-  try {
-    const res = await $.mcp.call('Claude_Browser', 'preview_start', { url })
-    if (!res.isError) {
-      try {
-        await $.mcp.call('ccd_view', 'show_pane', { pane: 'preview' })
-      } catch {
-        // Loaded but not shown: the Browser pane holds the board once the user opens it.
-      }
-      return
-    }
-    why = JSON.stringify(res.content).slice(0, 200)
-  } catch (err) {
-    why = String(err).slice(0, 200)
-  }
-  $.ui.toast(`Pinboard: the browser pane refused (${why}). Open ${url} by hand`)
-  try {
-    await $.ui.copy({ text: url, surface: surface as never })
-  } catch {
-    // The toast has the URL.
-  }
-}
-
 // ---- The pane: the board drawn natively (docs/contracts.md section 7, View URL, as far as the elements go) ----
 
 type El = ElementTable
-type Ctx = { el: El; folds: Folds; now: number; url: string; surface: string }
+type Ctx = { el: El; folds: Folds; now: number; surface: string }
 
 // The coloured left edge that tells the kind.
 const KIND_COLOR: Record<Pin['kind'], string> = {
@@ -599,7 +542,7 @@ function actions($: EngineInterface, c: Ctx, pin: Pin) {
       if (pin.draft?.value !== undefined) {
         buttons.push(icon('send', '✓', 'Send', () => answer($, pin, 'answer', { value: pin.draft?.value })))
       }
-      buttons.push(icon('browser', '↗', 'Open in browser', () => openBoard($, c.url, c.surface)), rephrase, dismiss)
+      buttons.push(rephrase, dismiss)
       break
   }
   return (
@@ -754,17 +697,13 @@ function extras($: EngineInterface, c: Ctx, pin: Pin) {
   const body = []
   if (f.detail && pin.detail) body.push(<Markdown text={pin.detail} />)
   if (f.attachments) {
-    ;(pin.attachments ?? []).forEach((a, n) => {
+    ;(pin.attachments ?? []).forEach(a => {
       body.push(<Text weight="semibold">{a.name}</Text>)
       if (a.type === 'diff') body.push(<Code source={a.content ?? ''} format="diff" />)
       else if (a.type === 'text') body.push(<Code source={a.content ?? ''} path={a.name} />)
       else {
-        body.push(
-          <Box flexDirection="row" gap="xs">
-            <Text dimColor>image, {size(a.size ?? 0)}</Text>
-            <Button key={`${pin.id}-img-${n}`} label="Open in browser" dimColor onPress={p => openBoard($, c.url, p.surface)} />
-          </Box>,
-        )
+        // No surface element draws it here: the name and the size tell the user it is there.
+        body.push(<Text dimColor>image, {size(a.size ?? 0)}</Text>)
       }
     })
   }
@@ -786,7 +725,7 @@ function extras($: EngineInterface, c: Ctx, pin: Pin) {
 }
 
 function pinCard($: EngineInterface, c: Ctx, pin: Pin) {
-  const { Box, Text } = c.el
+  const { Box } = c.el
   return (
     // A card of its own, its border in the colour of the kind: the border tells the kind and keeps it apart from the
     // next card.
@@ -832,14 +771,11 @@ function boardPane($: EngineInterface, c: Ctx, data: Board, error: string, place
   const clearable = status.filter(p => !p.answer)
   return (
     <Box flexDirection="column" gap="md">
-      <Box flexDirection="row" justifyContent="space-between" gap={1}>
-        <Box flexDirection="column" flexShrink={1}>
-          <Text weight="semibold" wrap="end">
-            {data.name ?? data.id}
-          </Text>
-          <Text dimColor>{counts}</Text>
-        </Box>
-        <Button key="browser" label="Browser" dimColor onPress={p => openBoard($, c.url, p.surface)} />
+      <Box flexDirection="column">
+        <Text weight="semibold" wrap="end">
+          {data.name ?? data.id}
+        </Text>
+        <Text dimColor>{counts}</Text>
       </Box>
       {error ? <Text color="error">{error}</Text> : null}
       {critical.map(p => pinCard($, c, p))}
@@ -906,7 +842,6 @@ export const register: Register = (on, options) => {
       el,
       folds: await read($, folds),
       now: await $.clock.now(),
-      url: `${viewBase()}/?board=${data.id}`,
       surface: e.surface,
     }
     return boardPane($, c, data, await read($, paneError), e.props.placement)
@@ -940,19 +875,17 @@ export const register: Register = (on, options) => {
     if (view === null) return next(e)
 
     const { Box, Button, Text } = $.ui.resolve(e)
-    const url = `${viewBase()}/?board=${view.id}`
 
     return (
-      // The buttons on the right, so the counts coming and going never move them.
+      // Open on the right, so the counts coming and going never move it.
       <Box flexDirection="row" justifyContent="space-between" gap={1}>
         <Box flexDirection="row" flexShrink={1}>
           <Text>Pinboard</Text>
           {view.unseen > 0 ? <Text color="warning"> ●</Text> : null}
           {view.queued > 0 ? <Text dimColor> {view.queued} queued</Text> : null}
         </Box>
-        <Box flexDirection="row" gap={1} flexShrink={0}>
+        <Box flexShrink={0}>
           <Button key="open" label="Open" onPress={() => openPane($)} />
-          <Button key="browser" label="Browser" dimColor onPress={p => openBoard($, url, p.surface)} />
         </Box>
       </Box>
     )
