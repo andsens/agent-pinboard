@@ -37,6 +37,8 @@ func New(store *pinboard.Store, web string) *Server {
 	s := &Server{store: store, web: web, events: newHub(), mux: http.NewServeMux()}
 	store.OnChange = s.events.changed
 	m := s.mux
+	// For probes, such as a memo injector asking whether the board is up: answers at once, touches no board
+	m.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	m.HandleFunc("GET /api/boards", s.listBoards)
 	m.HandleFunc("GET /api/boards/{board}", s.getBoard)
 	m.HandleFunc("DELETE /api/boards/{board}", s.deleteBoard)

@@ -119,6 +119,13 @@ func TestOriginCheck(t *testing.T) {
 	}
 }
 
+func TestHealth(t *testing.T) {
+	ts, _ := start(t)
+	if code, out := do(t, "GET", ts.URL+"/api/health", "", ""); code != 204 || out != "" {
+		t.Errorf("GET /api/health: %d %q", code, out)
+	}
+}
+
 func TestProtocol(t *testing.T) {
 	ts, _ := start(t)
 	for asked, want := range map[string]string{"2025-06-18": "2025-06-18", "2024-11-05": "2024-11-05", "1999-01-01": Versions[0]} {

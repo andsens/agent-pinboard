@@ -423,6 +423,7 @@ refused with `403`, for `/mcp` and for every write under `/api`.
 | Method and path | Answer |
 |---|---|
 | `GET /` | the view: the static files of the built view directory (above) |
+| `GET /api/health` | `204 No Content` while the core runs; for probes that only ask whether the core is up |
 | `GET /api/boards` | `{"boards": [{"id", "owner", "name", "pins", "queued", "unseen", "updatedAt", "answeredAt"}]}`: every board, newest update first; `pins` and `queued` counts; `unseen` the count of pins without a queued answer that are `changed` or `unseen`; `answeredAt` the time of the newest queued answer, left out while none is queued |
 | `GET /api/boards/{board}` | Board JSON; `404` for an unknown board |
 | `DELETE /api/boards/{board}` | deletes the board with the board file and attachments; `204` |
