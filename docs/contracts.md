@@ -488,8 +488,14 @@ The user, 2026-12-02, after a pin went out with two of the ticks they meant to m
 
 > woops. Options need a check button. Otherwise they can disappear mid-interaction
 
-A queued answer stays on the pin, shown as queued (the pin dimmed, the chosen option marked, a line with what is queued),
-with a take-back icon, until it is delivered or the agent takes it. A pin that leaves the board (delivered, taken or
+A queued answer stays on the pin, shown as queued: the pin dimmed, the chosen option marked, its fields kept and
+read-only with what was sent, and in place of the action icons the action when it isn't an answer (Dismissed,
+Approved, Done…) and a take-back icon. A queued pin keeps its height, so nothing below it moves. A free-form pin
+still swaps its frame for a queued line. The user, 2026-12-02:
+
+> Oh. The textfields collapsed when sent. So the cards still change height. That's bad.
+
+A queued pin stays until it is delivered or the agent takes it. A pin that leaves the board (delivered, taken or
 removed) stays where it was, faded and inert, until the page has had no pointer movement, click, key, scroll or focus
 change for 2 seconds; then every pin waiting to go goes at once. Pins below never move under the pointer, so a click
 meant for one pin can't land on the next (the user, 2026-12-02):

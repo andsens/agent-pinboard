@@ -198,6 +198,8 @@ textarea.grow:focus { outline: none; border-bottom-color: var(--accent); backgro
 textarea.field-output { border: 1px solid var(--border); border-radius: 5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 textarea.field-output:focus { border-color: var(--accent); }
 .queued-line { margin: 4px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+.queued-tag { align-self: center; white-space: nowrap; margin-right: 3px; }
+textarea.grow:read-only { color: var(--muted); border-bottom-style: dotted; }
 .pin-frame { width: 100%; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); display: block; margin: 5px 0 0; }
 
 /* The dev controls box (dev mode only, src/dev-controls.ts). */

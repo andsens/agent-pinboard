@@ -5,7 +5,7 @@ import { attachmentURL } from "./api";
 import { copyIcon, h, markdown } from "./dom";
 import { pinFrame } from "./frame";
 import { type Icon, icon } from "./icons";
-import { ACTION_LABEL, ACTIONS, ago, BADGES, badgeOf, canSend, isBehind, isMulti, leadIn, OUTPUT_CAP, picked, queuedLine, TEXT_CAP, tickDraft } from "./logic";
+import { ACTION_LABEL, ACTIONS, ago, BADGES, badgeOf, canSend, isBehind, isMulti, leadIn, OUTPUT_CAP, picked, QUEUED_LABEL, queuedLine, TEXT_CAP, tickDraft } from "./logic";
 import type { Action, Attachment, Draft, Link, Pin, ThemeMode, Wording } from "./types";
 
 /** What a pin needs from the board around it. */
@@ -89,17 +89,21 @@ export function renderPin(pin: Pin, ctx: PinContext): HTMLElement {
   }
   if (pin.options?.length && (pin.kind === "decision" || pin.kind === "question")) el.append(optionsEl(pin, d, ctx));
 
-  if (pin.answer) {
+  // A queued pin keeps the fields it had, read-only with what was sent, so its height doesn't change under the
+  // pointer (the user, 2026-12-02). What is queued shows in the icon row.
+  const queued = !!pin.answer;
+  if (queued && pin.kind === "html") {
     const q = queuedEl(pin);
     if (q) el.append(q);
     return el;
   }
+  const f = queued ? { text: pin.answer!.text, output: pin.answer!.output } : d;
   if (pin.kind === "html") el.append(frameEl(pin, ctx));
   if (pin.kind === "task" && pin.paste) {
-    el.append(field(pin, ctx, "output", d?.output ?? "", pin.warning ? `Paste the output here · ${pin.warning}` : "Paste the output here", OUTPUT_CAP));
-    if (pin.warning && d?.output) el.append(h("p", { class: "note warning" }, pin.warning));
+    el.append(field(pin, ctx, "output", f?.output ?? "", pin.warning ? `Paste the output here · ${pin.warning}` : "Paste the output here", OUTPUT_CAP, queued));
+    if (pin.warning && f?.output) el.append(h("p", { class: "note warning" }, pin.warning));
   }
-  if (showField(pin, d, ctx)) {
+  if (showField(pin, f as Draft | undefined, ctx)) {
     const placeholder = FIELD_SHOWN.has(pin.kind)
       ? isMulti(pin)
         ? "Other answer, sent with the ticked options · Ctrl+Enter sends"
@@ -107,7 +111,7 @@ export function renderPin(pin: Pin, ctx: PinContext): HTMLElement {
           ? "Other answer · Ctrl+Enter sends"
           : "Your answer · Ctrl+Enter sends"
       : (PLACEHOLDER[pin.kind] ?? "");
-    el.append(field(pin, ctx, "text", d?.text ?? "", placeholder, TEXT_CAP));
+    el.append(field(pin, ctx, "text", f?.text ?? "", placeholder, TEXT_CAP, queued));
   }
   return el;
 }
@@ -168,6 +172,10 @@ function iconButton(name: Icon, label: string, onclick: () => void, extra: { cla
 function actionsEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElement {
   const row = h("div", { class: "icons" });
   if (pin.answer) {
+    const a = pin.answer;
+    // An answer shows in its marked option and its field; other actions say what they were, kept short so the row
+    // takes no more width than the buttons it replaces.
+    if (a.action !== "answer") row.append(h("span", { class: "badge queued-tag", title: `Queued: ${queuedLine(pin, a)}` }, QUEUED_LABEL[a.action]));
     row.append(iconButton("undo", "Take the answer back", () => ctx.takeBack(pin), { class: "take-back" }));
     return row;
   }
@@ -366,9 +374,11 @@ function checkboxesEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElem
 }
 
 /** A text field of one line that grows with its text. */
-function field(pin: Pin, ctx: PinContext, f: "text" | "output", value: string, placeholder: string, cap: number): HTMLTextAreaElement {
+function field(pin: Pin, ctx: PinContext, f: "text" | "output", value: string, placeholder: string, cap: number, readOnly = false): HTMLTextAreaElement {
   const ta = h("textarea", { class: `grow field-${f}`, rows: "1", placeholder, "aria-label": placeholder, "data-key": `${pin.id}:${f}`, maxlength: String(cap) });
   ta.value = value;
+  // What a queued answer sent: shown, not edited. Take the answer back to change it.
+  if (readOnly) return (ta.readOnly = true), ta;
   ta.addEventListener("input", () => ctx.editDraft(pin, { [f]: ta.value }));
   ta.addEventListener("keydown", (e) => {
     const primary = PRIMARY[pin.kind];
