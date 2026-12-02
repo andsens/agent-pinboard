@@ -1,0 +1,14 @@
+# The default branch is stable, which only takes release commits: the pull requests go to main, where CI runs.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: main
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /paseo
+    target-branch: main
+    schedule:
+      interval: weekly

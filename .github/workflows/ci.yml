@@ -1,0 +1,74 @@
+# Runs the checks of docs/development.md on every push to main and on every pull request into main. Tags belong to
+# release.yml, and stable only ever receives release commits.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        # go and nodejs of the flake, as in `nix develop`
+        shell: nix develop -c bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+
+      - name: Flake check
+        run: nix flake check -L
+
+      - name: Core
+        run: |
+          go vet ./...
+          go test -race ./...
+          go build -o "$RUNNER_TEMP/pinboard" .
+
+      - name: Paseo plugin
+        working-directory: paseo
+        run: |
+          npm ci
+          npm run typecheck
+          # with a core, tests/real-core.test.ts runs too; tests/board-sync.test.ts guards the copy in shared/board
+          PINBOARD_BIN="$RUNNER_TEMP/pinboard" npm test
+          npm run build
+
+      - name: Claude Code plugin
+        run: |
+          npm install --prefix "$RUNNER_TEMP/claude" @anthropic-ai/claude-code
+          PATH="$RUNNER_TEMP/claude/node_modules/.bin:$PATH"
+          claude plugin validate claude-desktop
+          claude plugin test claude-desktop
+
+  # The releases ship cores for Windows and macOS, and some failures show on one system only
+  go:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      # A Go test compares a file of the checkout with a string, and Git for Windows would check it out with CRLF
+      - run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # the core has no dependencies, so there is no go.sum to key a cache on
+          cache: false
+
+      - run: go test ./...

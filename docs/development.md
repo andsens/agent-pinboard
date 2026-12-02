@@ -61,6 +61,19 @@ nix develop                  # go, gopls and nodejs
 the PATH of the daemon; where the daemon has no `paseo` on its PATH, point the setting Paseo CLI at one, or replace
 that file with the path of a paseo CLI in a copy of the package.
 
+## CI
+
+`.github/workflows/ci.yml` runs on every push to main and every pull request into main:
+
+- on Linux, in the dev shell of the flake: `nix flake check`, `go vet ./...`, `go test -race ./...`, the Paseo
+  commands above with `PINBOARD_BIN` naming a fresh core, so `tests/real-core.test.ts` runs too, and
+  `claude plugin validate` and `claude plugin test` on `claude-desktop` with the newest Claude Code from npm.
+- on Windows and macOS: `go test ./...`.
+
+It leaves out `scripts/test-claude-download.sh` and a type check of `claude-desktop/`, whose `tsconfig.json` Claude
+Code writes when it loads the plugin. `.github/dependabot.yml` asks for weekly pull requests into main for the
+actions and for the npm packages of `paseo/`.
+
 ## Releasing
 
 A release is a tag `v<major>.<minor>.<patch>` pushed on a commit of main:
