@@ -40,12 +40,12 @@ What it does:
   pins come first, then the other pins in board order, then status pins newest update first with Clear all. Each pin is
   a card with a border in the colour of its kind: its summary with the badge and markers and its actions as glyphs on
   the right (✓ send, done or approve, ↻ rephrase, ✕ dismiss or reject, ↶ take a queued answer back), options as buttons
-  (ticks with `multiple`, sent with ✓), a text field (none beside the paste box of a task, its command above it), folded details (markdown),
-  attachments (diffs and text as code) and earlier wording. Typing is saved as the draft on the next poll tick without
-  drawing the pane again. The board is read again whenever its `updatedAt` in the board list moves, and after every
-  write. As a minimized widget in the desktop app it shows the name and the counts. What the elements can't draw is
-  named and left out: an image attachment shows its name and size, and a free-form pin its summary and actions, its HTML
-  undrawn. Pins are reported seen when the user acts in the pane, and a pin that leaves the board goes at once.
+  (ticks with `multiple`, sent with ✓), a text field (none beside the paste box of a task, its command above it), folded
+  details (markdown), attachments (diffs and text as code) and earlier wording. Typing is saved as the draft on the next
+  poll tick without drawing the pane again. The board is read again whenever its `updatedAt` in the board list moves,
+  and after every write. As a minimized widget in the desktop app it shows the name and the counts. An image attachment,
+  which no element draws, shows its name and size. Pins are reported seen when the user acts in the pane, and a pin that
+  leaves the board goes at once.
 
 - **Board name**: as section 9 has the Paseo bridge do, the board is named after the session: every 10 seconds the
   plugin reads the session title and, when it differs from the board name, puts it with `PUT /api/boards/{board}/name`,

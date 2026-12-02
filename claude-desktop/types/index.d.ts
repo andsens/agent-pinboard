@@ -3,7 +3,7 @@ export type BoardView = { id: string; unseen: number; queued: number } | null
 
 // Board JSON and its parts, docs/contracts.md sections 2 to 4, as far as the pane draws them.
 
-export type Kind = 'decision' | 'critical' | 'status' | 'approval' | 'task' | 'question' | 'html'
+export type Kind = 'decision' | 'critical' | 'status' | 'approval' | 'task' | 'question'
 export type Action = 'answer' | 'acknowledge' | 'dismiss' | 'approve' | 'reject' | 'done' | 'rephrase'
 export type Badge = 'blocker' | 'default' | 'later'
 
@@ -18,7 +18,6 @@ export type Draft = {
   choices?: string[]
   text?: string
   output?: string
-  value?: unknown
 }
 
 export type Answer = Draft & { action: Action; label?: string; at?: string }
@@ -36,7 +35,6 @@ export type Wording = {
   paste?: boolean
   warning?: string
   source?: Source
-  html?: string
 }
 
 export type Pin = Wording & {

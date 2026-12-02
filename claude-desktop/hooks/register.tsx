@@ -379,7 +379,7 @@ async function saveDrafts($: EngineInterface, id: string) {
     const pin = data.pins.find(p => p.id === pinId)
     if (!pin || pin.answer) continue
     const d = { ...draftOf(pin), revision: pin.revision }
-    const empty = !d.text && !d.output && d.choice === undefined && (d.choices ?? []).length === 0 && d.value === undefined
+    const empty = !d.text && !d.output && d.choice === undefined && (d.choices ?? []).length === 0
     // What was typed stays in live.typed until the answer is sent: a saved draft doesn't redraw the pane
     // (sameButDrafts), so the board the pane holds may carry an older draft.
     await write($, empty ? 'DELETE' : 'PUT', `${pinPath(pin)}/draft`, empty ? undefined : d)
@@ -428,7 +428,6 @@ const KIND_COLOR: Record<Pin['kind'], string> = {
   task: 'warning',
   critical: 'error',
   status: 'inactive',
-  html: 'merged',
 }
 
 // The past tense of an action, shown on a queued pin in place of its icons.
@@ -538,12 +537,6 @@ function actions($: EngineInterface, c: Ctx, pin: Pin) {
     case 'status':
       buttons.push(dismiss)
       break
-    case 'html':
-      if (pin.draft?.value !== undefined) {
-        buttons.push(icon('send', '✓', 'Send', () => answer($, pin, 'answer', { value: pin.draft?.value })))
-      }
-      buttons.push(rephrase, dismiss)
-      break
   }
   return (
     <Box flexDirection="row" gap={1} flexShrink={0}>
@@ -647,7 +640,7 @@ function fields($: EngineInterface, c: Ctx, pin: Pin) {
   }
   // A task with a paste box has no reply field: whatever the user would say goes at the end of the output (the user,
   // 2026-12-02: "I'd just add stuff at the end of the output.").
-  if (pin.kind === 'status' || pin.kind === 'html' || (pin.kind === 'task' && pin.paste)) return out
+  if (pin.kind === 'status' || (pin.kind === 'task' && pin.paste)) return out
   const submit: Record<string, Action> = { critical: 'acknowledge' }
   out.push(
     <Input
