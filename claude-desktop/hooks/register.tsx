@@ -645,7 +645,9 @@ function fields($: EngineInterface, c: Ctx, pin: Pin) {
       />,
     )
   }
-  if (pin.kind === 'status' || pin.kind === 'html') return out
+  // A task with a paste box has no reply field: whatever the user would say goes at the end of the output (the user,
+  // 2026-12-02: "I'd just add stuff at the end of the output.").
+  if (pin.kind === 'status' || pin.kind === 'html' || (pin.kind === 'task' && pin.paste)) return out
   const submit: Record<string, Action> = { critical: 'acknowledge' }
   out.push(
     <Input

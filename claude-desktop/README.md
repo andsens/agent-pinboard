@@ -40,7 +40,7 @@ What it does:
   pins come first, then the other pins in board order, then status pins newest update first with Clear all. Each pin is
   a card with a border in the colour of its kind: its summary with the badge and markers and its actions as glyphs on
   the right (✓ send, done or approve, ↻ rephrase, ✕ dismiss or reject, ↶ take a queued answer back), options as buttons
-  (ticks with `multiple`, sent with ✓), a text field, the paste box and command of a task, folded details (markdown),
+  (ticks with `multiple`, sent with ✓), a text field (none beside the paste box of a task, its command above it), folded details (markdown),
   attachments (diffs and text as code) and earlier wording. Typing is saved as the draft on the next poll tick without
   drawing the pane again. The board is read again whenever its `updatedAt` in the board list moves, and after every
   write. As a minimized widget in the desktop app it shows the name and the counts. What the elements can't draw is
