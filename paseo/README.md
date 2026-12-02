@@ -8,7 +8,8 @@ beads-graph plugin.
 | `shared/contracts.ts` | The board label, the MCP server name, the RPCs `core.url`, `pin.draft`, `pin.answer`, `pin.seen` and `pin.attachment`, the subscriptions `boards.watch` and `board.watch`, the settings |
 | `shared/board/` | The board rules shared with the view: a copy of `web/src/types.ts`, `logic.ts` and `pin-ui.ts` made by `npm run sync` |
 | `server/core.ts` | Starting `agent-pinboard serve` once (or a dev core from a checkout), reading its `listening` line, stopping it with the plugin; the base and MCP URLs |
-| `server/checkout.ts`, `server/packaged.ts`, `server/bundled.ts` | Whether this copy is the dev plugin and the checkout it was installed from, or a release with the cores beside it and the core for this platform |
+| `server/checkout.ts`, `server/packaged.ts`, `server/version.ts` | Whether this copy is the dev plugin and the checkout it was installed from, or a Git install of a release and which one |
+| `server/download.ts` | Downloading the core of a release for this platform into the cache, checked against `SHA256SUMS` |
 | `server/boards.ts`, `server/sse.ts` | Following `GET /api/boards` and `/api/events` of the core |
 | `server/board-feed.ts` | The board of each agent with an open board panel, fetched when it changes (`board.watch`) |
 | `server/core-api.ts` | The calls the board panel makes through the plugin server: read a board, drafts, answers, seen, images |
@@ -112,32 +113,40 @@ npm run build       # bundles both entries to dist/ as a check of the import rul
 Packaging: ship `paseo-plugin.json`, `OVERVIEW.md`, `index.client.tsx`, `index.server.ts`, `client/`, `server/` and
 `shared/` (the `files` of `package.json`); all imports are the host's, so no `node_modules`. Replace
 `server/packaged.ts` with `export const PACKAGED = true;`. `server/default-paseo.ts` may name a paseo CLI to use
-when the Paseo app gives none. The core comes one of two ways:
-
-- The Nix package replaces `server/default-binary.ts` with
-  `export const DEFAULT_BINARY = "<store path>/bin/agent-pinboard";`.
-- A release (`scripts/bundle-plugins.sh`) puts the view in `web/` and the core for every platform in
-  `cores/<os>-<arch>/agent-pinboard[.exe]`, and replaces `server/bundled.ts` with `export const BUNDLED = true;`.
+when the Paseo app gives none. The Nix package replaces `server/default-binary.ts` with
+`export const DEFAULT_BINARY = "<store path>/bin/agent-pinboard";`.
 
 ## Release install
 
-A release tag `release-v<version>` carries this folder as `paseo/`, packaged and with the cores
-(docs/development.md, Releasing), so a Paseo without Nix installs it in one step:
+A Paseo without Nix installs the plugin from GitHub:
 
 ```sh
-paseo plugin install github:andsens/agent-pinboard:paseo --ref release-v0.2.0
+paseo plugin install github:andsens/pinboard:paseo
 ```
 
-Paseo clones the repository, checks out the tag and registers `paseo/` of that checkout as the plugin folder,
-`$PASEO_HOME/plugins/<id>/<uuid>/checkout/paseo`. It compiles the TypeScript itself and runs no `npm install`, as
-the manifest has no `build` commands. Paseo tells a plugin neither the folder nor the ID it runs under, so with the setting Binary
-empty, the plugin looks itself up in the daemon config (`$PASEO_HOME/config.json`, default `~/.paseo`): the enabled
-plugin with the manifest ID `agent-pinboard` that has a core for this platform. It starts that core with
-`--web <folder>/web`, and falls back to `agent-pinboard` on the PATH when there is none.
+Paseo clones the repository, checks out the default branch `stable` (or the `--ref` given, such as a tag `v0.2.0`)
+and registers `paseo/` of that checkout as the plugin folder, `$PASEO_HOME/plugins/<id>/<uuid>/checkout/paseo`. It
+compiles the TypeScript itself and runs no `npm install`, as the manifest has no `build` commands. `paseo plugin
+update` moves to the head of `stable`, which each release fast-forwards to its tag (docs/development.md, Releasing).
 
-`paseo plugin update` without `--ref` moves to the default branch, where this folder is the dev plugin without cores;
-update with `paseo plugin update agent-pinboard --ref release-<version>`. A copy from a branch says so on the board
-instead of looking for a checkout.
+Paseo tells a plugin neither the folder nor the ID it runs under, so the plugin looks itself up in the daemon config
+(`$PASEO_HOME/config.json`, default `~/.paseo`) among the enabled plugins with the manifest ID `agent-pinboard`. A
+checkout among them makes it the dev plugin. Else, a folder under `$PASEO_HOME/plugins/` is a Git install: with the
+setting Binary empty, the plugin downloads the core of its version (`server/version.ts`, which the release writes
+into the commit it tags) from the GitHub release of that tag. It fetches `SHA256SUMS` and
+`agent-pinboard-<os>-<arch>.tar.gz`, checks the sum, and unpacks the archive into
+`$XDG_CACHE_HOME/agent-pinboard/cores/<version>/<os>-<arch>/` (`~/.cache` without it, `~/Library/Caches` on macOS,
+`%LOCALAPPDATA%` on Windows), with the core at `bin/agent-pinboard[.exe]` and the view at `share/agent-pinboard/web/`.
+Later starts take the core from there. A Git install from a commit no release made has no version and says so on the
+board. A checkout never downloads anything, even when a Git install is enabled beside it.
 
-Git keeps the exec bit of the cores. Git does not set the macOS quarantine flag, and the Go linker signs the
-darwin-arm64 core ad hoc, as macOS on arm requires.
+`AGENT_PINBOARD_RELEASES_URL` in the environment of the daemon replaces the base URL of the releases,
+`https://github.com/andsens/pinboard/releases/download`, for tests with fake releases. To try the path without
+publishing anything: make a bare clone with a commit that sets `VERSION` on a branch `stable` as its `HEAD`, serve the
+output of `scripts/bundle-plugins.sh <out>` (`<out>/assets/`) under `/<version>/` with `python3 -m http.server`, start
+a separate daemon with `AGENT_PINBOARD_RELEASES_URL=http://127.0.0.1:<port> XDG_CACHE_HOME=<dir> paseo daemon run
+--home <home>` (with `daemon.listen` and the Port setting of the plugin in `<home>` set apart from the daemon in use),
+then `paseo plugin install --home <home> file://<clone>:paseo` and start an agent.
+
+Node fetches the archive, so macOS sets no quarantine flag on the core, and the Go linker signs the darwin-arm64 core
+ad hoc, as macOS on arm requires.

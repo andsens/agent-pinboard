@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coreFile, findBundle, findCheckout, paseoHome } from "../server/checkout";
+import { findSource, paseoHome } from "../server/checkout";
 
 /** A file reader over a map of paths. */
 const files = (map: Record<string, string>) => async (path: string) => {
@@ -10,7 +10,7 @@ const config = (plugins: Record<string, unknown>) => JSON.stringify({ plugins })
 const MOD = "module github.com/andsens/agent-pinboard\n\ngo 1.26\n";
 const MANIFEST = JSON.stringify({ id: "agent-pinboard" });
 
-describe("findCheckout", () => {
+describe("findSource", () => {
   it("finds the checkout among the directory plugins, past the packaged copy", async () => {
     const read = files({
       "/h/config.json": config({
@@ -23,11 +23,11 @@ describe("findCheckout", () => {
       "/src/pb/go.mod": MOD,
       "/src/bg/paseo/paseo-plugin.json": JSON.stringify({ id: "beads-graph" }),
     });
-    expect(await findCheckout("/h", read)).toBe("/src/pb");
+    expect(await findSource("/h", read)).toEqual({ checkout: "/src/pb" });
   });
 
   it("says so when there is none, or more than one enabled", async () => {
-    await expect(findCheckout("/h", files({ "/h/config.json": config({}) }))).rejects.toThrow(/no agent-pinboard checkout/);
+    await expect(findSource("/h", files({ "/h/config.json": config({}) }))).rejects.toThrow(/no agent-pinboard checkout/);
     const read = files({
       "/h/config.json": config({
         a: { source: "directory", path: "/a/paseo" },
@@ -41,60 +41,34 @@ describe("findCheckout", () => {
       "/c/paseo/paseo-plugin.json": MANIFEST,
       "/c/go.mod": MOD,
     });
-    await expect(findCheckout("/h", read)).rejects.toThrow(/several agent-pinboard checkouts are installed \(\/a, \/b\)/);
+    await expect(findSource("/h", read)).rejects.toThrow(/several agent-pinboard checkouts are installed \(\/a, \/b\)/);
   });
 
-  it("passes over a Git install that Paseo manages, and says how to get a release", async () => {
+  it("finds a Git install that Paseo manages, which no checkout is", async () => {
+    const git = "/h/plugins/agent-pinboard/u1/checkout/paseo";
     const read = files({
-      "/h/config.json": config({ "agent-pinboard": { source: "directory", path: "/h/plugins/agent-pinboard/u1/checkout/paseo" } }),
-      "/h/plugins/agent-pinboard/u1/checkout/paseo/paseo-plugin.json": MANIFEST,
+      "/h/config.json": config({ "agent-pinboard": { source: "directory", path: git } }),
+      [`${git}/paseo-plugin.json`]: MANIFEST,
       "/h/plugins/agent-pinboard/u1/checkout/go.mod": MOD,
     });
-    await expect(findCheckout("/h", read)).rejects.toThrow(/no agent-pinboard checkout.*--ref release-<version>/);
+    expect(await findSource("/h", read)).toEqual({ git });
+  });
+
+  it("takes a checkout over a Git install, so a checkout never downloads", async () => {
+    const read = files({
+      "/h/config.json": config({
+        "agent-pinboard": { source: "directory", path: "/h/plugins/agent-pinboard/u1/checkout/paseo" },
+        "agent-pinboard-dev": { source: "directory", path: "/src/pb/paseo" },
+      }),
+      "/h/plugins/agent-pinboard/u1/checkout/paseo/paseo-plugin.json": MANIFEST,
+      "/src/pb/paseo/paseo-plugin.json": MANIFEST,
+      "/src/pb/go.mod": MOD,
+    });
+    expect(await findSource("/h", read)).toEqual({ checkout: "/src/pb" });
   });
 
   it("resolves the Paseo home like Paseo", () => {
     expect(paseoHome({ PASEO_HOME: "/srv/paseo" })).toBe("/srv/paseo");
     expect(paseoHome({})).toMatch(/\/\.paseo$/);
-  });
-});
-
-describe("coreFile", () => {
-  it("names the core of a platform as the release bundles it", () => {
-    expect(coreFile("linux", "x64")).toBe("cores/linux-amd64/agent-pinboard");
-    expect(coreFile("darwin", "arm64")).toBe("cores/darwin-arm64/agent-pinboard");
-    expect(coreFile("win32", "arm64")).toMatch(/^cores[\\/]windows-arm64[\\/]agent-pinboard\.exe$/);
-    expect(coreFile("freebsd", "x64")).toBeNull();
-    expect(coreFile("linux", "ia32")).toBeNull();
-  });
-});
-
-describe("findBundle", () => {
-  const CORE = "cores/linux-amd64/agent-pinboard";
-  const plugins = {
-    "/h/config.json": config({
-      "agent-pinboard": { source: "directory", path: "/h/plugins/agent-pinboard/u1/checkout/paseo", enabled: true },
-      "agent-pinboard-dev": { source: "directory", path: "/src/pb/paseo", enabled: true },
-      old: { source: "directory", path: "/old/paseo", enabled: false },
-    }),
-    "/h/plugins/agent-pinboard/u1/checkout/paseo/paseo-plugin.json": MANIFEST,
-    "/src/pb/paseo/paseo-plugin.json": MANIFEST,
-    "/old/paseo/paseo-plugin.json": MANIFEST,
-  };
-
-  it("finds the core for the platform in the folder of the installed plugin", async () => {
-    const isFile = (path: string) => path === `/h/plugins/agent-pinboard/u1/checkout/paseo/${CORE}` || path === `/old/paseo/${CORE}`;
-    expect(await findBundle(CORE, "/h", files(plugins), isFile)).toEqual({
-      binary: `/h/plugins/agent-pinboard/u1/checkout/paseo/${CORE}`,
-      web: "/h/plugins/agent-pinboard/u1/checkout/paseo/web",
-    });
-  });
-
-  it("is null without a core for the platform, and throws for several", async () => {
-    expect(await findBundle(CORE, "/h", files(plugins), () => false)).toBeNull();
-    expect(await findBundle(null, "/h", files(plugins), () => true)).toBeNull();
-    await expect(findBundle(CORE, "/h", files(plugins), (path) => !path.startsWith("/old/"))).rejects.toThrow(
-      /several agent-pinboard plugins with a core are installed .*; set Binary/,
-    );
   });
 });

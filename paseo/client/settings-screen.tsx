@@ -37,7 +37,7 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
           {input(
             "binary",
             "Binary",
-            "The agent-pinboard binary the daemon starts: a path, or a name on its PATH. Empty: the one that came with the plugin, else agent-pinboard on the PATH.",
+            "The agent-pinboard binary the daemon starts: a path, or a name on its PATH. Empty: the core of the Nix package, or for a Git install the core of its release, downloaded.",
           )}
           {input(
             "state",

@@ -12,15 +12,16 @@ import { watchAgents } from "./server/agents";
 import { BoardFeed } from "./server/board-feed";
 import { followBoards } from "./server/boards";
 import { getAttachment, getBoard, markSeen, putAnswer, putDraft } from "./server/core-api";
-import { type Bundled, findBundle, findCheckout } from "./server/checkout";
-import { BUNDLED } from "./server/bundled";
+import { findSource } from "./server/checkout";
 import { CoreServer, baseOf, mcpUrl, publicBase } from "./server/core";
 import { DEFAULT_BINARY } from "./server/default-binary";
 import { DEFAULT_PASEO } from "./server/default-paseo";
 import { Delivery, deliverBoard } from "./server/deliver";
+import { type Downloaded, cacheHome, downloadCore, goPlatform, releasesUrl } from "./server/download";
 import { LabelMirror, labelArgs } from "./server/labels";
 import { NameMirror } from "./server/names";
 import { PACKAGED } from "./server/packaged";
+import { VERSION } from "./server/version";
 import { findPaseoCli } from "./server/paseo-cli";
 import {
   type BoardSummary,
@@ -87,27 +88,40 @@ export default function contribute(server: PluginServerContext) {
     join(tmpdir(), "agent-pinboard-dev", "agent-pinboard"),
   );
 
-  // A release bundles the core for each platform in the folder of the plugin; the folder stays put until Paseo
-  // installs another version, which reloads the plugin, so the first find holds.
-  let bundled: Bundled | null | undefined;
-  const bundledCore = async () => {
-    if (bundled === undefined) {
-      bundled = await findBundle(undefined, undefined, undefined, executable);
-      if (!bundled) log("no core for this platform in the plugin folder; trying agent-pinboard on PATH");
+  // A Git install from the stable branch or a release tag downloads the core of its version once and keeps it in the
+  // cache; a failed download is tried again on the next use.
+  let downloaded: Promise<Downloaded> | null = null;
+  const downloadedCore = (version: string) => {
+    if (!downloaded) {
+      const platform = goPlatform();
+      if (!platform) throw new Error(`agent-pinboard releases have no core for ${process.platform}-${process.arch}; set Binary`);
+      downloaded = downloadCore({ version, goPlatform: platform, base: releasesUrl(), cache: cacheHome(), log });
+      downloaded.catch(() => {
+        downloaded = null;
+      });
     }
-    return bundled;
+    return downloaded;
   };
 
   // From a checkout, the plugin is the dev plugin: its core is the checkout with serve --dev web (contract section 9).
-  // A packaged plugin starts the Binary setting, else the core bundled with it, else DEFAULT_BINARY.
+  // A Git install starts the Binary setting, else the core of its release, downloaded. A packaged plugin starts the
+  // Binary setting, else DEFAULT_BINARY.
   const serveConfig = async (values: Awaited<ReturnType<typeof readSettings>>) => {
     const config = { binary: values.binary, state: values.state, port: values.port, listen: values.listen, publicUrl: values.publicUrl };
-    if (PACKAGED) {
-      const core = BUNDLED && !values.binary.trim() ? await bundledCore() : null;
-      return core ? { ...config, binary: core.binary, web: core.web } : config;
+    if (PACKAGED) return config;
+    const setting = values.checkout.trim();
+    if (setting) return { ...config, checkout: setting };
+    const source = await findSource();
+    if ("checkout" in source) return { ...config, checkout: source.checkout };
+    if (values.binary.trim()) return config;
+    if (!VERSION) {
+      throw new Error(
+        `the Git install at ${source.git} comes from a commit no release made; install from the stable branch: ` +
+          "paseo plugin update agent-pinboard --ref stable",
+      );
     }
-    const checkout = values.checkout.trim() || (await findCheckout());
-    return { ...config, checkout };
+    const core = await downloadedCore(VERSION);
+    return { ...config, binary: core.binary, web: core.web };
   };
 
   // The board label follows the owners the core reports; a label set by hand is a transfer (contract section 9).

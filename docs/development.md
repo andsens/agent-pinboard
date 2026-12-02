@@ -82,20 +82,30 @@ that file with the path of a paseo CLI in a copy of the package.
 
 ## Releasing
 
-A release is a tag `v<version>` pushed to GitHub; the tag is the only version, with nothing to bump first.
+A release takes the head of main and is started by hand, with the version as its only input:
 
 ```sh
-git tag v0.2.0 && git push origin v0.2.0
+gh workflow run release.yml -f version=v0.2.0
 ```
 
-The workflow `.github/workflows/release.yml` then runs `nix flake check` and `scripts/bundle-plugins.sh`, which puts
-the Claude Code plugin (`claude-desktop/`) and the Paseo plugin (`paseo/`) together, each with the view and a core for
-Linux, macOS and Windows on x86 and arm (`cores/<os>-<arch>/`; Git stores the cores once). It commits that bundle as a
-commit of its own, outside main and without a parent, tagged `release-<tag>`, so the binaries stay out of the history
-of main. It points the plugin entry of `.claude-plugin/marketplace.json` on main at that commit (a `git-subdir` source
-with `ref` and `sha`, committed by the workflow), and makes a GitHub release with generated notes. Old `release-*`
-tags can be deleted once nothing installs them. Marketplace installs and `claude plugin update` see only released
-versions. `claude-desktop/.claude-plugin/plugin.json` has no `version`, so Claude Code takes the commit the
-marketplace pins as the version (its first 12 characters, shown in `/plugin`), and a new release is an update. Paseo
-installs from the same tag, `paseo plugin install github:andsens/agent-pinboard:paseo --ref release-<tag>`
-([paseo/README.md](../paseo/README.md), Release install).
+The workflow `.github/workflows/release.yml` runs `nix flake check` and `scripts/bundle-plugins.sh`, which builds a
+core for Linux, macOS and Windows on x86 and arm with the view. From that it makes:
+
+- a commit of its own with the Claude Code plugin (`claude-desktop/`), the view in `web/` and the cores in
+  `cores/<os>-<arch>/`, outside main and without a parent, tagged `release-<tag>`, so the binaries stay out of the
+  history of main. Claude Code installs plugins from Git, so its plugin needs the cores in a commit.
+- a commit on main, `chore: Release <tag>`, that writes the tag into `paseo/server/version.ts` and points the plugin
+  entry of `.claude-plugin/marketplace.json` at the bundle commit (a `git-subdir` source with `ref` and `sha`). The
+  workflow tags this commit `<tag>` and pushes it with the two tags in one atomic push; when main moved meanwhile, the
+  push fails and the workflow can run again.
+- a GitHub release of the tag with generated notes and the assets `agent-pinboard-<os>-<arch>.tar.gz`
+  (`bin/agent-pinboard[.exe]` and `share/agent-pinboard/web/`, as in the Nix package) and `SHA256SUMS`.
+
+Last, it fast-forwards `stable`, the default branch on GitHub, to the tag. Development stays on main: the release
+commit is on main, so `stable` always fast-forwards to the next one. Paseo installs and updates from `stable`, and its
+plugin downloads the core of the version in `version.ts` from the release ([paseo/README.md](../paseo/README.md),
+Release install). The Claude Code marketplace and the flake input `github:andsens/pinboard` read `stable` as
+well. Marketplace installs and `claude plugin update` see only released versions.
+`claude-desktop/.claude-plugin/plugin.json` has no `version`, so Claude Code takes the commit the marketplace pins as
+the version (its first 12 characters, shown in `/plugin`), and a new release is an update. Old `release-*` tags can be
+deleted once nothing installs them.

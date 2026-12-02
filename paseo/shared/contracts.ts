@@ -117,7 +117,10 @@ export const pinboardSettings = defineSettings({
   scope: "host",
   version: 1,
   schema: z.object({
-    /** The agent-pinboard binary: a path or a name on PATH. Empty: the one shipped with the plugin, else PATH. */
+    /**
+     * The agent-pinboard binary: a path or a name on PATH. Empty: the core of the Nix package, or for a Git install the
+     * core of its release, downloaded.
+     */
     binary: z.string().default(""),
     /** `--state` for the core. Empty: `$XDG_STATE_HOME/agent-pinboard`. */
     state: z.string().default(""),

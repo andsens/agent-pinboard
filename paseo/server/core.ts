@@ -29,7 +29,7 @@ export interface ServeConfig {
   listen?: string;
   /** The Public URL setting: `--public-url`; empty for none. */
   publicUrl?: string;
-  /** `--web`, the built view: set for a core a release bundles, which has the view beside it; else left out. */
+  /** `--web`, the built view: set for a downloaded core, which has the view beside it; else left out. */
   web?: string;
 }
 
