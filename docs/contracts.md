@@ -460,7 +460,8 @@ each scroll on their own. The header has no Go: a queued answer goes to the agen
   panel while there are.
 - The middle region, most of the space: decisions, questions, approvals, tasks and free-form pins, in board order.
 - Status, at the bottom: status pins, newest update first, so older ones scroll out of view. It stays on the board,
-  empty or not, for now.
+  empty or not, for now, as tall as its pins and at most part of the panel. Clear all on its top border dismisses
+  every status pin that has no answer yet.
 
 Pins are compact, about as dense as a terse numbered list in a chat. A pin shows no kind label, pin ID or session
 name (the board header names the session); the coloured left edge tells the kind. Its first line is the summary, with

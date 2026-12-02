@@ -75,13 +75,17 @@ pre code { background: none; padding: 0; }
 .boards li a { font-weight: 600; }
 .boards li .meta { color: var(--muted); flex: 1; }
 
-/* Regions. Important: the leaks, only while there are any. Main: the rest, most of the space. Status: the bottom. */
+/* Regions. Important: the leaks, only while there are any. Main: the rest, most of the space. Status: the bottom, also only as tall as it needs. */
 .region { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: var(--pin-gap, 6px); padding: var(--pin-gap, 6px) 2px; }
 .region[hidden] { display: none; }
 .region-important { flex: 0 1 auto; max-height: var(--important-max, 30%); border-bottom: 1px solid var(--border); }
 .region-main { flex: 1 1 0; }
 #app.listing .region-main { display: none; }
-.region-status { flex: 0 0 var(--status-height, 22%); border-top: 1px solid var(--border); gap: 1px; padding: 4px 2px; }
+/* The status region and its Clear all, which sits on the top border like a legend and takes no height. */
+.status-dock { flex: 0 1 auto; max-height: var(--status-max, 22%); min-height: 0; display: flex; flex-direction: column; position: relative; border-top: 1px solid var(--border); }
+.status-dock[hidden], .clear-status[hidden] { display: none; }
+.status-dock .clear-status { position: absolute; top: -8px; right: 28px; z-index: 1; background: var(--bg); line-height: 14px; font-size: 11px; }
+.region-status { flex: 0 1 auto; gap: 1px; padding: 4px 2px; }
 .region-status:empty::before { content: "No status yet."; color: var(--muted); font-size: 12px; padding: 2px 8px; }
 
 .pin {

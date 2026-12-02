@@ -247,14 +247,21 @@ const regions: Record<Section, HTMLElement> = {
   main: h("main", { class: "region region-main pins" }),
   status: h("section", { class: "region region-status pins", "aria-label": "Status", hidden: true }),
 };
-root.append(bar, notes, regions.important, regions.main, regions.status);
+/** Dismisses every status pin that has no answer yet, like the dismiss button of each. */
+const clearStatus = h("button", { class: "small secondary clear-status", type: "button", title: "Dismiss every status pin", onclick: () => {
+  const id = boardId!;
+  const open = sections(board?.pins ?? []).status.filter((p) => !p.answer);
+  act(() => Promise.all(open.map((p) => api.putAnswer(id, p.id, answerFrom(p, "dismiss", undefined)))));
+} }, "Clear all");
+const statusDock = h("div", { class: "status-dock", hidden: true }, clearStatus, regions.status);
+root.append(bar, notes, regions.important, regions.main, statusDock);
 
 // Region sizes and pin spacing, as CSS variables. Dev controls for bd-dkvlu.8 while the user tunes them.
-const LAYOUT = { importantMax: 30, statusHeight: 22, gap: 6, pad: 6 };
+const LAYOUT = { importantMax: 30, statusMax: 22, gap: 6, pad: 6 };
 const css = (name: string, v: string) => document.documentElement.style.setProperty(name, v);
 const JOB = "bd-dkvlu.8";
 devControl({ kind: "slider", id: "region.important.max", job: JOB, label: "Leaks region, max height (%)", min: 10, max: 60, step: 1, default: LAYOUT.importantMax, set: (v) => css("--important-max", `${v}%`) });
-devControl({ kind: "slider", id: "region.status.height", job: JOB, label: "Status region height (%)", min: 8, max: 50, step: 1, default: LAYOUT.statusHeight, set: (v) => css("--status-height", `${v}%`) });
+devControl({ kind: "slider", id: "region.status.max", job: JOB, label: "Status region, max height (%)", min: 8, max: 50, step: 1, default: LAYOUT.statusMax, set: (v) => css("--status-max", `${v}%`) });
 devControl({ kind: "slider", id: "pin.gap", job: JOB, label: "Space between pins (px)", min: 0, max: 16, step: 1, default: LAYOUT.gap, set: (v) => css("--pin-gap", `${v}px`) });
 devControl({ kind: "slider", id: "pin.pad", job: JOB, label: "Padding in a pin (px)", min: 2, max: 14, step: 1, default: LAYOUT.pad, set: (v) => css("--pin-pad", `${v}px`) });
 
@@ -301,7 +308,9 @@ function render(all = false): void {
   place(regions.status, s.status);
   // Leaks take space only while there are some; the status region stays on a board.
   regions.important.hidden = !s.important.length;
+  statusDock.hidden = !onBoard;
   regions.status.hidden = !onBoard;
+  clearStatus.hidden = !s.status.some((p) => !p.answer);
 }
 
 // Ages run on without a redraw.
