@@ -55,8 +55,8 @@ nix flake check              # builds the core and both plugins; the Go tests ru
 nix develop                  # go, gopls and nodejs
 ```
 
-`packages.<system>.paseo-plugin` is the directory a Paseo plugins option takes, as in
-`plugins.pinboard = inputs.pinboard.packages.${system}.paseo-plugin;`. In it,
+`packages.<system>.paseo-plugin` is the directory a `plugins` entry of the Paseo `config.json` takes as `path`,
+as in Paseo with Nix in the [README](../README.md). In it,
 `server/default-binary.ts` names the store path of the core. `server/default-paseo.ts` stays `paseo`, a name on
 the PATH of the daemon; where the daemon has no `paseo` on its PATH, point the setting Paseo CLI at one, or replace
 that file with the path of a paseo CLI in a copy of the package.

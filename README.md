@@ -98,14 +98,24 @@ on GitHub, the agent of a message) and copies the rest.
 
 ### Paseo with Nix
 
-Take the plugin from the flake. It brings its own core and downloads nothing:
+Take the plugin from the flake. It brings its own core and downloads nothing. With the NixOS module of Paseo
+(`nixosModules.paseo` of `github:getpaseo/paseo`):
 
 ```nix
 # flake inputs
 pinboard.url = "github:andsens/pinboard";
-# Paseo plugins
-plugins.pinboard = inputs.pinboard.packages.${system}.paseo-plugin;
+# NixOS configuration
+services.paseo.settings = {
+  pluginsEnabled = true;
+  plugins.pinboard = {
+    source = "directory";
+    path = "${inputs.pinboard.packages.${pkgs.stdenv.hostPlatform.system}.paseo-plugin}";
+  };
+};
 ```
+
+`services.paseo.settings` replaces `config.json` of the daemon on every start, so the rest of the Paseo settings
+go there too. The flake builds its packages for `x86_64-linux` and `aarch64-linux` only.
 
 To work on the plugin itself, install it from a checkout as `pinboard-dev`: see Dev plugin in
 [paseo/README.md](paseo/README.md).
