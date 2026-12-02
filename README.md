@@ -27,22 +27,6 @@ the board always shows what is open. The agent keeps working while you answer wh
 you. Nothing interrupts a running turn: answers queue, you can take each one back until the agent has read it, and
 they arrive together as one message. The chat is left with explanations and results.
 
-## What goes on a board
-
-| Pin | The agent uses it for | You can |
-|---|---|---|
-| **Decision** | A choice that blocks or steers the work, with options as shortcuts | Pick one or several options, type an answer, or both |
-| **Approval** | A change to sign off, with diffs, text or images attached | Approve, reject, or comment |
-| **Task** | Something only you can do, with a command to copy | Mark it done and paste the output back |
-| **Question** | A question from a worker agent, relayed by its orchestrator | Answer as for a decision |
-| **Critical** | Something the agent did that you must know about now: a secret let out, data lost beyond repair, an outward action taken by mistake | Acknowledge it; the agent can't remove it |
-| **Status** | The state of long work, overwritten in place | Dismiss it |
-| **Free-form** | Anything else, as sandboxed HTML with controls of its own | Use the controls |
-
-Critical pins sit at the top and status lines at the bottom. A pin can carry a badge: `blocker` when the work waits on it,
-`default` when the agent goes on with a stated default unless you object, `later` when it is needed before a point
-the agent names. On any ask you can request a rephrase, and the agent rewrites the pin in place.
-
 ## Quick start
 
 ### Claude Code
@@ -89,7 +73,27 @@ When the daemon runs in a sandbox with its own network, the browser on the host 
 Grant the host access to port 48790 of the sandbox, then set Extra addresses to the sandbox address and Public URL to
 `http://<sandbox address>:48790/` (details in [paseo/README.md](paseo/README.md)).
 
-With Nix, take the plugin from the flake instead. It brings its own core and downloads nothing:
+## What goes on a board
+
+| Pin | The agent uses it for | You can |
+|---|---|---|
+| **Decision** | A choice that blocks or steers the work, with options as shortcuts | Pick one or several options, type an answer, or both |
+| **Approval** | A change to sign off, with diffs, text or images attached | Approve, reject, or comment |
+| **Task** | Something only you can do, with a command to copy | Mark it done and paste the output back |
+| **Question** | A question from a worker agent, relayed by its orchestrator | Answer as for a decision |
+| **Critical** | Something the agent did that you must know about now: a secret let out, data lost beyond repair, an outward action taken by mistake | Acknowledge it; the agent can't remove it |
+| **Status** | The state of long work, overwritten in place | Dismiss it |
+| **Free-form** | Anything else, as sandboxed HTML with controls of its own | Use the controls |
+
+Critical pins sit at the top and status lines at the bottom. A pin can carry a badge: `blocker` when the work waits on it,
+`default` when the agent goes on with a stated default unless you object, `later` when it is needed before a point
+the agent names. On any ask you can request a rephrase, and the agent rewrites the pin in place.
+
+## Other installs
+
+### Paseo with Nix
+
+Take the plugin from the flake. It brings its own core and downloads nothing:
 
 ```nix
 # flake inputs
