@@ -35,8 +35,11 @@ What it does:
   pane by itself only for the model's own call). A plugin can't draw an `http://` link on the desktop surface or
   embed the view, hence the browser pane. Where loading fails, Open says why in a toast and copies the URL.
 
-Not done: the board is not named after the session, as section 9 has the Paseo bridge do, since the plugin API gives no
-session title.
+- **Board name**: as section 9 has the Paseo bridge do, the board is named after the session: every 10 seconds the
+  plugin reads the session title and, when it differs from the board name, puts it with `PUT /api/boards/{board}/name`,
+  made one line and cut to 60 characters with an ellipsis. The plugin API has no session title, so it comes from the
+  desktop app's `ccd_session_mgmt` server (`get_session` for `self`); outside the app, and while the session has no
+  title, the board keeps its name. Failed writes wait 5 seconds, doubling up to 5 minutes.
 
 ## Installing
 

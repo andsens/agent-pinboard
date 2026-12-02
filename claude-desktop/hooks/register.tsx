@@ -9,10 +9,16 @@ const RETRY_MS = 30000
 // A core that doesn't answer for this many polls in a row is started again, at most once per RETRY_MS.
 const DOWN_POLLS = 5
 const PLUGIN = 'agent-pinboard'
+// The board is named after the session title (docs/contracts.md section 9), read this often; failed name writes
+// wait from NAME_BACKOFF_MIN_MS, doubling up to NAME_BACKOFF_MAX_MS, as the Paseo bridge does.
+const TITLE_MS = 10000
+const NAME_BACKOFF_MIN_MS = 5000
+const NAME_BACKOFF_MAX_MS = 300000
+const BOARD_NAME_MAX = 60
 
 const board = atom({ plugin: 'agent-pinboard', key: 'board' } as const, null as BoardView)
 
-type BoardRow = { id: string; owner?: string; queued: number; unseen: number; answeredAt?: string }
+type BoardRow = { id: string; owner?: string; name?: string; queued: number; unseen: number; answeredAt?: string }
 type McpTool = { name: string; description?: string; inputSchema?: Record<string, unknown> }
 type McpContent = { type: string; text?: string }
 
@@ -35,6 +41,59 @@ const live = {
   queuedChangedAt: 0,
   downPolls: 0,
   startedAt: 0,
+  // When to read the session title again, and the wait after a failed name write.
+  titleAt: 0,
+  nameBackoff: 0,
+}
+
+// The board name for a session title, as the Paseo bridge makes it: one line, at most BOARD_NAME_MAX characters,
+// cut with an ellipsis.
+function boardName(title: string): string {
+  const line = title.replace(/\s+/g, ' ').trim()
+  const chars = Array.from(line)
+  return chars.length <= BOARD_NAME_MAX ? line : `${chars.slice(0, BOARD_NAME_MAX - 1).join('').trimEnd()}…`
+}
+
+// The title of this session in the desktop app, from its ccd_session_mgmt server; undefined outside the app
+// (a terminal session has no such server) or while the session has no title. The plugin API has none of its own.
+async function sessionTitle($: EngineInterface): Promise<string | undefined> {
+  try {
+    const res = await $.mcp.call('ccd_session_mgmt', 'get_session', { session_id: 'self' })
+    if (res.isError) return undefined
+    const text = (res.content as McpContent[]).find(c => c.type === 'text')?.text ?? ''
+    const title = (JSON.parse(text) as { title?: unknown }).title
+    return typeof title === 'string' && title.trim() !== '' ? title : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// Names the board after the session when the title differs from the name; a board keeps its name while the
+// session has no title.
+async function nameBoard($: EngineInterface, row: BoardRow, now: number) {
+  if (now < live.titleAt) return
+  live.titleAt = now + TITLE_MS
+  const title = await sessionTitle($)
+  if (title === undefined) return
+  const name = boardName(title)
+  if (name === (row.name ?? '')) return
+  let ok = false
+  try {
+    const res = await $.http.fetch(`${live.core}/api/boards/${row.id}/name`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    })
+    ok = res.ok
+  } catch {
+    ok = false
+  }
+  if (ok) {
+    live.nameBackoff = 0
+  } else {
+    live.nameBackoff = Math.min(Math.max(live.nameBackoff * 2, NAME_BACKOFF_MIN_MS), NAME_BACKOFF_MAX_MS)
+    live.titleAt = now + live.nameBackoff
+  }
 }
 
 function configure(options: PluginOptions) {
@@ -161,6 +220,7 @@ async function poll($: EngineInterface) {
     if (JSON.stringify(shown) !== JSON.stringify(view)) await update($, board, () => view)
 
     if (!row) return
+    await nameBoard($, row, now)
     if (row.queued !== live.lastQueued) {
       live.lastQueued = row.queued
       live.queuedChangedAt = now
