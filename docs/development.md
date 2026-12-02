@@ -2,7 +2,7 @@
 
 ## Parts
 
-- **core** (Go, `pinboard serve`): keeps the boards under `$XDG_STATE_HOME/pinboard`, serves an HTTP API with
+- **core** (Go, `pinboard serve`): keeps the boards in the state directory (`$XDG_STATE_HOME/pinboard` on Linux), serves an HTTP API with
   server-sent events, and the MCP server agents pin through.
 - **shared board rules** (`shared/board/`): what each pin kind lets the user do, what counts as queued, and the labels
   a board shows, as TypeScript without a UI. The Paseo plugin keeps a copy in `paseo/shared/board/` (`npm run sync`

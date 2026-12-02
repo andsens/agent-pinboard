@@ -158,16 +158,15 @@ and a core stopped in between deletes the empty board when it starts.
 to the receiving agent as for a claim. The bridge (section 7) and the API (`PUT /api/boards/{board}/owner`) can do
 both too.
 
-**Persistence**: one file per board, `$XDG_STATE_HOME/pinboard/boards/<board>.json` (default
-`~/.local/state/pinboard/boards/`), holding Board JSON. Image attachments sit beside it in `<board>/<pin>.<n>`. The core
+**Persistence**: one file per board, `boards/<board>.json` in the state directory, holding Board JSON. The state
+directory is `%LOCALAPPDATA%\pinboard` on Windows, `~/Library/Application Support/pinboard` on macOS and
+`$XDG_STATE_HOME/pinboard` elsewhere (`~/.local/state/pinboard` without that variable), unless `--state` names one. Image attachments sit beside it in `<board>/<pin>.<n>`. The core
 writes atomically: a temporary file beside it, synced, renamed over the old one, the directory synced (Windows can't
 sync a directory, so there the core skips that). When a write fails the call fails and the board stays as it was, with
-its queue. It reads every board on start, so boards and their queues survive a restart of the core. Without `--state`, a core that finds no
-`$XDG_STATE_HOME/pinboard` on start renames `$XDG_STATE_HOME/agent-pinboard`, the directory from before the project
-was called Pinboard, to it. A pin stored with the kind `leak`, the old name of `critical`, loads as `critical` and is
-written under the new name with the next change of its board. A pin of the kind `html`, the free-form HTML pins
-since removed, is dropped on load with a log line, and its number stays used. Files of large answers that a flush or `board_take` saved
-sit in `$XDG_STATE_HOME/pinboard/answers/<board>/` (section 4).
+its queue. It reads every board on start, so boards and their queues survive a restart of the core. A pin stored with the kind `leak`, the old name of `critical`, loads as `critical` and is
+written under the new name with the next change of its board. A pin stored with any other kind the core doesn't
+know loads as it is: the user can't answer it, `pin_update` refuses it, and the agent can remove it. Files of large answers that a flush or `board_take` saved
+sit in `answers/<board>/` in the state directory (section 4).
 
 Boards stay until one is deleted with `DELETE /api/boards/{board}`; no board offers that now, so it takes a call to the
 API by hand. Deleting a board that way deletes its answer files too.
@@ -236,7 +235,7 @@ has (`text and output`). The answers of the flush carry `file`, `size` and `head
 When the send fails, `unflush` puts the answer back from the pins the flush kept, in full, and deletes its file.
 
 **Answer files**: when a flush or `board_take` takes a large answer, the core writes it to
-`$XDG_STATE_HOME/pinboard/answers/<board>/<pin>-r<revision>.txt`, on the host the core runs on (the daemon host,
+`answers/<board>/<pin>-r<revision>.txt` in the state directory, on the host the core runs on (the daemon host,
 where agents read files), and hands over `file` (the path), `size` (bytes) and `head` (the first 8 lines, at most 600
 characters) in place of `text` and `output`. The file is plain text with a section per field, `Text:` and
 `Output:`, each followed by its content, a blank line between them. When the write fails the
@@ -341,7 +340,8 @@ The server instructions cover:
 The core listens on `127.0.0.1` with a port it picks, or the one given with `--listen <addr>` (a port that is taken
 is tried again for 5 seconds, then the core exits naming it), and prints
 `listening <url>` as the first line on stdout, so a bridge that starts it can read the URL. Command line:
-`pinboard serve [--listen <addr>] [--state <dir>] [--detach]`, `--state` replacing `$XDG_STATE_HOME/pinboard`.
+`pinboard serve [--listen <addr>] [--state <dir>] [--detach]`, `--state` replacing the state directory of section 3. The usage text is parsed as docopt: a command line it doesn't
+allow exits 2 with the usage text on stderr, `--help` exits 0 with it on stdout.
 `--detach` runs the
 core as a process of its own that outlives the caller (a new session; on Windows, no console and a process group of
 its own), its output appended to `core.log` in the state directory; the caller prints the core's `listening` line and

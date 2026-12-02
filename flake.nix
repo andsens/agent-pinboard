@@ -29,6 +29,7 @@
               root = ./.;
               fileset = lib.fileset.unions [
                 ./go.mod
+                ./go.sum
                 ./main.go
                 ./main_test.go
                 ./addrinuse.go
@@ -41,8 +42,8 @@
                 ./claude-desktop/skills/pinboard/SKILL.md
               ];
             };
-            # no dependencies outside the standard library
-            vendorHash = null;
+            # one dependency outside the standard library: docopt
+            vendorHash = "sha256-+pMgaHB69itbQ+BDM7/oaJg3HrT1UN+joJL7BO/2vxE=";
             ldflags = [ "-X github.com/andsens/pinboard/internal/server.version=${version}" ];
             meta = {
               description = "A board where agents pin what needs the user";

@@ -317,38 +317,57 @@ func TestLeakLoadsAsCritical(t *testing.T) {
 	}
 }
 
-// A board stored with a free-form HTML pin, a kind since removed, loads without it and says so in the log; its
-// number stays used
-func TestHTMLPinsDroppedOnLoad(t *testing.T) {
+// A board stored with pins of a kind the core doesn't know (an older or newer core wrote it) loads with them: the
+// board reads and saves, a stored answer is flushed, the user can't answer one, and the agent can't change one but
+// can remove it
+func TestPinsOfAnUnknownKindLoad(t *testing.T) {
 	s, dir := open(t)
-	board, gone := pin(t, s, me, KindStatus, Content{Summary: "Pick some"})
+	board, odd := pin(t, s, me, KindStatus, Content{Summary: "Pick some"})
+	_, answered := pin(t, s, me, KindStatus, Content{Summary: "Picked"})
 	_, kept := pin(t, s, me, KindDecision, decision("Keep?"))
 	file := filepath.Join(dir, "boards", board+".json")
 	var raw map[string]any
 	data, err := os.ReadFile(file)
 	ok(t, err)
 	ok(t, json.Unmarshal(data, &raw))
-	p := raw["pins"].([]any)[0].(map[string]any)
-	p["kind"], p["html"] = KindHTMLOld, "<p>pick</p>"
-	p["draft"] = map[string]any{"revision": 1, "value": []string{"a"}}
+	for _, p := range raw["pins"].([]any)[:2] {
+		p := p.(map[string]any)
+		p["kind"], p["html"] = "html", "<p>pick</p>"
+	}
+	raw["pins"].([]any)[0].(map[string]any)["draft"] = map[string]any{"revision": 1, "text": "half"}
+	raw["pins"].([]any)[1].(map[string]any)["answer"] = map[string]any{"action": "answer", "revision": 1, "text": "a and b"}
 	data, err = json.Marshal(raw)
 	ok(t, err)
 	ok(t, os.WriteFile(file, data, 0o600))
 
-	var logged bytes.Buffer
-	log.SetOutput(&logged)
-	defer log.SetOutput(os.Stderr)
 	s2, err := Open(dir)
 	ok(t, err)
 	b := must(s2.Get(board))
-	if len(b.Pins) != 1 || b.Pins[0].ID != kept {
-		t.Fatalf("the html pin should be gone: %+v", b.Pins)
+	if len(b.Pins) != 3 || b.Pins[0].ID != odd || b.Pins[0].Kind != "html" || b.Pins[2].ID != kept {
+		t.Fatalf("the board should load with the html pins: %+v", b.Pins)
 	}
-	if want := "dropping pin " + gone + " of board " + board; !strings.Contains(logged.String(), want) {
-		t.Fatalf("log lacks %q: %s", want, logged.String())
+	if l := s2.List(); len(l) != 1 || l[0].Pins != 3 || l[0].Queued != 1 {
+		t.Fatalf("list: %+v", l)
 	}
-	if _, next := pin(t, s2, me, KindStatus, Content{Summary: "Next"}); next == gone {
-		t.Fatalf("the number of the dropped pin was used again: %s", next)
+	if r := must(s2.Read(me)); len(r.Pins) != 3 || r.Pins[0].Kind != "html" || !r.Pins[0].Draft || !r.Pins[1].Queued {
+		t.Fatalf("read: %+v", r.Pins)
+	}
+	refused(t, s2.PutAnswer(board, odd, Reply{Action: "dismiss"}), "a html pin takes")
+	_, _, _, err = s2.UpdatePin(me, odd, fields(t, map[string]any{"summary": "Other"}))
+	refused(t, err, `unknown kind "html"`)
+	text, _, err := s2.Flush(board)
+	ok(t, err)
+	if want := answered + ` html "Picked": answer` + "\n> a and b\n"; !strings.Contains(text, want) {
+		t.Fatalf("flush text lacks %q: %s", want, text)
+	}
+	_, next := pin(t, s2, me, KindStatus, Content{Summary: "Next"})
+	if data, err = os.ReadFile(file); err != nil || !strings.Contains(string(data), `"kind": "html"`) || !strings.Contains(string(data), next) {
+		t.Fatalf("the board should save with the html pin: %s, %v", data, err)
+	}
+	removed, _, _, err := s2.RemovePins(me, []string{odd}, "")
+	ok(t, err)
+	if len(removed) != 1 || len(must(s2.Get(board)).Pins) != 2 {
+		t.Fatalf("the agent should remove the html pin: %v", removed)
 	}
 }
 
@@ -514,7 +533,7 @@ func TestCaps(t *testing.T) {
 	refused(t, err, "http or https")
 	_, _, err = s.AddPin(me, KindQuestion, Content{Summary: "x"}, "")
 	refused(t, err, "source: required")
-	_, _, err = s.AddPin(me, KindHTMLOld, Content{Summary: "x"}, "")
+	_, _, err = s.AddPin(me, "html", Content{Summary: "x"}, "")
 	refused(t, err, "kind")
 	_, _, err = s.AddPin(me, KindStatus, Content{Summary: "x"}, strings.Repeat("n", 61))
 	refused(t, err, "name: at most 60")

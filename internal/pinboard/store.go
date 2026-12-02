@@ -68,20 +68,12 @@ func Open(state string) (*Store, error) {
 			log.Printf("pinboard: skipping %s: it holds board %q", f, b.ID)
 			continue
 		}
-		pins := b.Pins[:0]
 		for _, p := range b.Pins {
 			if p.Kind == KindLeakOld {
 				p.Kind = KindCritical
 			}
-			// the number of a dropped pin stays used, so no later pin gets its ID
 			b.LastPin = max(b.LastPin, pinNumber(p.ID))
-			if p.Kind == KindHTMLOld {
-				log.Printf("pinboard: dropping pin %s of board %s: free-form HTML pins are no longer supported", p.ID, b.ID)
-				continue
-			}
-			pins = append(pins, p)
 		}
-		b.Pins = pins
 		for _, p := range b.Dismissed {
 			b.LastPin = max(b.LastPin, pinNumber(p.ID))
 		}

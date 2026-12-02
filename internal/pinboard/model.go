@@ -19,9 +19,6 @@ const (
 // KindLeakOld is the name the critical kind had before: boards stored with it load as critical
 const KindLeakOld = "leak"
 
-// KindHTMLOld is the free-form HTML kind, since removed: boards stored with such pins load without them
-const KindHTMLOld = "html"
-
 // Kinds in the order the tools list them
 var Kinds = []string{KindDecision, KindCritical, KindStatus, KindApproval, KindTask, KindQuestion}
 

@@ -2,18 +2,18 @@
 package main
 
 import (
-	"errors"
-	"flag"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/andsens/pinboard/internal/pinboard"
 	"github.com/andsens/pinboard/internal/server"
+	"github.com/docopt/docopt-go"
 )
 
 const usage = `pinboard - a board where agents pin what needs the user
@@ -23,10 +23,13 @@ Usage:
   pinboard -h | --help
 
 Options:
-  --listen <addr>  Address to listen on [default: 127.0.0.1:0, a free port].
-                   A port that is taken is tried again for 5 seconds (a core
-                   that is stopping may still hold it).
-  --state <dir>    State directory [default: $XDG_STATE_HOME/pinboard].
+  --listen <addr>  Address to listen on; port 0 is a free port. A port that is
+                   taken is tried again for 5 seconds (a core that is stopping
+                   may still hold it) [default: 127.0.0.1:0].
+  --state <dir>    State directory. Without it: %LOCALAPPDATA%\pinboard on
+                   Windows, ~/Library/Application Support/pinboard on macOS,
+                   elsewhere $XDG_STATE_HOME/pinboard, or
+                   ~/.local/state/pinboard without that variable.
   --detach         Run the core as a process of its own that outlives the
                    caller (a new session; on Windows, no console), with its
                    output appended to core.log in the state directory; exit
@@ -35,45 +38,56 @@ Options:
 serve prints "listening <url>" as its first line on stdout, with --detach too.
 `
 
+// args is the command line of serve
+type args struct {
+	Listen string
+	State  string
+	Detach bool
+}
+
+// parseArgs reads argv (without the program name) by the usage text. help says the caller asked for the usage text;
+// an error is a command line the usage text doesn't allow.
+func parseArgs(argv []string) (a args, help bool, err error) {
+	parser := docopt.Parser{HelpHandler: func(err error, _ string) { help = err == nil }}
+	opts, err := parser.ParseArgs(usage, argv, "")
+	if err != nil || help {
+		return a, help, err
+	}
+	a.Listen, _ = opts.String("--listen")
+	a.State, _ = opts.String("--state") // unset without the option
+	a.Detach, _ = opts.Bool("--detach")
+	return a, false, nil
+}
+
 func main() {
 	log.SetFlags(0)
-	if len(os.Args) < 2 || os.Args[1] != "serve" {
-		if len(os.Args) >= 2 && (os.Args[1] == "-h" || os.Args[1] == "--help") {
-			fmt.Print(usage)
-			return
-		}
+	a, help, err := parseArgs(os.Args[1:])
+	if help {
+		fmt.Print(usage)
+		return
+	}
+	if err != nil {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
-	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, usage) }
-	listen := fs.String("listen", "127.0.0.1:0", "")
-	state := fs.String("state", "", "")
-	detached := fs.Bool("detach", false, "")
-	fs.Parse(os.Args[2:])
-	if fs.NArg() > 0 {
-		fs.Usage()
-		os.Exit(2)
-	}
-	if *state == "" {
-		*state = defaultState()
-		if err := moveOldState(*state); err != nil {
-			log.Printf("pinboard: %v", err)
+	if a.State == "" {
+		if a.State, err = defaultState(); err != nil {
+			log.Fatalf("pinboard: no state directory: %v", err)
 		}
 	}
-	if *detached {
-		line, _, err := detach(*state, []string{"serve", "--listen", *listen, "--state", *state})
+	if a.Detach {
+		line, _, err := detach(a.State, []string{"serve", "--listen", a.Listen, "--state", a.State})
 		if err != nil {
 			log.Fatalf("pinboard: %v", err)
 		}
 		fmt.Println(line)
 		return
 	}
-	store, err := pinboard.Open(*state)
+	store, err := pinboard.Open(a.State)
 	if err != nil {
 		log.Fatalf("pinboard: %v", err)
 	}
-	ln, err := listenRetry(*listen, 5*time.Second)
+	ln, err := listenRetry(a.Listen, 5*time.Second)
 	if err != nil {
 		log.Fatalf("pinboard: %v", err)
 	}
@@ -82,7 +96,7 @@ func main() {
 	if !loopback(ln.Addr()) {
 		log.Printf("pinboard: listening on %s, which other machines can reach, and the core asks nobody who they are", ln.Addr())
 	}
-	host, _, _ := net.SplitHostPort(*listen)
+	host, _, _ := net.SplitHostPort(a.Listen)
 	log.Fatal(httpServer(server.New(store, host)).Serve(ln))
 }
 
@@ -119,30 +133,29 @@ func listenRetry(addr string, wait time.Duration) (net.Listener, error) {
 	}
 }
 
-// moveOldState renames the state directory of the time the core was called agent-pinboard, the sibling
-// agent-pinboard of dir, to dir when dir doesn't exist yet.
-func moveOldState(dir string) error {
-	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	old := filepath.Join(filepath.Dir(dir), "agent-pinboard")
-	if _, err := os.Lstat(old); err != nil {
-		return nil
-	}
-	if err := os.Rename(old, dir); err != nil {
-		return fmt.Errorf("moving the state directory %s to %s: %w", old, dir, err)
-	}
-	log.Printf("pinboard: moved the state directory %s to %s", old, dir)
-	return nil
+// defaultState is the state directory without --state.
+func defaultState() (string, error) {
+	return stateDir(runtime.GOOS, os.Getenv("XDG_STATE_HOME"), os.UserCacheDir, os.UserConfigDir, os.UserHomeDir)
 }
 
-func defaultState() string {
-	if d := os.Getenv("XDG_STATE_HOME"); d != "" {
-		return filepath.Join(d, "pinboard")
+// stateDir is the state directory by the convention of goos, from the directories of the user there: cache is
+// %LOCALAPPDATA% on Windows, config is ~/Library/Application Support on macOS.
+func stateDir(goos, xdgState string, cache, config, home func() (string, error)) (string, error) {
+	var dir string
+	var err error
+	switch {
+	case goos == "windows":
+		dir, err = cache()
+	case goos == "darwin":
+		dir, err = config()
+	case xdgState != "":
+		dir = xdgState
+	default:
+		dir, err = home()
+		dir = filepath.Join(dir, ".local", "state")
 	}
-	home, err := os.UserHomeDir()
 	if err != nil {
-		log.Fatalf("pinboard: no state directory: %v", err)
+		return "", err
 	}
-	return filepath.Join(home, ".local", "state", "pinboard")
+	return filepath.Join(dir, "pinboard"), nil
 }

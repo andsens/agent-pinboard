@@ -133,8 +133,9 @@ An unanswered pin stays until you get to it, and the agent is told to read nothi
 
 ## Where things live
 
-The core listens on `127.0.0.1` only, and refuses every request from a web page of any other origin or with a `Host` header that names another host. Boards are JSON files under
-`$XDG_STATE_HOME/pinboard`, one per board. Nothing leaves the machine.
+The core listens on `127.0.0.1` only, and refuses every request from a web page of any other origin or with a `Host` header that names another host. Boards are JSON files, one per board, under
+`$XDG_STATE_HOME/pinboard` (`~/.local/state/pinboard` without that variable), `~/Library/Application Support/pinboard`
+on macOS or `%LOCALAPPDATA%\pinboard` on Windows. Nothing leaves the machine.
 
 ```
 pinboard serve [--listen <addr>] [--state <dir>] [--detach]

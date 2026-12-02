@@ -42,7 +42,7 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
           {input(
             "state",
             "State directory",
-            "Where the core keeps the boards (--state). Empty: $XDG_STATE_HOME/pinboard.",
+            "Where the core keeps the boards (--state). Empty: the default of the core for the system.",
           )}
           {input(
             "port",

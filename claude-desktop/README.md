@@ -136,8 +136,8 @@ uninstall first.
 To uninstall, run `claude plugin uninstall pinboard@pinboard`, then `claude plugin marketplace remove pinboard` to
 drop the marketplace, and stop the core. These files stay until deleted by hand:
 
-- **State**: `$XDG_STATE_HOME/pinboard`, or `~/.local/state/pinboard` without that variable, on every platform
-  (`%USERPROFILE%\.local\state\pinboard` on Windows). It holds `boards/` (one JSON file per board, image attachments
+- **State**: `$XDG_STATE_HOME/pinboard`, or `~/.local/state/pinboard` without that variable;
+  `~/Library/Application Support/pinboard` on macOS and `%LOCALAPPDATA%\pinboard` on Windows. It holds `boards/` (one JSON file per board, image attachments
   in a folder per board), `answers/` (large answers saved as files) and `core.log`, the output of the core, which
   only grows.
 - **Cached cores**: `pinboard/cores/` in the cache directory named under Core above, one folder per release. The
