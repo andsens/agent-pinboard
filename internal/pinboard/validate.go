@@ -50,7 +50,8 @@ func ContentFields(kind string) []string {
 	return append([]string{"summary", "detail", "links"}, KindFields[kind]...)
 }
 
-// ParseContent decodes the content fields of a kind from raw JSON fields, refusing fields the kind doesn't take
+// ParseContent decodes the content fields of a kind from raw JSON fields, refusing fields the kind doesn't take.
+// Over the content of a pin (an update), maxChoices: null takes the limit off, and so does turning multiple off.
 func ParseContent(kind string, fields map[string]json.RawMessage, into *Content) error {
 	allowed := ContentFields(kind)
 	for k := range fields {
@@ -83,8 +84,9 @@ func ParseContent(kind string, fields map[string]json.RawMessage, into *Content)
 		case "multiple":
 			err = json.Unmarshal(raw, &into.Multiple)
 		case "maxChoices":
+			into.MaxChoices = 0 // json.Unmarshal leaves the old limit under a null
 			if err = json.Unmarshal(raw, &into.MaxChoices); err == nil && into.MaxChoices == 0 && string(raw) != "null" {
-				return invalid("maxChoices: from 2 to the number of options; leave it out for no limit")
+				return invalid("maxChoices: from 2 to the number of options; leave it out (null in an update) for no limit")
 			}
 		case "badge":
 			err = json.Unmarshal(raw, &into.Badge)
@@ -101,6 +103,9 @@ func ParseContent(kind string, fields map[string]json.RawMessage, into *Content)
 		if err != nil {
 			return invalid("%s: %v", k, err)
 		}
+	}
+	if _, limit := fields["maxChoices"]; !limit && !into.Multiple {
+		into.MaxChoices = 0
 	}
 	return nil
 }
@@ -206,7 +211,7 @@ func ValidateContent(kind string, c *Content) error {
 			return invalid("maxChoices: only with multiple")
 		}
 		if c.MaxChoices < 2 || c.MaxChoices > len(c.Options) {
-			return invalid("maxChoices: from 2 to the number of options (%d), got %d", len(c.Options), c.MaxChoices)
+			return invalid("maxChoices: from 2 to the number of options (%d), got %d; an update that leaves fewer options gives a lower maxChoices too, or null for no limit", len(c.Options), c.MaxChoices)
 		}
 	}
 	if c.Badge != "" && !contains(Badges, c.Badge) {

@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -295,6 +296,42 @@ func TestAgentIDCap(t *testing.T) {
 	}
 }
 
+// An agent ID is one line, as SetOwner and Transfer hold it
+func TestAgentIDIsOneLine(t *testing.T) {
+	ts, _ := start(t)
+	for name, args := range map[string]any{"board_claim": map[string]any{}, "pin_status": map[string]any{"summary": "s"}} {
+		out, isErr := tool(t, ts, "a%0Ab", name, args)
+		if msg, _ := out["error"].(string); !isErr || !strings.Contains(msg, "one line") {
+			t.Errorf("%s with a line break in the agent ID: %v, want a tool error", name, out)
+		}
+	}
+	if code, body := do(t, "GET", ts.URL+"/api/boards", "", ""); code != 200 || strings.TrimSpace(body) != `{"boards":[]}` {
+		t.Errorf("the refused calls left boards: %d %s", code, body)
+	}
+}
+
+// pin_update says how to take a limit on the choices off, and takes null for it
+func TestUpdateSchemaTakesMaxChoicesOff(t *testing.T) {
+	ts, _ := start(t)
+	for _, tl := range Tools() {
+		if tl["name"] != "pin_update" {
+			continue
+		}
+		mc := tl["inputSchema"].(obj)["properties"].(obj)["maxChoices"].(obj)
+		if !strings.Contains(fmt.Sprint(mc["type"]), "null") || !strings.Contains(mc["description"].(string), "null") {
+			t.Errorf("the maxChoices of pin_update should take null and say what it does: %v", mc)
+		}
+	}
+	if !strings.Contains(Description("pin_update"), "maxChoices: null") {
+		t.Error("pin_update should say how to take the limit off")
+	}
+	three := []map[string]string{{"id": "a", "label": "A"}, {"id": "b", "label": "B"}, {"id": "c", "label": "C"}}
+	pinned, _ := tool(t, ts, "a", "pin_decision", map[string]any{"summary": "Which?", "multiple": true, "maxChoices": 3, "options": three})
+	if out, isErr := tool(t, ts, "a", "pin_update", map[string]any{"pin": pinned["pin"], "maxChoices": nil, "options": three[:2]}); isErr {
+		t.Fatalf("pin_update with maxChoices: null: %v", out)
+	}
+}
+
 func TestGuidanceLengths(t *testing.T) {
 	if n := utf8.RuneCountInString(Instructions()); n >= InstructionsMax {
 		t.Errorf("instructions: %d characters, the limit is %d", n, InstructionsMax)
@@ -310,6 +347,15 @@ func TestGuidanceLengths(t *testing.T) {
 	}
 	if !strings.Contains(Instructions(), "the next ask goes on the board too") {
 		t.Error("instructions should keep asks on the board after an answer")
+	}
+	// what the instructions promise of the tools holds: an example in each tool they speak of
+	if strings.Contains(Instructions(), "Each pin_* tool") {
+		t.Error("pin_update and pin_remove carry no example: the instructions should not promise one for each pin_* tool")
+	}
+	for _, kind := range pinboard.Kinds {
+		if !strings.Contains(Description("pin_"+kind), "\nExample") {
+			t.Errorf("pin_%s has no example, which the instructions promise", kind)
+		}
 	}
 	if !strings.Contains(Instructions(), "go pinboard") {
 		t.Error("instructions should say what to do on \"go pinboard\"")

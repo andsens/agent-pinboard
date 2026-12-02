@@ -206,6 +206,9 @@ func (s *Server) call(name string, args map[string]json.RawMessage, agent string
 	if n := utf8.RuneCountInString(agent); n > pinboard.AgentMax {
 		return nil, toolErr("agent: the agent ID in ?agent= has %d characters, over the %d an agent ID may have", n, pinboard.AgentMax)
 	}
+	if strings.ContainsAny(agent, "\r\n") {
+		return nil, toolErr("agent: the agent ID in ?agent= is one line, no line breaks")
+	}
 	if args == nil {
 		args = map[string]json.RawMessage{}
 	}
@@ -347,7 +350,7 @@ func contentProps() obj {
 			"description": str("", pinboard.OptionDescriptionMax),
 		}, "id", "label"), "Shortcut answers; a typed answer is always taken too.", pinboard.OptionsMax),
 		"multiple":   obj{"type": "boolean", "description": "Let the user pick several options; the answer then has choices in place of choice. Needs at least 2 options."},
-		"maxChoices": obj{"type": "integer", "minimum": 2, "maximum": pinboard.OptionsMax, "description": "With multiple: at most this many options, up to the number of options; left out for no limit."},
+		"maxChoices": obj{"type": "integer", "minimum": 2, "maximum": pinboard.OptionsMax, "description": "With multiple: at most this many options, from 2 up to the number of options; left out for no limit."},
 		"badge":      obj{"type": "string", "enum": pinboard.Badges, "description": "blocker: your work waits on the answer. default: you go on with the default stated in detail unless the user answers. later: needed before a point you name. Leave out when none fits."},
 		"attachments": array(object(obj{
 			"name":    str("", pinboard.AttachmentNameMax),
@@ -389,6 +392,7 @@ func Tools() []obj {
 	for k, v := range props {
 		update[k] = v
 	}
+	update["maxChoices"] = obj{"type": []string{"integer", "null"}, "minimum": 2, "maximum": pinboard.OptionsMax, "description": "As for the pin tools; null takes the limit off, and so does multiple: false. Left out, the limit stays: an update that leaves fewer options than the limit gives a lower one or null."}
 	update["badge"] = obj{"type": "string", "enum": append([]string{""}, pinboard.Badges...), "description": "As for the pin tools; an empty string takes the badge off."}
 	more := []obj{
 		{"name": "pin_update", "inputSchema": object(update, "pin"),

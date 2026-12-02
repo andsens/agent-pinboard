@@ -93,7 +93,35 @@ func Open(state string) (*Store, error) {
 			return nil, err
 		}
 	}
+	s.oneBoardPerOwner()
 	return s, nil
+}
+
+// oneBoardPerOwner mends what a core stopped in the middle of a claim left: the board it saved for the new owner and
+// the empty board of that owner, not yet deleted. Of the boards of one owner, the one with pins that changed last
+// keeps the owner; an empty one is deleted with its answer files kept, as the claim would have, and one with pins
+// (no claim leaves that) loses the owner until the next save.
+func (s *Store) oneBoardPerOwner() {
+	owned := map[string][]*Board{}
+	for _, b := range s.boards {
+		if b.Owner != "" {
+			owned[b.Owner] = append(owned[b.Owner], b)
+		}
+	}
+	for owner, boards := range owned {
+		slices.SortFunc(boards, func(a, b *Board) int {
+			return cmp.Or(cmp.Compare(min(len(b.Pins), 1), min(len(a.Pins), 1)), b.UpdatedAt.Compare(a.UpdatedAt), cmp.Compare(a.ID, b.ID))
+		})
+		for _, b := range boards[1:] {
+			if len(b.Pins) == 0 && s.deleteLocked(b, true) == nil {
+				log.Printf("pinboard: deleted board %s: %s claimed board %s and this empty one was left", b.ID, owner, boards[0].ID)
+				continue
+			}
+			log.Printf("pinboard: board %s has no owner now: %s owns board %s too", b.ID, owner, boards[0].ID)
+			b.Owner = ""
+			s.saved[b.ID], _ = json.Marshal(b) // a failed save must not put the owner back
+		}
+	}
 }
 
 func pinNumber(id string) int {
@@ -1003,23 +1031,34 @@ func (s *Store) Seen(board, pin string) error {
 	return s.changed(b, false)
 }
 
-// setOwnerLocked moves a board to an agent by the rules of a claim (contracts section 3); "" leaves it unowned
+// setOwnerLocked moves a board to an agent by the rules of a claim (contracts section 3); "" leaves it unowned.
+// The empty board of the agent goes only once the board is saved with its new owner, so a failed save changes
+// nothing. A core stopped between the two leaves both files, which Open mends (oneBoardPerOwner).
 func (s *Store) setOwnerLocked(b *Board, agent string) (prev string, err error) {
 	if b.Owner == agent {
 		return "", nil
 	}
-	if other := s.ownerBoard(agent); other != nil {
-		if len(other.Pins) > 0 {
-			return "", conflict("agent %s owns board %s with %d pins; it can't take another board", agent, other.ID, len(other.Pins))
-		}
-		// the agent was handed the paths of its answer files and may still read them
-		if err := s.deleteLocked(other, true); err != nil {
-			return "", err
-		}
+	other := s.ownerBoard(agent)
+	if other != nil && len(other.Pins) > 0 {
+		return "", conflict("agent %s owns board %s with %d pins; it can't take another board", agent, other.ID, len(other.Pins))
 	}
 	prev = b.Owner
 	b.Owner = agent
-	return prev, s.changed(b, true)
+	if err := s.changed(b, true); err != nil {
+		return "", err
+	}
+	if other == nil {
+		return prev, nil
+	}
+	// the agent was handed the paths of its answer files and may still read them
+	if err := s.deleteLocked(other, true); err != nil {
+		// the claim is saved: forget the board, and Open deletes the file that stayed
+		log.Printf("pinboard: %v", err)
+		delete(s.boards, other.ID)
+		delete(s.saved, other.ID)
+		s.notify(other.ID, true)
+	}
+	return prev, nil
 }
 
 // SetOwner claims or transfers a board for the API; agent "" leaves it without an owner

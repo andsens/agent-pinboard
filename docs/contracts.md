@@ -155,6 +155,8 @@ board ID does the same with no pin.
 session). The board moves to it whole, with every pin, draft and queued answer. The old owner owns no board from then
 on; the next pin of the old owner creates a new board. An agent that already owns a board with pins can't claim another one (tool
 error naming the board it owns); an empty board it owns is deleted on a claim, and its answer files (section 4) stay.
+The core saves the claimed board first and deletes the empty one after that: a failed save leaves both as they were,
+and a core stopped in between deletes the empty board when it starts.
 
 **Transfer**: the owner hands the board to another agent with `board_transfer` and the agent ID. The same rules apply
 to the receiving agent as for a claim. The bridge (section 9) and the API (`PUT /api/boards/{board}/owner`) can do
@@ -282,7 +284,9 @@ that keeps a status up to date handle an error for something the user did on pur
 again.
 Every other update sets it, asked for or not. An update clears `rephrase`, and drops the `choice` of a draft when that
 option is gone. The same goes for each of the `choices`, and for those past a lowered `maxChoices`; an update that
-turns `multiple` on or off drops `choice` or `choices` from the draft.
+turns `multiple` on or off drops `choice` or `choices` from the draft. `maxChoices: null` in an update takes the limit
+off, and so does `multiple: false`; an update that leaves fewer options than the limit is refused unless it gives a
+lower `maxChoices` or `null` too.
 
 **Retracting**: the agent removes pins that went stale or that later answers made moot (the user:
 "if the agent sees from the other answers *why* it wasn't answered, then it *could* retract the question") with
@@ -308,8 +312,8 @@ Protocol versions as beads-graph: `2025-11-25`, `2025-06-18`, `2025-03-26`, `202
 the client version when it is one of these, else the newest.
 
 `?agent=` names the calling agent: the host bridge puts it in the URL (Paseo: the agent ID). The core finds the board
-of the caller by it. A call without `?agent=`, or with an agent ID of more than 200 characters, is a tool error for
-every tool.
+of the caller by it. A call without `?agent=`, or with an agent ID of more than 200 characters or with a line break in
+it, is a tool error for every tool.
 
 The caps of section 2 are in the tool input schemas (`maxLength`, `maxItems`), so the client refuses a long text
 before it reaches the core; the core checks them again and answers a breach as a tool error naming the field and the

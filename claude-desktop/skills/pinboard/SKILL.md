@@ -30,4 +30,4 @@ Be short. The caps in the tool schemas are hard: the summary is one line that fi
 
 Links and attachments point at your output, artifacts and files: links (issue, commit, file, message, transcript, url) on any pin, attachments (diff, text, image) on an approval.
 
-Each pin_* tool says when to use it, with an example.
+Each tool that pins says when to use it, with an example.

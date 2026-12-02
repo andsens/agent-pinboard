@@ -31,7 +31,7 @@ Be short. The caps in the tool schemas are hard: the summary is one line that fi
 
 Links and attachments point at your output, artifacts and files: links (issue, commit, file, message, transcript, url) on any pin, attachments (diff, text, image) on an approval.
 
-Each pin_* tool says when to use it, with an example.`
+Each tool that pins says when to use it, with an example.`
 
 // Instructions are the server instructions, for tests
 func Instructions() string { return instructions }
@@ -92,7 +92,7 @@ The answer comes to you, the board owner, like any other; route it back to the w
 Example:
 {"summary": "Should the board show answered pins until the flush, or hide them at once?", "options": [{"id": "keep", "label": "Keep them, marked as queued"}, {"id": "hide", "label": "Hide them at once"}], "source": {"agent": "a90f12c4-77de-4b3a-9e05-31c8d6f0b2e9", "name": "Board worker", "transcript": "a90f12c4-77de-4b3a-9e05-31c8d6f0b2e9"}}`,
 
-	"pin_update": `Change a pin of your board in place: give pin and the fields to change. Each given field replaces the old one whole (links, options and attachments too); fields you leave out stay. The fields are those of the kind of the pin.
+	"pin_update": `Change a pin of your board in place: give pin and the fields to change. Each given field replaces the old one whole (links, options and attachments too); fields you leave out stay. The fields are those of the kind of the pin. maxChoices: null takes the limit on the choices off, and so does multiple: false; an update that leaves fewer options than the limit gives a lower maxChoices or null with them.
 
 The pin keeps the same ID and place, the revision goes up, and the wording before is kept for the user to compare. Every update of a pin other than a status is highlighted until the user has seen it. Use it to answer a rephrase request with clearer wording, to correct a pin, and to overwrite a status. A status the user dismissed comes back on the board, and the answer says so in repinned.
 

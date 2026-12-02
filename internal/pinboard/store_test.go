@@ -846,17 +846,21 @@ func TestStatusDismiss(t *testing.T) {
 	}
 }
 
+// boardJSON is a board as the store holds it, with the pins kept for unflush, which Get leaves out
 func boardJSON(t *testing.T, s *Store, board string) string {
 	t.Helper()
-	b, err := s.Get(board)
-	if err != nil {
-		return err.Error()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b := s.boards[board]
+	if b == nil {
+		return "no board " + board
 	}
 	return string(must(json.Marshal(b)))
 }
 
-// TestFailedSaveChangesNothing breaks the boards directory (a plain file takes its place) under each mutator in turn:
-// the call fails, memory still equals what is on disk, and once the directory is back the answers are still queued.
+// TestFailedSaveChangesNothing breaks the save under each mutator in turn: a plain file takes the place of the boards
+// directory, or a directory that of the board file, so images are staged before the save fails. The call fails, memory
+// still equals what is on disk, and once the break is mended the answers are still queued.
 func TestFailedSaveChangesNothing(t *testing.T) {
 	s, dir := open(t)
 	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 100)...)
@@ -872,32 +876,47 @@ func TestFailedSaveChangesNothing(t *testing.T) {
 	_, p4 := pin(t, s, me, KindStatus, Content{Summary: "Status"})
 	_, p5 := pin(t, s, me, KindDecision, decision("Draft"))
 	_, p6 := pin(t, s, me, KindTask, Content{Summary: "Long", Paste: true})
+	_, p7 := pin(t, s, me, KindDecision, decision("Stays flushed"))
 	ok(t, s.PutAnswer(board, p1, Reply{Action: "answer", Choice: "a"}))
 	ok(t, s.PutAnswer(board, p2, Reply{Action: "rephrase", Text: "clearer"}))
 	ok(t, s.PutAnswer(board, p6, Reply{Action: "done", Output: strings.Repeat("out\n", 600)}))
 	ok(t, s.PutDraft(board, p5, Reply{Choice: "b"}))
 	other, _ := pin(t, s, "agent-2", KindStatus, Content{Summary: "Other"})
+	empty := must(s.Claim("agent-4", "")).Board
 	// an earlier flush whose send failed, so the board keeps p1, p2 and p6 as flushed for the unflush below
 	_, flushed, err := s.Flush(board)
 	ok(t, err)
 	if n := must(s.Unflush(board, flushed)); n != 3 {
 		t.Fatalf("unflush restored %d", n)
 	}
+	// p7 stays among the flushed pins all along, so a failed save has flushed pins to keep
+	ok(t, s.PutAnswer(board, p7, Reply{Action: "answer", Choice: "b"}))
 	_, flushed, err = s.Flush(board)
 	ok(t, err)
+	flushed = flushed[:3]
 
 	boards, aside := filepath.Join(dir, "boards"), filepath.Join(dir, "boards.aside")
+	file := filepath.Join(boards, board+".json")
 	events := 0
 	s.OnChange = func(string, bool) { events++ }
-	fails := func(name string, call func() error) {
+	// breakDir fails every write under the boards directory; breakFile only the save of the board, after the staging
+	breakDir, breakFile := [2]string{boards, aside}, [2]string{file, aside}
+	failsWith := func(broken [2]string, name string, call func() error) {
 		t.Helper()
-		before, beforeOther, n := boardJSON(t, s, board), boardJSON(t, s, other), len(s.List())
-		ok(t, os.Rename(boards, aside))
-		ok(t, os.WriteFile(boards, nil, 0o600))
+		before, beforeOther, beforeEmpty, n := boardJSON(t, s, board), boardJSON(t, s, other), boardJSON(t, s, empty), len(s.List())
+		if !strings.Contains(before, `"flushed":[{`) {
+			t.Fatalf("%s: the board should hold flushed pins:\n%s", name, before)
+		}
+		ok(t, os.Rename(broken[0], broken[1]))
+		if broken == breakDir {
+			ok(t, os.WriteFile(boards, nil, 0o600))
+		} else {
+			ok(t, os.Mkdir(file, 0o700))
+		}
 		events = 0
 		err := call()
-		ok(t, os.Remove(boards))
-		ok(t, os.Rename(aside, boards))
+		ok(t, os.Remove(broken[0]))
+		ok(t, os.Rename(broken[1], broken[0]))
 		var refusal *Error
 		if err == nil || errors.As(err, &refusal) {
 			t.Fatalf("%s: want a failed save, got %v", name, err)
@@ -911,6 +930,9 @@ func TestFailedSaveChangesNothing(t *testing.T) {
 		if got := boardJSON(t, s, other); got != beforeOther {
 			t.Errorf("%s: the other board changed in memory:\n%s\nbefore:\n%s", name, got, beforeOther)
 		}
+		if got := boardJSON(t, s, empty); got != beforeEmpty {
+			t.Errorf("%s: the empty board changed in memory:\n%s\nbefore:\n%s", name, got, beforeEmpty)
+		}
 		if got := len(s.List()); got != n {
 			t.Errorf("%s: %d boards, before %d", name, got, n)
 		}
@@ -918,10 +940,17 @@ func TestFailedSaveChangesNothing(t *testing.T) {
 		if got := boardJSON(t, disk, board); got != before {
 			t.Errorf("%s: memory and disk differ:\n%s\ndisk:\n%s", name, before, got)
 		}
+		if got := boardJSON(t, disk, empty); got != beforeEmpty {
+			t.Errorf("%s: the empty board differs on disk:\n%s\ndisk:\n%s", name, beforeEmpty, got)
+		}
 		if got := must(os.ReadFile(must(s.AttachmentFile(board, p3, 0)))); !bytes.Equal(got, png) {
 			t.Errorf("%s: the stored image changed", name)
 		}
+		if files, _ := os.ReadDir(filepath.Join(boards, board)); len(files) != 1 {
+			t.Errorf("%s: the failed write left image files behind: %v", name, files)
+		}
 	}
+	fails := func(name string, call func() error) { t.Helper(); failsWith(breakDir, name, call) }
 	e := func(_ any, err error) error { return err }
 
 	fails("unflush", func() error { return e(s.Unflush(board, flushed)) })
@@ -929,7 +958,7 @@ func TestFailedSaveChangesNothing(t *testing.T) {
 		t.Fatalf("after a failed unflush the next one restores %d", n)
 	}
 	fails("pin", func() error { _, _, err := s.AddPin(me, KindStatus, Content{Summary: "New"}, ""); return err })
-	fails("pin with an image", func() error {
+	failsWith(breakFile, "pin with an image", func() error {
 		_, _, err := s.AddPin(me, KindApproval, Content{Summary: "New", Attachments: shot(img2)}, "")
 		return err
 	})
@@ -938,7 +967,7 @@ func TestFailedSaveChangesNothing(t *testing.T) {
 		_, _, _, err := s.UpdatePin(me, p2, fields(t, map[string]any{"summary": "Clearer"}))
 		return err
 	})
-	fails("update with an image", func() error {
+	failsWith(breakFile, "update with an image", func() error {
 		_, _, _, err := s.UpdatePin(me, p3, fields(t, map[string]any{"attachments": shot(img2)}))
 		return err
 	})
@@ -954,14 +983,15 @@ func TestFailedSaveChangesNothing(t *testing.T) {
 	fails("claim", func() error { return e(s.Claim("agent-3", "")) })
 	fails("claim a board", func() error { return e(s.Claim("agent-3", board)) })
 	fails("transfer", func() error { return e(s.Transfer(me, "agent-3")) })
+	// the new owner has an empty board, which goes only once the board it gets is saved
+	failsWith(breakFile, "claim by the owner of an empty board", func() error { return e(s.Claim("agent-4", board)) })
+	failsWith(breakFile, "transfer to the owner of an empty board", func() error { return e(s.Transfer(me, "agent-4")) })
+	failsWith(breakFile, "owner with an empty board", func() error { return e(s.SetOwner(board, "agent-4")) })
 	fails("flush", func() error { _, _, err := s.Flush(board); return err })
 	fails("take", func() error { return e(s.Take(me, nil, 0, false)) })
 
 	if files, _ := os.ReadDir(filepath.Join(dir, "answers", board)); len(files) != 0 {
 		t.Fatalf("a failed take or flush saved %d answer files", len(files))
-	}
-	if files, _ := os.ReadDir(filepath.Join(boards, board)); len(files) != 1 {
-		t.Fatalf("failed writes left image files behind: %v", files)
 	}
 	tk := must(s.Take(me, nil, 0, true))
 	if len(tk.Answers) != 3 || tk.Answers[0].Pin != p1 || tk.Answers[0].Choice != "a" || tk.Answers[1].Text != "clearer" || len(tk.Answers[2].Output) != 2400 {
@@ -1204,5 +1234,112 @@ func TestClaimKeepsAnswerFilesOfTheEmptiedBoard(t *testing.T) {
 	ok(t, s.Delete(board))
 	if _, err := os.Stat(filepath.Join(dir, "answers", board)); !os.IsNotExist(err) {
 		t.Fatalf("deleting a board deletes its answer files: %v", err)
+	}
+}
+
+// An update takes a limit on the choices off with maxChoices: null or by turning multiple off
+func TestUpdateTakesMaxChoicesOff(t *testing.T) {
+	s, _ := open(t)
+	three := []Option{{ID: "a", Label: "A"}, {ID: "b", Label: "B"}, {ID: "c", Label: "C"}}
+	limited := func() (string, string) {
+		t.Helper()
+		return pin(t, s, me, KindDecision, Content{Summary: "Which?", Multiple: true, MaxChoices: 3, Options: three})
+	}
+	content := func(board, id string) Content {
+		t.Helper()
+		_, p := findPin(must(s.Get(board)), id)
+		return p.Content
+	}
+
+	board, p := limited()
+	must4(s.UpdatePin(me, p, fields(t, map[string]any{"maxChoices": nil})))
+	if c := content(board, p); c.MaxChoices != 0 || !c.Multiple {
+		t.Fatalf("maxChoices: null should take the limit off: %+v", c)
+	}
+
+	_, p = limited()
+	_, _, _, err := s.UpdatePin(me, p, fields(t, map[string]any{"maxChoices": 0}))
+	refused(t, err, "null in an update")
+	_, _, _, err = s.UpdatePin(me, p, fields(t, map[string]any{"multiple": false, "maxChoices": 2}))
+	refused(t, err, "maxChoices: only with multiple")
+	must4(s.UpdatePin(me, p, fields(t, map[string]any{"multiple": false})))
+	if c := content(board, p); c.MaxChoices != 0 || c.Multiple {
+		t.Fatalf("multiple: false should take the limit off: %+v", c)
+	}
+
+	// fewer options than the limit: the refusal names the ways out, and each works
+	_, p = limited()
+	_, _, _, err = s.UpdatePin(me, p, fields(t, map[string]any{"options": three[:2]}))
+	refused(t, err, "null for no limit")
+	must4(s.UpdatePin(me, p, fields(t, map[string]any{"options": three[:2], "maxChoices": nil})))
+	if c := content(board, p); c.MaxChoices != 0 || len(c.Options) != 2 {
+		t.Fatalf("options with maxChoices: null: %+v", c)
+	}
+	_, p = limited()
+	must4(s.UpdatePin(me, p, fields(t, map[string]any{"options": three[:2], "maxChoices": 2})))
+	if c := content(board, p); c.MaxChoices != 2 {
+		t.Fatalf("options with a lower maxChoices: %+v", c)
+	}
+}
+
+// A core stopped between the two steps of a claim leaves two board files with one owner: the claimed board keeps the
+// owner and the empty one goes, its answer files kept
+func TestOpenFinishesAClaim(t *testing.T) {
+	s, dir := open(t)
+	claimed, _ := pin(t, s, "old", KindStatus, Content{Summary: "Theirs"})
+	empty, p := pin(t, s, me, KindTask, Content{Summary: "Long", Paste: true})
+	ok(t, s.PutAnswer(empty, p, Reply{Action: "done", Output: strings.Repeat("out\n", 600)}))
+	answer := must(s.Take(me, nil, 0, false)).Answers[0].File
+	loose, _ := pin(t, s, "third", KindStatus, Content{Summary: "A second board with pins"})
+	setOwner := func(board, owner string) {
+		t.Helper()
+		file := filepath.Join(dir, "boards", board+".json")
+		var b map[string]any
+		ok(t, json.Unmarshal(must(os.ReadFile(file)), &b))
+		b["owner"] = owner
+		ok(t, os.WriteFile(file, must(json.Marshal(b)), 0o600))
+	}
+	setOwner(claimed, me)
+	setOwner(loose, me)
+
+	for range 20 { // the order of a map decides nothing
+		s = must(Open(dir))
+		if got := s.OwnedBy(me); got != claimed && got != loose {
+			t.Fatalf("%s owns %q, want a board with pins", me, got)
+		}
+	}
+	if _, err := s.Get(empty); err == nil {
+		t.Fatal("the empty board should be deleted")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "boards", empty+".json")); !os.IsNotExist(err) {
+		t.Fatalf("the file of the empty board should be gone: %v", err)
+	}
+	if _, err := os.Stat(answer); err != nil {
+		t.Fatalf("the answer file handed over should stay: %v", err)
+	}
+	owned := 0
+	for _, b := range s.List() {
+		if b.Owner == me {
+			owned++
+		}
+	}
+	if owned != 1 || len(s.List()) != 2 {
+		t.Fatalf("%s owns %d of %d boards, want 1 of 2", me, owned, len(s.List()))
+	}
+}
+
+// A claim that can't delete the file of the empty board still leaves the claimer with one board
+func TestClaimWithAnUndeletableEmptyBoard(t *testing.T) {
+	s, dir := open(t)
+	claimed, _ := pin(t, s, "old", KindStatus, Content{Summary: "Theirs"})
+	empty := must(s.Claim(me, "")).Board
+	file := filepath.Join(dir, "boards", empty+".json")
+	ok(t, os.Remove(file))
+	ok(t, os.MkdirAll(filepath.Join(file, "in the way"), 0o700))
+	if r := must(s.Claim(me, claimed)); r.Board != claimed {
+		t.Fatalf("claim: %+v", r)
+	}
+	if got := s.OwnedBy(me); got != claimed || len(s.List()) != 1 {
+		t.Fatalf("%s owns %q among %d boards", me, got, len(s.List()))
 	}
 }
