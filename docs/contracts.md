@@ -24,14 +24,14 @@ agents ──MCP──▶ core ──HTTP + SSE──▶ view ◀──postMessa
                  └──────────────── HTTP (flush) ────────────────┘
 ```
 
-Data flow, in short: an agent pins something on the board of the session it runs in. the user answers pins on the board in any
+Data flow, in short: an agent pins something on the board of the session it runs in. The user answers pins on the board in any
 order; each answer is queued in the core. The queue goes to the agent in one of two ways: once the agent is idle and
 the board has been quiet for a moment, the bridge takes the queue from the core and sends it to the agent as one
 message; or the agent takes the answers it picks through MCP. Answered pins then leave the board.
 
 ## 2. Pins
 
-A pin is one thing on a board that needs the user or that he should see. Pins keep the order they were pinned in; an
+A pin is one thing on a board that needs the user or that they should see. Pins keep the order they were pinned in; an
 update keeps a pin where it is.
 
 ### Common fields
@@ -72,7 +72,7 @@ open links; without that it shows the target as text with a copy button.
 
 ### Kinds
 
-| Kind | Kind fields | the user can |
+| Kind | Kind fields | The user can |
 |---|---|---|
 | `decision` | `options`: optional, at most 6, each `id` (at most 20), `label` (at most 60), optional `description` (at most 160); `multiple`: `true` to let the user pick several options (needs at least 2); `maxChoices`: optional with `multiple`, from 2 to the number of options; `badge`: optional, `blocker`, `default` or `later` (below) | `answer` with one option (with `multiple`: any number of them, at most `maxChoices`), typed text, or both; `rephrase`; `dismiss` |
 | `leak` | none: what leaked goes in `summary` and `detail` | `acknowledge`, with optional text |
@@ -164,13 +164,13 @@ files too.
 Every interaction with a pin is queued (bd-dkvlu). Nothing reaches the agent until the bridge sends the queue or the
 agent takes answers with `board_take`.
 
-**Draft**: what the user typed or picked on a pin and hasn't sent. The view stores it in the core as he types
+**Draft**: what the user typed or picked on a pin and hasn't sent. The view stores it in the core as they type
 (debounced), so it survives a reload and shows in every open view: `{"revision": 1, "choice": "a", "text": "…",
 "output": "…", "value": …}` with the fields that apply to the kind. A pin with `multiple` takes `choices`, a list of
-option IDs, in place of `choice`; a pin without it takes `choice` only. `revision` is the revision of the pin he wrote it
+option IDs, in place of `choice`; a pin without it takes `choice` only. `revision` is the revision of the pin they wrote it
 against; left out, it is the current revision (the same holds for an answer). Drafts are never sent to the agent.
 
-**Answer**: what the user sent. One per pin; a new one replaces the queued one, and he can take it back before the
+**Answer**: what the user sent. One per pin; a new one replaces the queued one, and they can take it back before the
 flush. `{"revision": 2, "action": "answer", "choice": "a", "text": "…", "output": "…", "value": …, "at": "<RFC
 3339>"}`, `action` one of those the kind allows (section 2). Sending an answer clears the draft and `changed`. An answered pin stays
 on the board, shown as queued, until it is sent or the agent takes it.
@@ -189,7 +189,7 @@ not answered yet (the user, bd-bnim4.1).
 - the agent takes the answers it picks with `board_take` (section 6): every answer, those of the pins it names, or
   at most a count of them. `board_read` shows the board and which pins have a queued answer without taking anything.
 
-the user, 2026-12-01, on reading the queue:
+The user, 2026-12-01, on reading the queue:
 
 > Oh. And let the agent decide how much it wants to pick out of the queue. And let it see what is
 > answered via query. But once it reads an answer, that decision pin is *gone*. So it really is like a
@@ -227,7 +227,7 @@ has (`text and output`). The answers of the flush carry `file`, `size` and `head
 
 When the send fails, `unflush` puts the answer back from the stash of the flush, in full, and deletes its file.
 
-the user, 2026-12-02:
+The user, 2026-12-02:
 
 > When things are answered: Wouldn't it be better to just notify the agent that an ID has an answer
 > now? That way the agent can decide for itself when to fetch it and keep its context better managed.
@@ -249,11 +249,11 @@ large answers over in full and writes nothing, for agents that can't read that h
 answer in full. The agent may delete answer files whenever it no longer needs them, with a plain `rm`; `board_read`
 lists those still on disk.
 
-**Rephrase** (the user, bd-dkvlu): the user can ask for a clearer wording of a pin, with an optional note. The request
+**Rephrase** (the user, bd-dkvlu): The user can ask for a clearer wording of a pin, with an optional note. The request
 queues like any answer. The agent gets it in the answers message or with `board_take` and calls `pin_update` with the new wording. The pin lands in
 place, keeps the same ID, gets `changed: true`, and keeps the wording before in `previous`. The view highlights it until
 the user has seen it (`POST /api/boards/{board}/pins/{pin}/seen`, sent when the pin was in view while the window had
-focus, or when he answers it). A new pin is reported seen the same way, through its `unseen` flag, without a highlight.
+focus, or when they answer it). A new pin is reported seen the same way, through its `unseen` flag, without a highlight.
 
 A draft whose `revision` is older than the pin is kept, marked in the view as written against the earlier wording,
 with a way to see that wording (`previous`). The same goes for a queued answer the agent updated the pin under: it
@@ -394,7 +394,7 @@ The server instructions cover:
 
 - What the board is: the place for what needs the user, in view while other output scrolls past. Whoever enabled the
   server wants asks there, so the instructions state it as a rule: every ask of the user (decisions, approvals, tasks
-  only he can do, relayed worker questions, leaks) goes on the board, never only in chat. In chat at most a one-line
+  only they can do, relayed worker questions, leaks) goes on the board, never only in chat. In chat at most a one-line
   pointer to the pin, without the question or its options. A turn that would end on questions ends with pins. Long
   work gets a status pin. Chat keeps explanations and results.
 - One board per session; a session taking over from another claims the board of that session first (`board_claim`).
@@ -485,7 +485,7 @@ the icon moves the focus to the field. Unticking everything leaves an empty draf
 others are disabled. A queued pin shows its set ticked; a tick on it takes the answer back and makes the changed set
 the draft.
 
-the user, 2026-12-02, after a pin went out with two of the ticks he meant to make:
+The user, 2026-12-02, after a pin went out with two of the ticks they meant to make:
 
 > woops. Options need a check button. Otherwise they can disappear mid-interaction
 

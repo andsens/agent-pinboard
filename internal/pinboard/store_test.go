@@ -203,7 +203,7 @@ func TestRephraseWithDraft(t *testing.T) {
 	if len(b.Pins) != 1 || b.Pins[0].Rephrase == nil || b.Pins[0].Rephrase.Note != "What would v1 lose?" {
 		t.Fatalf("rephrase should stay with the note: %+v", b.Pins[0])
 	}
-	// the user starts typing against the old wording
+	// The user starts typing against the old wording
 	ok(t, s.PutDraft(board, p, Reply{Text: "Half typed", Choice: "a"}))
 
 	rev, stale, err := s.UpdatePin(me, p, fields(t, map[string]any{"summary": "Clear question"}))

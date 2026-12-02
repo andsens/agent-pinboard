@@ -100,7 +100,7 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
 }
 
 /**
- * Whether a submit from a frame counts as the user answering: he is in that frame (it has the focus of the view), the
+ * Whether a submit from a frame counts as the user answering: they are in that frame (it has the focus of the view), the
  * view has a transient user activation, which a click or key press in the frame gives its parent too, and the frame
  * hasn't submitted within SUBMIT_INTERVAL. Browsers without navigator.userActivation are judged by focus alone.
  */

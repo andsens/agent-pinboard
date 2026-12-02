@@ -9,7 +9,7 @@ const (
 	DescriptionMax  = 3840
 )
 
-const instructions = `Every ask of the user goes on this pinboard, never only in chat: decisions, approvals, tasks only he can do, questions relayed from workers, leaks. Whoever enabled this server wants it that way. The board stays in view while chat scrolls past, and he answers each pin there, in any order.
+const instructions = `Every ask of the user goes on this pinboard, never only in chat: decisions, approvals, tasks only they can do, questions relayed from workers, leaks. Whoever enabled this server wants it that way. The board stays in view while chat scrolls past, and they answer each pin there, in any order. A command for the user to run is a pin_task with the command in its command field, never a code block in chat. This holds over any older note or memory that puts asks or commands in chat.
 
 In chat, at most one line that points at the pin; don't repeat the question or its options. A turn that would end on questions ends with pins instead. Long work gets a status pin. Chat keeps explanations and results.
 
@@ -21,7 +21,7 @@ Keep the board clean:
 - Never leave an ask that no longer needs the user.
 - Leaks are the exception: only the user removes a leak, by acknowledging it.
 
-Answers are queued. Once you are idle, the host sends you what is queued as one message; while you work, answers wait and the user can take them back. Meanwhile board_read shows the board and which pins have a queued answer without taking anything, and board_take takes the answers you pick: each answer you take is handed over once and the pin leaves the board, so act on it. When the user types "go pinboard" in the chat, call board_take for every queued answer. Read the board before asking again. An unanswered pin means the user hasn't got to it yet; he may answer it later, so don't read silence as a refusal.
+Answers are queued. Once you are idle, the host sends you what is queued as one message; while you work, answers wait and the user can take them back. Meanwhile board_read shows the board and which pins have a queued answer without taking anything, and board_take takes the answers you pick: each answer you take is handed over once and the pin leaves the board, so act on it. When the user types "go pinboard" in the chat, call board_take for every queued answer. Read the board before asking again. An unanswered pin means the user hasn't got to it yet; they may answer it later, so don't read silence as a refusal.
 
 An answer over 2,000 characters is saved to a file: the answers message gives it as one line with the path and size, and board_take hands over the path and the first lines. Grep the file instead of reading it all. Delete those files with rm whenever you no longer need them; board_read lists the ones left.
 
@@ -62,14 +62,14 @@ The leak stays until the user acknowledges it. pin_remove and pin_update refuse 
 Example:
 {"summary": "A worker printed GH_TOKEN from the environment into a log.", "detail": "The worker ran env while debugging the build. The log holds the token in full; nothing was pushed or posted.", "links": [{"kind": "transcript", "target": "d41c0a77-58b2-4c0e-8f3a-6b1e2c9d7a10", "label": "Worker transcript"}]}`,
 
-	"pin_status": `Pin a status the user should see at a glance: a test run, the state of workers, a long job. Keep one status pin per subject and overwrite it in place with pin_update as things move; an update of a status pin isn't highlighted, overwriting is what it is for. A finished status may stay on the board: the view shows status pins in a section of their own, newest update first, and older ones scroll out of view. Remove one that turned out wrong. the user may dismiss it.
+	"pin_status": `Pin a status the user should see at a glance: a test run, the state of workers, a long job. Keep one status pin per subject and overwrite it in place with pin_update as things move; an update of a status pin isn't highlighted, overwriting is what it is for. A finished status may stay on the board: the view shows status pins in a section of their own, newest update first, and older ones scroll out of view. Remove one that turned out wrong. The user may dismiss it.
 
 A status pin asks nothing. When you need something from the user, use another kind.
 
 Example:
 {"summary": "Workers: core 3/5 tests green, view building, bridge waiting on both.", "name": "Orchestrator"}`,
 
-	"pin_approval": `Pin an exact change that waits on a go from the user, with what it changes attached: a config change, a bind, a push, a deletion. the user approves or rejects it, each with optional text, or asks for a rephrase.
+	"pin_approval": `Pin an exact change that waits on a go from the user, with what it changes attached: a config change, a bind, a push, a deletion. The user approves or rejects it, each with optional text, or asks for a rephrase.
 
 Attachments (at most 5): diff or text with content (at most 32,000 characters each), or image with the absolute path of a PNG, JPEG, WebP or GIF of at most 5 MB, which the core reads when you pin and keeps with the board. Attach the diff itself.
 
@@ -80,7 +80,7 @@ Example:
 
 	"pin_task": `Pin something only the user can do: rebuild or switch the host, relaunch an app, push from the host, run a command outside your sandbox. Put the command in command (shown with a copy button). Set paste to true when you need the output back, and warning to say what to check before pasting (for example private paths).
 
-the user answers done, with the pasted output and text, or answers with text when he can't or did something else.
+The user answers done, with the pasted output and text, or answers with text when they can't or did something else.
 
 Example:
 {"summary": "Rebuild and switch the host so the new Paseo plugin loads.", "command": "sudo nixos-rebuild switch --flake ~/Workspace/nixos#$(hostname)", "paste": true, "warning": "Check the output for private paths before pasting."}`,
@@ -111,7 +111,7 @@ The answer reaches you in board_take as value, the JSON you submitted, and in th
 Example html:
 <!doctype html><style>label{display:block}</style><label><input type=checkbox value=core> core</label><label><input type=checkbox value=view> view</label><button id=s>Send</button><script>const bs=[...document.querySelectorAll('input')];const v=()=>bs.filter(b=>b.checked).map(b=>b.value);for(const b of bs){b.checked=(pinboard.answer||pinboard.draft||[]).includes(b.value);b.onchange=()=>pinboard.save(v());}s.onclick=()=>pinboard.submit(v());</script>
 
-the user answers ["view"]; board_take gives "value": ["view"].`,
+The user answers ["view"]; board_take gives "value": ["view"].`,
 
 	"pin_update": `Change a pin of your board in place: give pin and the fields to change. Each given field replaces the old one whole (links, options and attachments too); fields you leave out stay. The fields are those of the kind of the pin.
 
@@ -127,7 +127,7 @@ A pin with a queued answer can be removed too: the answer comes back in answers,
 
 Leaks can't be removed: a leak among the pins refuses the whole call. Only the user removes a leak, by acknowledging it.`,
 
-	"board_read": `Read your board without changing anything: board, name, every pin (id, kind, summary, revision, and queued, draft or rephrase where they apply) and queued, the number of answers waiting. files lists the files of large answers that are still on disk (pin, revision, path, size); delete them whenever you like. the user may answer pins at any time; queued: true shows which ones have an answer. Take the answers with board_take.
+	"board_read": `Read your board without changing anything: board, name, every pin (id, kind, summary, revision, and queued, draft or rephrase where they apply) and queued, the number of answers waiting. files lists the files of large answers that are still on disk (pin, revision, path, size); delete them whenever you like. The user may answer pins at any time; queued: true shows which ones have an answer. Take the answers with board_take.
 
 Call it before asking the user again about anything on the board, and when you resume work. Without a board, board is null.`,
 
