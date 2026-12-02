@@ -50,10 +50,10 @@ the agent names. On any ask you can request a rephrase, and the agent rewrites t
 The repository is a plugin marketplace. From a shell:
 
 ```sh
-claude plugin install agent-pinboard --marketplace andsens/agent-pinboard
+claude plugin install pinboard --marketplace andsens/agent-pinboard
 ```
 
-Or at the prompt of a session: `/plugin install agent-pinboard --marketplace andsens/agent-pinboard`. In the desktop
+Or at the prompt of a session: `/plugin install pinboard --marketplace andsens/agent-pinboard`. In the desktop
 app: **+** next to the prompt box, Plugins, Add marketplace with `andsens/agent-pinboard`, then Add plugin.
 
 A release carries the core for Linux, macOS and Windows on x86 and arm, so nothing else needs installing. The

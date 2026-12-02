@@ -73,7 +73,7 @@ export type Folds = Record<string, { detail?: boolean; attachments?: boolean; pr
 
 declare module 'claude-code' {
   interface PluginState {
-    'agent-pinboard': {
+    pinboard: {
       board: BoardView
       boardData: Shaped<BoardData>
       folds: Shaped<Folds>

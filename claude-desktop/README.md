@@ -3,6 +3,9 @@
 The Claude Code side of agent-pinboard, as a Claude Code plugin made of one hooks module: the counterpart of the Paseo
 bridge (`docs/contracts.md`, section 9) for sessions in Claude Code, the desktop app's Code tab included.
 
+The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, its skill `pinboard:pinboard`); the
+repository, the core binary and its state directory keep the name agent-pinboard.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../docs/images/claude-desktop-dark.png">
   <img src="../docs/images/claude-desktop-light.png" alt="A Claude Code session in the desktop app: the chat on the left with the Pinboard band above the prompt, the board of the session in the browser pane on the right" width="900">
@@ -27,10 +30,10 @@ What it does:
   (`$CLAUDE_PLUGIN_ROOT`, from `$.process.hookEnv()`); else `agent-pinboard` on the PATH. The setting View directory
   adds `--web`. A core that stops answering for 5 seconds is started again, at most every 30 seconds.
 - **Tools**: in place of an MCP server entry, the plugin reads `initialize` and `tools/list` from
-  `<core>/mcp?agent=<session ID>` and registers each tool as `mcp__agent-pinboard__<tool>`, answering the calls by
+  `<core>/mcp?agent=<session ID>` and registers each tool as `mcp__pinboard__<tool>`, answering the calls by
   forwarding them to the core with the same address, with only the properties of the input schema of the tool (the
   call event carries fields of the engine too). So every session gets the board of its own session ID, which a static
-  MCP URL in the settings can't give. The server instructions reach the model as the skill `agent-pinboard:pinboard`,
+  MCP URL in the settings can't give. The server instructions reach the model as the skill `pinboard:pinboard`,
   which it loads before pinning or asking the user anything, not as a system-prompt section: an organization guard
   plugin (`cc-plugin-sec-default`) keeps plugins out of the system prompt. A Go test keeps the skill in step with the
   instructions of the core. The tools are answered at `tool.call`, which skips the permission check: `tool.run`
@@ -68,13 +71,13 @@ What it does:
 The repository is a plugin marketplace (`.claude-plugin/marketplace.json`). At the prompt of a terminal session:
 
 ```
-/plugin install agent-pinboard --marketplace andsens/agent-pinboard
+/plugin install pinboard --marketplace andsens/agent-pinboard
 ```
 
 From a shell:
 
 ```sh
-claude plugin install agent-pinboard --marketplace andsens/agent-pinboard
+claude plugin install pinboard --marketplace andsens/agent-pinboard
 ```
 
 In the desktop app, where `/plugin` doesn't run: + next to the prompt box, then Plugins, Add marketplace with
@@ -83,7 +86,7 @@ arm, so nothing else needs installing. The binaries are not signed: macOS may qu
 SmartScreen may warn about it.
 
 Third-party marketplaces don't update by themselves: turn on auto-update for `pinboard` in `/plugin` > Marketplaces,
-or update with `claude plugin update agent-pinboard@pinboard`, then `/reload-plugins`.
+or update with `claude plugin update pinboard@pinboard`, then `/reload-plugins`.
 
 With Nix, `packages.<system>.claude-plugin` is the plugin as a directory, with Binary defaulting to the core of the
 same flake. Load it through `CLAUDE_CODE_PLUGIN_DIRS`, in the environment of Claude Code or the `env` block of

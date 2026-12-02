@@ -8,7 +8,7 @@ const QUIET_MS = 3000
 const RETRY_MS = 30000
 // A core that doesn't answer for this many polls in a row is started again, at most once per RETRY_MS.
 const DOWN_POLLS = 5
-const PLUGIN = 'agent-pinboard'
+const PLUGIN = 'pinboard'
 // The board is named after the session title (docs/contracts.md section 9), read this often; failed name writes
 // wait from NAME_BACKOFF_MIN_MS, doubling up to NAME_BACKOFF_MAX_MS, as the Paseo bridge does.
 const TITLE_MS = 10000
@@ -16,12 +16,12 @@ const NAME_BACKOFF_MIN_MS = 5000
 const NAME_BACKOFF_MAX_MS = 300000
 const BOARD_NAME_MAX = 60
 
-const board = atom({ plugin: 'agent-pinboard', key: 'board' } as const, null as BoardView)
+const board = atom({ plugin: 'pinboard', key: 'board' } as const, null as BoardView)
 // The board the pane draws, and what it has unfolded. Change a tag when the shape of its value changes: it declines
 // what an earlier version stored, which outlives a reload.
-const boardData = atom({ plugin: 'agent-pinboard', key: 'boardData' } as const, null as BoardData, { shape: 'board-1' })
-const folds = atom({ plugin: 'agent-pinboard', key: 'folds' } as const, {} as Folds, { shape: 'folds-1' })
-const paneError = atom({ plugin: 'agent-pinboard', key: 'error' } as const, '')
+const boardData = atom({ plugin: 'pinboard', key: 'boardData' } as const, null as BoardData, { shape: 'board-1' })
+const folds = atom({ plugin: 'pinboard', key: 'folds' } as const, {} as Folds, { shape: 'folds-1' })
+const paneError = atom({ plugin: 'pinboard', key: 'error' } as const, '')
 
 // The pane that draws the board natively, beside the chat.
 const PANE = 'board'
@@ -224,10 +224,10 @@ async function mcp($: EngineInterface, method: string, params: Record<string, un
   return body.result ?? {}
 }
 
-// Registers the tools of the core under this plugin, as mcp__agent-pinboard__<tool>, each call carrying the
+// Registers the tools of the core under this plugin, as mcp__pinboard__<tool>, each call carrying the
 // session ID as the agent: the per-session MCP address the Paseo bridge sets in agent.open.before.
 async function registerTools($: EngineInterface) {
-  // The server instructions in the answer reach the model as the skill agent-pinboard:pinboard instead: an
+  // The server instructions in the answer reach the model as the skill pinboard:pinboard instead: an
   // organization guard plugin (cc-plugin-sec-default) keeps plugins out of the system prompt.
   await mcp($, 'initialize', {
     protocolVersion: '2025-06-18',
@@ -862,7 +862,7 @@ export const register: Register = (on, options) => {
       }
     }
     $.clock.every(1000, () => poll($))
-    // Not /pinboard: that is the plugin's skill, /agent-pinboard:pinboard, and the engine refuses a command of the
+    // Not /pinboard: that is the plugin's skill, /pinboard:pinboard, and the engine refuses a command of the
     // same name. A refusal costs the command alone, never the rest of the start.
     try {
       await $.command.register({ name: 'pinboard-pane', description: 'Show the pinboard of this session in a pane' })

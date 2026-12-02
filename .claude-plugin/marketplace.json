@@ -5,7 +5,7 @@
   },
   "plugins": [
     {
-      "name": "agent-pinboard",
+      "name": "pinboard",
       "source": {
         "source": "git-subdir",
         "url": "https://github.com/andsens/agent-pinboard",

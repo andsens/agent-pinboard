@@ -49,7 +49,7 @@ const BOARD = {
 }
 
 const PANE = {
-  plugin: 'agent-pinboard',
+  plugin: 'pinboard',
   component: 'Pane',
   requestId: 'board',
   props: {
