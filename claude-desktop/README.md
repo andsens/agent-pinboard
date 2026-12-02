@@ -23,11 +23,11 @@ What it does:
   `<core>/mcp?agent=<session ID>` and registers each tool as `mcp__agent-pinboard__<tool>`, answering the calls by
   forwarding them to the core with the same address, with only the properties of the input schema of the tool (the
   call event carries fields of the engine too). So every session gets the board of its own session ID, which a static
-  MCP URL in the settings can't give. The server instructions go into the system prompt as a section of their own.
-  Where an organization guard plugin keeps plugins out of the prompt (`cc-plugin-sec-default` sends `prompt.compose`
-  on past this one), they reach the model as the skill `agent-pinboard:pinboard`, which it loads before pinning or
-  asking the user anything; a Go test keeps the skill in step with the instructions of the core. The tools are answered at `tool.call`, which skips the permission check: `tool.run` reaches a tool only by its
-  exact name, and the names come from the core at run time.
+  MCP URL in the settings can't give. The server instructions reach the model as the skill `agent-pinboard:pinboard`,
+  which it loads before pinning or asking the user anything, not as a system-prompt section: an organization guard
+  plugin (`cc-plugin-sec-default`) keeps plugins out of the system prompt. A Go test keeps the skill in step with the
+  instructions of the core. The tools are answered at `tool.call`, which skips the permission check: `tool.run`
+  reaches a tool only by its exact name, and the names come from the core at run time.
 - **Delivery** (implicit Go): every second it reads `GET /api/boards` and finds the board the session owns. When the
   session runs no turn and the board has had no answer change for 3 seconds, it flushes the queue and submits the text
   as a prompt, which starts a turn of its own. When the submit fails it unflushes and tries again after 30 seconds.
