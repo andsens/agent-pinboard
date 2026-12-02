@@ -12,7 +12,8 @@ bridge (`docs/contracts.md`, section 9) for sessions in Claude Code, the desktop
 |---|---|
 | `.claude-plugin/plugin.json` | The manifest, with the settings: binary, port, view directory |
 | `hooks/register.tsx` | The bridge: core, tools, delivery, the band |
-| `types/index.d.ts` | The plugin state the band reads: the board of the session |
+| `types/index.d.ts` | The plugin state the band and the pane read: the board of the session, what the pane unfolded |
+| `tests/pane.test.tsx` | The pane against a mocked core: `claude plugin test claude-desktop` |
 | `skills/pinboard/SKILL.md` | The server instructions as a skill, verbatim (`internal/server/server_test.go` checks) |
 
 What it does:
@@ -37,10 +38,23 @@ What it does:
   session runs no turn and the board has had no answer change for 3 seconds, it flushes the queue and submits the text
   as a prompt, which starts a turn of its own. When the submit fails it unflushes and tries again after 30 seconds.
 - **Band**: above the prompt, while the session owns a board: "Pinboard", a dot while something on the board is
-  unseen, the number of queued answers, and Open, which loads the board in the desktop app's browser pane through the
-  `Claude_Browser` MCP server and brings the pane into view through the app's `ccd_view` server (the app shows the
-  pane by itself only for the model's own call). A plugin can't draw an `http://` link on the desktop surface or
-  embed the view, hence the browser pane. Where loading fails, Open says why in a toast and copies the URL.
+  unseen, the number of queued answers, Open, which opens the pane, and Browser, which loads the web view in the
+  desktop app's browser pane through the `Claude_Browser` MCP server and brings the pane into view through the app's
+  `ccd_view` server (the app shows the pane by itself only for the model's own call). A plugin can't draw an
+  `http://` link on the desktop surface or embed the view, hence the browser pane. Where loading fails, Browser says
+  why in a toast and copies the URL.
+- **Pane**: the board drawn with the elements of the plugin API, beside the chat (the desktop app, the terminal in
+  fullscreen) or above the prompt, opened from the band or with `/pinboard`. The same regions as the view: leaks,
+  then the other pins in board order, then status pins newest update first with Clear all. Each pin has its
+  summary with the badge and markers, options as buttons (ticks with `multiple`, sent with Send), a text field,
+  the paste box and command of a task, folded details (markdown), attachments (diffs and text as code) and earlier
+  wording, and the actions of the kind; a queued pin shows its action and Take back. Typing is saved as the draft on
+  the next poll tick. The board is read again whenever its `updatedAt` in the board list moves, and after every
+  write. As a minimized widget in the desktop app it shows the name and the counts. What the elements can't draw
+  goes to the browser pane: image attachments (desktop has no image element) and free-form pins (no DOM for the
+  sandboxed frame), each with an Open in browser button. Not like the view: pins are reported seen when the user
+  acts in the pane rather than when they scroll into view, and a pin that leaves the board goes at once instead of
+  fading for 2 seconds.
 
 - **Board name**: as section 9 has the Paseo bridge do, the board is named after the session: every 10 seconds the
   plugin reads the session title and, when it differs from the board name, puts it with `PUT /api/boards/{board}/name`,

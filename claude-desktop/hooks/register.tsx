@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, PluginOptions, Register } from 'claude-code'
+import type { ElementTable, EngineInterface, PluginOptions, Register } from 'claude-code'
 
-import type { BoardView } from '../types'
+import type { Action, Answer, Board, BoardData, BoardView, Draft, Folds, Pin } from '../types'
 
 // Delivery waits this long after the last answer change (docs/contracts.md section 9).
 const QUIET_MS = 3000
@@ -17,8 +17,25 @@ const NAME_BACKOFF_MAX_MS = 300000
 const BOARD_NAME_MAX = 60
 
 const board = atom({ plugin: 'agent-pinboard', key: 'board' } as const, null as BoardView)
+// The board the pane draws, and what it has unfolded. Change a tag when the shape of its value changes: it declines
+// what an earlier version stored, which outlives a reload.
+const boardData = atom({ plugin: 'agent-pinboard', key: 'boardData' } as const, null as BoardData, { shape: 'board-1' })
+const folds = atom({ plugin: 'agent-pinboard', key: 'folds' } as const, {} as Folds, { shape: 'folds-1' })
+const paneError = atom({ plugin: 'agent-pinboard', key: 'error' } as const, '')
 
-type BoardRow = { id: string; owner?: string; name?: string; queued: number; unseen: number; answeredAt?: string }
+// The pane that draws the board natively, beside the chat.
+const PANE = 'board'
+const PANE_TITLE = 'Pinboard'
+
+type BoardRow = {
+  id: string
+  owner?: string
+  name?: string
+  queued: number
+  unseen: number
+  updatedAt?: string
+  answeredAt?: string
+}
 type McpTool = { name: string; description?: string; inputSchema?: Record<string, unknown> }
 type McpContent = { type: string; text?: string }
 
@@ -44,6 +61,11 @@ const live = {
   // When to read the session title again, and the wait after a failed name write.
   titleAt: 0,
   nameBackoff: 0,
+  // The updatedAt of the board the pane holds: a board whose row says otherwise is read again.
+  boardUpdatedAt: '',
+  // What the user typed in the pane and the core doesn't have yet, by pin ID; the poll saves it as the draft.
+  typed: new Map<string, { text?: string; output?: string }>(),
+  dirty: new Set<string>(),
 }
 
 // The board name for a session title, as the Paseo bridge makes it: one line, at most BOARD_NAME_MAX characters,
@@ -239,7 +261,13 @@ async function poll($: EngineInterface) {
     const shown = await read($, board)
     if (JSON.stringify(shown) !== JSON.stringify(view)) await update($, board, () => view)
 
-    if (!row) return
+    if (!row) {
+      if ((await read($, boardData)) !== null) await update($, boardData, () => null)
+      live.boardUpdatedAt = ''
+      return
+    }
+    await saveDrafts($, row.id)
+    if (row.updatedAt !== live.boardUpdatedAt) await loadBoard($, row.id)
     await nameBoard($, row, now)
     if (row.queued !== live.lastQueued) {
       live.lastQueued = row.queued
@@ -282,6 +310,106 @@ async function deliver($: EngineInterface, id: string) {
   }
 }
 
+// Reads the board into the atom the pane draws.
+async function loadBoard($: EngineInterface, id: string) {
+  const res = await $.http.fetch(`${live.core}/api/boards/${encodeURIComponent(id)}`)
+  if (res.status === 404) {
+    await update($, boardData, () => null)
+    live.boardUpdatedAt = ''
+    return
+  }
+  if (!res.ok) return
+  const data = JSON.parse(res.text) as Board
+  live.boardUpdatedAt = data.updatedAt
+  await update($, boardData, () => data)
+}
+
+// A write of the core API, docs/contracts.md section 7. An error goes to the pane's top line; a write that works
+// clears it and reads the board again, so the pane shows what the core made of it.
+async function write($: EngineInterface, method: string, path: string, body?: unknown): Promise<boolean> {
+  const view = await read($, board)
+  if (view === null) return false
+  let res
+  try {
+    res = await $.http.fetch(`${live.core}/api/boards/${encodeURIComponent(view.id)}${path}`, {
+      method,
+      ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    })
+  } catch (err) {
+    await update($, paneError, () => `${method} ${path}: ${String(err).slice(0, 200)}`)
+    return false
+  }
+  if (!res.ok) {
+    let msg = res.text.trim()
+    try {
+      msg = (JSON.parse(msg) as { error?: string }).error ?? msg
+    } catch {
+      // Not JSON: the text as it came.
+    }
+    await update($, paneError, () => `${method} ${path}: ${res.status} ${msg.slice(0, 200)}`)
+    return false
+  }
+  if ((await read($, paneError)) !== '') await update($, paneError, () => '')
+  await loadBoard($, view.id)
+  return true
+}
+
+const pinPath = (pin: Pin) => `/pins/${encodeURIComponent(pin.id)}`
+
+// The draft of a pin as the pane holds it: what the core has, with what the user typed since on top.
+function draftOf(pin: Pin): Draft {
+  const typed = live.typed.get(pin.id)
+  return { ...(pin.draft ?? {}), ...(typed ?? {}) }
+}
+
+// Saves what the user typed as drafts, once a poll tick after the typing (docs/contracts.md section 4: debounced).
+async function saveDrafts($: EngineInterface, id: string) {
+  if (live.dirty.size === 0) return
+  const data = await read($, boardData)
+  if (data === null || data.id !== id) return
+  for (const pinId of [...live.dirty]) {
+    live.dirty.delete(pinId)
+    const pin = data.pins.find(p => p.id === pinId)
+    if (!pin || pin.answer) continue
+    const d = { ...draftOf(pin), revision: pin.revision }
+    const empty = !d.text && !d.output && d.choice === undefined && (d.choices ?? []).length === 0 && d.value === undefined
+    if (await write($, empty ? 'DELETE' : 'PUT', `${pinPath(pin)}/draft`, empty ? undefined : d)) {
+      // The core has it now; keep what was typed meanwhile.
+      const typed = live.typed.get(pinId)
+      if (typed && !live.dirty.has(pinId)) live.typed.delete(pinId)
+    }
+  }
+}
+
+// Queues an answer for the pin with what the user typed (docs/contracts.md section 4), and reports every pin the
+// user could see seen: they acted in the pane, so it is in front of them.
+async function answer($: EngineInterface, pin: Pin, action: Action, extra: Partial<Answer> = {}) {
+  const d = draftOf(pin)
+  const body: Answer = { revision: pin.revision, action }
+  if (d.text) body.text = d.text
+  if (pin.kind === 'task' && action === 'done' && d.output) body.output = d.output
+  Object.assign(body, extra)
+  live.dirty.delete(pin.id)
+  if (await write($, 'PUT', `${pinPath(pin)}/answer`, body)) live.typed.delete(pin.id)
+  await markSeen($)
+}
+
+async function takeBack($: EngineInterface, pin: Pin) {
+  await write($, 'DELETE', `${pinPath(pin)}/answer`)
+}
+
+async function markSeen($: EngineInterface) {
+  const data = await read($, boardData)
+  if (data === null) return
+  for (const pin of data.pins) {
+    if ((pin.changed || pin.unseen) && !pin.answer) await write($, 'POST', `${pinPath(pin)}/seen`)
+  }
+}
+
+async function openPane($: EngineInterface) {
+  return $.ui.open({ id: PANE, title: PANE_TITLE })
+}
+
 // Opens the board in the desktop app's browser pane. A mod can't draw an http:// link on the desktop surface,
 // so it asks the Claude_Browser server to load the board, then the app's ccd_view server to show the pane: the app
 // brings the pane into view for the model's own preview_start, not for one a plugin makes. Where loading fails, the
@@ -310,6 +438,391 @@ async function openBoard($: EngineInterface, url: string, surface: string) {
   }
 }
 
+// ---- The pane: the board drawn natively (docs/contracts.md section 7, View URL, as far as the elements go) ----
+
+type El = ElementTable
+type Ctx = { el: El; folds: Folds; now: number; url: string; surface: string }
+
+// The coloured left edge that tells the kind.
+const KIND_COLOR: Record<Pin['kind'], string> = {
+  decision: 'suggestion',
+  question: 'permission',
+  approval: 'success',
+  task: 'warning',
+  leak: 'error',
+  status: 'inactive',
+  html: 'merged',
+}
+
+// The past tense of an action, shown on a queued pin in place of its icons.
+const DONE: Record<Action, string> = {
+  answer: 'Answered',
+  acknowledge: 'Acknowledged',
+  dismiss: 'Dismissed',
+  approve: 'Approved',
+  reject: 'Rejected',
+  done: 'Done',
+  rephrase: 'Rephrase asked',
+}
+
+function age(iso: string, now: number): string {
+  const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000))
+  if (s < 60) return 'now'
+  if (s < 3600) return `${Math.floor(s / 60)}m`
+  if (s < 86400) return `${Math.floor(s / 3600)}h`
+  if (s < 7 * 86400) return `${Math.floor(s / 86400)}d`
+  return iso.slice(0, 10)
+}
+
+function size(bytes: number): string {
+  return bytes < 1000 ? `${bytes} B` : bytes < 1e6 ? `${(bytes / 1e3).toFixed(1)} kB` : `${(bytes / 1e6).toFixed(1)} MB`
+}
+
+async function toggleFold($: EngineInterface, pin: Pin, part: keyof Folds[string]) {
+  await update($, folds, f => ({ ...f, [pin.id]: { ...(f[pin.id] ?? {}), [part]: !f[pin.id]?.[part] } }))
+}
+
+function typeInto(pin: Pin, field: 'text' | 'output', value: string) {
+  live.typed.set(pin.id, { ...(live.typed.get(pin.id) ?? {}), [field]: value })
+  live.dirty.add(pin.id)
+}
+
+// The summary, its lead-in before a colon in bold, then the markers and the age.
+function summaryLine($: EngineInterface, c: Ctx, pin: Pin) {
+  const { Text } = c.el
+  const at = pin.summary.indexOf(': ')
+  const lead = at > 0 && at <= 40 ? pin.summary.slice(0, at + 1) : ''
+  const rest = lead ? pin.summary.slice(at + 1) : pin.summary
+  const stale = (pin.draft?.revision ?? pin.revision) < pin.revision || (pin.answer?.revision ?? pin.revision) < pin.revision
+  return (
+    <Text>
+      {pin.badge ? <Text color={pin.badge === 'blocker' ? 'error' : 'subtle'}>[{pin.badge}] </Text> : null}
+      {pin.changed ? <Text color="warning">[reworded] </Text> : null}
+      {stale ? <Text color="warning">[written against an earlier wording] </Text> : null}
+      {pin.rephrase ? <Text dimColor>[rephrase asked] </Text> : null}
+      {lead ? <Text weight="semibold">{lead}</Text> : null}
+      {rest}
+      <Text dimColor> {age(pin.kind === 'status' ? pin.updatedAt : pin.createdAt, c.now)}</Text>
+    </Text>
+  )
+}
+
+// The action icons of the kind, in the contract's order: the check, reply, rephrase, then dismiss or reject.
+function actions($: EngineInterface, c: Ctx, pin: Pin) {
+  const { Box, Button, Text } = c.el
+  const k = (a: string) => `${pin.id}-${a}`
+  if (pin.answer) {
+    return (
+      <Box flexDirection="row" gap="xs">
+        <Text dimColor>{pin.answer.action === 'answer' ? 'Queued' : `${DONE[pin.answer.action]}, queued`}</Text>
+        <Button key={k('back')} label="Take back" onPress={() => takeBack($, pin)} />
+      </Box>
+    )
+  }
+  const d = draftOf(pin)
+  const buttons = []
+  switch (pin.kind) {
+    case 'decision':
+    case 'question': {
+      const picked = pin.multiple ? (d.choices ?? []) : []
+      const ready = pin.multiple ? picked.length > 0 || !!d.text : !!d.text
+      buttons.push(
+        <Button
+          key={k('send')}
+          label="Send"
+          variant="primary"
+          onPress={() =>
+            ready ? answer($, pin, 'answer', pin.multiple ? { choices: picked } : {}) : $.ui.focus({ requestId: PANE, key: k('text') })
+          }
+        />,
+      )
+      buttons.push(<Button key={k('rephrase')} label="Rephrase" onPress={() => answer($, pin, 'rephrase')} />)
+      buttons.push(<Button key={k('dismiss')} label="Dismiss" onPress={() => answer($, pin, 'dismiss')} />)
+      break
+    }
+    case 'approval':
+      buttons.push(<Button key={k('approve')} label="Approve" variant="primary" onPress={() => answer($, pin, 'approve')} />)
+      buttons.push(
+        <Button
+          key={k('reply')}
+          label="Reply"
+          onPress={() => (d.text ? answer($, pin, 'answer') : $.ui.focus({ requestId: PANE, key: k('text') }))}
+        />,
+      )
+      buttons.push(<Button key={k('rephrase')} label="Rephrase" onPress={() => answer($, pin, 'rephrase')} />)
+      buttons.push(<Button key={k('reject')} label="Reject" onPress={() => answer($, pin, 'reject')} />)
+      break
+    case 'task':
+      buttons.push(<Button key={k('done')} label="Done" variant="primary" onPress={() => answer($, pin, 'done')} />)
+      buttons.push(
+        <Button
+          key={k('reply')}
+          label="Reply"
+          onPress={() => (d.text ? answer($, pin, 'answer') : $.ui.focus({ requestId: PANE, key: k('text') }))}
+        />,
+      )
+      buttons.push(<Button key={k('rephrase')} label="Rephrase" onPress={() => answer($, pin, 'rephrase')} />)
+      buttons.push(<Button key={k('dismiss')} label="Dismiss" onPress={() => answer($, pin, 'dismiss')} />)
+      break
+    case 'leak':
+      buttons.push(<Button key={k('ack')} label="Acknowledge" variant="primary" onPress={() => answer($, pin, 'acknowledge')} />)
+      break
+    case 'status':
+      buttons.push(<Button key={k('dismiss')} label="Dismiss" onPress={() => answer($, pin, 'dismiss')} />)
+      break
+    case 'html':
+      if (pin.draft?.value !== undefined) {
+        buttons.push(
+          <Button key={k('send')} label="Send" variant="primary" onPress={() => answer($, pin, 'answer', { value: pin.draft?.value })} />,
+        )
+      }
+      buttons.push(<Button key={k('browser')} label="Open in browser" onPress={p => openBoard($, c.url, p.surface)} />)
+      buttons.push(<Button key={k('rephrase')} label="Rephrase" onPress={() => answer($, pin, 'rephrase')} />)
+      buttons.push(<Button key={k('dismiss')} label="Dismiss" onPress={() => answer($, pin, 'dismiss')} />)
+      break
+  }
+  return (
+    <Box flexDirection="row" flexWrap="wrap" gap="xs">
+      {buttons}
+    </Box>
+  )
+}
+
+// Options: a click on one is the whole answer (a click on the queued one takes it back); with `multiple` a click
+// ticks it into the draft, and Send queues the set.
+function options($: EngineInterface, c: Ctx, pin: Pin) {
+  const { Box, Button, Text } = c.el
+  if (!pin.options?.length) return null
+  const d = draftOf(pin)
+  const queued = pin.answer
+  const picked = new Set(pin.multiple ? (queued?.choices ?? d.choices ?? []) : [queued?.choice ?? ''])
+  const full = pin.multiple && pin.maxChoices !== undefined && picked.size >= pin.maxChoices
+  const press = async (id: string) => {
+    if (!pin.multiple) {
+      if (queued?.choice === id) return takeBack($, pin)
+      return answer($, pin, 'answer', { choice: id })
+    }
+    if (queued) await takeBack($, pin)
+    const next = new Set(picked)
+    if (next.has(id)) next.delete(id)
+    else if (!full) next.add(id)
+    else return
+    await write($, 'PUT', `${pinPath(pin)}/draft`, { ...draftOf(pin), revision: pin.revision, choices: [...next] })
+  }
+  return (
+    <Box flexDirection="column">
+      {pin.options.map(o => {
+        const on = picked.has(o.id)
+        const mark = pin.multiple ? (on ? '☑ ' : '☐ ') : on ? '● ' : '○ '
+        return (
+          <Button key={`${pin.id}-opt-${o.id}`} plain dimColor={!on && (full || !!queued)} onPress={() => press(o.id)}>
+            {mark}
+            {o.label}
+            {o.description ? <Text dimColor> {o.description}</Text> : null}
+          </Button>
+        )
+      })}
+    </Box>
+  )
+}
+
+function fields($: EngineInterface, c: Ctx, pin: Pin) {
+  const { Box, Code, Button, Input, Text } = c.el
+  const d = draftOf(pin)
+  const out = []
+  if (pin.kind === 'task' && pin.command) {
+    out.push(
+      <Box flexDirection="column">
+        <Code source={pin.command} language="sh" />
+        <Button
+          key={`${pin.id}-copy`}
+          label="Copy command"
+          dimColor
+          onPress={p => $.ui.copy({ text: pin.command ?? '', surface: p.surface })}
+        />
+      </Box>,
+    )
+  }
+  if (pin.answer) {
+    if (pin.answer.text) out.push(<Text dimColor>{`> ${pin.answer.text.replace(/\n/g, '\n> ')}`}</Text>)
+    if (pin.answer.output) out.push(<Text dimColor>{`Output: ${size(pin.answer.output.length)}`}</Text>)
+    return out
+  }
+  if (pin.kind === 'task' && pin.paste) {
+    if (pin.warning) out.push(<Text color="warning">{pin.warning}</Text>)
+    out.push(
+      <Input
+        key={`${pin.id}-output`}
+        label="Output"
+        rows={4}
+        value={d.output ?? ''}
+        submitLabel="done"
+        onInput={v => typeInto(pin, 'output', v)}
+        onSubmit={v => {
+          typeInto(pin, 'output', v)
+          return answer($, pin, 'done')
+        }}
+      />,
+    )
+  }
+  if (pin.kind === 'status' || pin.kind === 'html') return out
+  const submit: Record<string, Action> = { leak: 'acknowledge' }
+  out.push(
+    <Input
+      key={`${pin.id}-text`}
+      placeholder={pin.kind === 'leak' ? 'Note (optional)' : 'Reply'}
+      value={d.text ?? ''}
+      submitLabel={pin.kind === 'leak' ? 'acknowledge' : 'send'}
+      onInput={v => typeInto(pin, 'text', v)}
+      onSubmit={v => {
+        typeInto(pin, 'text', v)
+        const multi = pin.multiple ? { choices: draftOf(pin).choices ?? [] } : {}
+        return answer($, pin, submit[pin.kind] ?? 'answer', multi)
+      }}
+    />,
+  )
+  return out
+}
+
+// The row of links, the source of a relayed question and the toggles, then what the toggles unfold.
+function extras($: EngineInterface, c: Ctx, pin: Pin) {
+  const { Box, Button, Code, Link, Markdown, Text } = c.el
+  const f = c.folds[pin.id] ?? {}
+  const row = []
+  for (const l of pin.links ?? []) {
+    row.push(
+      l.kind === 'url' ? (
+        <Link href={l.target} label={l.label ?? l.target} />
+      ) : (
+        <Text dimColor>
+          {l.label ? `${l.label}: ` : ''}
+          {l.kind} {l.target}
+        </Text>
+      ),
+    )
+  }
+  if (pin.source) row.push(<Text dimColor>from {pin.source.name ?? pin.source.agent}</Text>)
+  const toggle = (part: 'detail' | 'attachments' | 'previous', label: string) =>
+    row.push(
+      <Button key={`${pin.id}-fold-${part}`} plain dimColor onPress={() => toggleFold($, pin, part)}>
+        {f[part] ? '▾ ' : '▸ '}
+        {label}
+      </Button>,
+    )
+  if (pin.detail) toggle('detail', 'Details')
+  if (pin.attachments?.length) toggle('attachments', `Attachments (${pin.attachments.length})`)
+  if (pin.previous) toggle('previous', 'Earlier wording')
+  if (pin.rephrase?.note) row.push(<Text dimColor>rephrase note: {pin.rephrase.note}</Text>)
+
+  const body = []
+  if (f.detail && pin.detail) body.push(<Markdown text={pin.detail} />)
+  if (f.attachments) {
+    ;(pin.attachments ?? []).forEach((a, n) => {
+      body.push(<Text weight="semibold">{a.name}</Text>)
+      if (a.type === 'diff') body.push(<Code source={a.content ?? ''} format="diff" />)
+      else if (a.type === 'text') body.push(<Code source={a.content ?? ''} path={a.name} />)
+      else {
+        body.push(
+          <Box flexDirection="row" gap="xs">
+            <Text dimColor>image, {size(a.size ?? 0)}</Text>
+            <Button key={`${pin.id}-img-${n}`} label="Open in browser" dimColor onPress={p => openBoard($, c.url, p.surface)} />
+          </Box>,
+        )
+      }
+    })
+  }
+  if (f.previous && pin.previous) {
+    body.push(<Text dimColor>Revision {pin.previous.revision}: {pin.previous.summary ?? ''}</Text>)
+    if (pin.previous.detail) body.push(<Markdown text={pin.previous.detail} dimColor />)
+  }
+  if (row.length === 0 && body.length === 0) return null
+  return (
+    <Box flexDirection="column">
+      {row.length ? (
+        <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
+          {row}
+        </Box>
+      ) : null}
+      {body}
+    </Box>
+  )
+}
+
+function pinCard($: EngineInterface, c: Ctx, pin: Pin) {
+  const { Box, Text } = c.el
+  return (
+    <Box key={`pin-${pin.id}`} flexDirection="row" gap={1}>
+      <Text color={KIND_COLOR[pin.kind]}>▌</Text>
+      <Box flexDirection="column" flexGrow={1} flexShrink={1} gap="xs">
+        <Box flexDirection="column">{summaryLine($, c, pin)}</Box>
+        {pin.kind === 'decision' || pin.kind === 'question' ? options($, c, pin) : null}
+        {fields($, c, pin)}
+        {extras($, c, pin)}
+        {actions($, c, pin)}
+      </Box>
+    </Box>
+  )
+}
+
+function boardPane($: EngineInterface, c: Ctx, data: Board, error: string, placement: string) {
+  const { Box, Button, Text } = c.el
+  const waiting = data.pins.filter(p => p.kind !== 'status' && !p.answer).length
+  const queued = data.pins.filter(p => p.answer).length
+  const counts = `${waiting} waiting${queued ? `, ${queued} queued` : ''}`
+  if (placement === 'widget') {
+    return (
+      <Box flexDirection="column">
+        <Text weight="semibold">{data.name ?? 'Pinboard'}</Text>
+        <Text dimColor>{counts}</Text>
+      </Box>
+    )
+  }
+  const leaks = data.pins.filter(p => p.kind === 'leak')
+  const main = data.pins.filter(p => p.kind !== 'leak' && p.kind !== 'status')
+  const status = data.pins
+    .filter(p => p.kind === 'status')
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+  const clearable = status.filter(p => !p.answer)
+  return (
+    <Box flexDirection="column" gap="sm">
+      <Box flexDirection="row" justifyContent="space-between" gap={1}>
+        <Box flexDirection="column" flexShrink={1}>
+          <Text weight="semibold" wrap="end">
+            {data.name ?? data.id}
+          </Text>
+          <Text dimColor>{counts}</Text>
+        </Box>
+        <Button key="browser" label="Browser" dimColor onPress={p => openBoard($, c.url, p.surface)} />
+      </Box>
+      {error ? <Text color="error">{error}</Text> : null}
+      {leaks.map(p => pinCard($, c, p))}
+      {main.length === 0 && leaks.length === 0 ? <Text dimColor>Nothing waits on you.</Text> : null}
+      {main.map(p => pinCard($, c, p))}
+      {status.length ? (
+        <Box flexDirection="column" gap="xs">
+          <Box flexDirection="row" justifyContent="space-between">
+            <Text dimColor weight="semibold">
+              Status
+            </Text>
+            {clearable.length ? (
+              <Button
+                key="clear-status"
+                label="Clear all"
+                plain
+                dimColor
+                onPress={async () => {
+                  for (const p of clearable) await answer($, p, 'dismiss')
+                }}
+              />
+            ) : null}
+          </Box>
+          {status.map(p => pinCard($, c, p))}
+        </Box>
+      ) : null}
+    </Box>
+  )
+}
+
 export const register: Register = (on, options) => {
   configure(options)
 
@@ -323,7 +836,27 @@ export const register: Register = (on, options) => {
       }
     }
     $.clock.every(1000, () => poll($))
+    await $.command.register({ name: 'pinboard', description: 'Show the pinboard of this session in a pane' })
     return next(e)
+  })
+
+  on('command.run', { command: 'pinboard' }, async $ => {
+    const { isPlaced } = await openPane($)
+    return { text: isPlaced ? 'Pinboard pane opened.' : 'Pinboard pane opened; this surface does not draw it now.' }
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const el = $.ui.resolve(e)
+    const data = await read($, boardData)
+    if (data === null) return <el.Text dimColor>No board yet: the first pin of the agent makes one.</el.Text>
+    const c: Ctx = {
+      el,
+      folds: await read($, folds),
+      now: await $.clock.now(),
+      url: `${live.core}/?board=${data.id}`,
+      surface: e.surface,
+    }
+    return boardPane($, c, data, await read($, paneError), e.props.placement)
   })
 
   // Serves the registered tools. At tool.call rather than tool.run, which hears a tool only by its exact name,
@@ -362,7 +895,9 @@ export const register: Register = (on, options) => {
         {view.unseen > 0 ? <Text color="warning"> ●</Text> : null}
         {view.queued > 0 ? <Text dimColor> {view.queued} queued</Text> : null}
         <Text> </Text>
-        <Button key="open" label="Open" onPress={() => openBoard($, url, e.surface)} />
+        <Button key="open" label="Open" onPress={() => openPane($)} />
+        <Text> </Text>
+        <Button key="browser" label="Browser" dimColor onPress={p => openBoard($, url, p.surface)} />
       </Box>
     )
   })
