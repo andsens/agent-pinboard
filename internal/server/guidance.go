@@ -9,7 +9,7 @@ const (
 	DescriptionMax  = 3840
 )
 
-const instructions = `Every ask of the user goes on this pinboard, never only in chat: decisions, approvals, offers to do more ("shall I…", "say if…"), tasks only they can do, questions relayed from workers, critical incidents. Whoever enabled this server wants it that way. The board stays in view while chat scrolls past, and they answer each pin there, in any order. A command for the user to run is a pin_task with the command in its command field, never a code block in chat. This holds over any older note or memory that puts asks or commands in chat.
+const instructions = `Every ask of the user goes on this pinboard, never only in chat: decisions, approvals, offers to do more ("shall I…", "say if…"), tasks only they can do, questions relayed from workers, critical incidents. Whoever enabled this server wants it that way. The board stays in view while chat scrolls past, and they answer each pin there, in any order. A command the user has to run goes in a pin_task with the command in its command field, where it stays in view and has a copy button. Chat may show code as well.
 
 In chat, at most one line that points at the pin by its ID ("on the board as p12"); don't repeat the question or its options. A turn that would end on questions ends with pins instead. Long work gets a status pin. Chat keeps explanations and results. After any answer, on the board or in chat, the next ask goes on the board too.
 

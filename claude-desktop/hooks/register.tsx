@@ -56,6 +56,8 @@ const live = {
   // The tools of the core, registered under this plugin once the core answered, each with the names of the
   // properties of its input schema: tool.call mixes engine fields (tool_use_id, the agent loop) into the input.
   tools: new Map<string, Set<string>>(),
+  // The server instructions of the core, empty until it answered initialize.
+  instructions: '',
   // The main loop runs a turn: answers wait.
   busy: false,
   sending: false,
@@ -218,13 +220,12 @@ async function mcp($: EngineInterface, method: string, params: Record<string, un
 // Registers the tools of the core under this plugin, as mcp__pinboard__<tool>, each call carrying the
 // session ID as the agent: the per-session MCP address the Paseo bridge sets in agent.open.before.
 async function registerTools($: EngineInterface) {
-  // The server instructions in the answer reach the model as the skill pinboard:pinboard instead: an
-  // organization can run a guard plugin that keeps plugins out of the system prompt.
-  await mcp($, 'initialize', {
+  const init = await mcp($, 'initialize', {
     protocolVersion: '2025-06-18',
     capabilities: {},
     clientInfo: { name: 'pinboard-claude-code', version: '0.1.0' },
   })
+  live.instructions = typeof init.instructions === 'string' ? init.instructions : ''
   const list = (await mcp($, 'tools/list', {})) as { tools?: McpTool[] }
   for (const tool of list.tools ?? []) {
     await $.tool.register({
@@ -1011,6 +1012,15 @@ export const register: Register = (on, options) => {
   on('ui.scroll', { requestId: PANE }, async ($, e, next) => {
     await touch($, undefined)
     return next(e)
+  })
+
+  // The server instructions of the core, which an MCP client would put in the system prompt. Where a guard plugin
+  // sends prompt.compose on past this hook or drops the section, the skill pinboard:pinboard carries them.
+  on('prompt.compose', async ($, e, next) => {
+    const composed = await next(e)
+    if (!live.instructions) return composed
+    const text = `# Pinboard\n\nThe instructions of the server behind the mcp__${PLUGIN}__ tools:\n\n${live.instructions}`
+    return { sections: [...composed.sections, { id: `${PLUGIN}:instructions`, text, scope: 'session' as const }] }
   })
 
   // Serves the registered tools. At tool.call rather than tool.run, which hears a tool only by its exact name,

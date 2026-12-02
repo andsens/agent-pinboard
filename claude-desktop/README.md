@@ -12,9 +12,9 @@ The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, it
 | `hooks/core.ts` | Finds the core, and downloads the core of a release into the cache |
 | `types/index.d.ts` | The plugin state the band and the pane read: the board of the session, what the pane unfolded |
 | `tests/pane.test.tsx` | The pane against a mocked core: `claude plugin test claude-desktop` |
-| `tests/bridge.test.ts` | Delivery, the session ID and the setting Port against a mocked engine, in the same run |
+| `tests/bridge.test.ts` | Delivery, the session ID, the system-prompt section and the setting Port against a mocked engine, in the same run |
 | `tests/core.test.ts` | Finding and downloading the core against a mocked engine, in the same run |
-| `skills/pinboard/SKILL.md` | The server instructions as a skill, verbatim (`internal/server/server_test.go` checks) |
+| `skills/pinboard/SKILL.md` | The server instructions as a skill, verbatim (`internal/server/server_test.go` checks), for sessions without the system-prompt section |
 
 What it does:
 
@@ -36,10 +36,12 @@ What it does:
   call event carries fields of the engine too). So every session gets the board of its own session ID, which a static
   MCP URL in the settings can't give. The session ID is read at every call and every poll: after `/clear` or a
   resume the process goes on under another one, and the tools, the pane and the delivery follow it. The board of the
-  session before stays with that session ID. The server instructions reach the model as the skill `pinboard:pinboard`,
-  which it loads before pinning or asking the user anything. The plugin adds no system-prompt section, since an
-  organization can run a guard plugin that keeps plugins out of the system prompt. A Go test keeps the skill in step with the
-  instructions of the core. The tools are answered at `tool.call`, which skips the permission check: `tool.run`
+  session before stays with that session ID. The server instructions from `initialize` go into the system prompt as the section
+  `pinboard:instructions` (a `prompt.compose` hook), absent until the core answered; a session keeps the system prompt
+  of its first request, so a core that answers later reaches the next session or the prompt after a compaction. An
+  organization can run a guard plugin that keeps plugins out of the system prompt: then the section is missing, with
+  no error, and the model loads the same text as the skill `pinboard:pinboard` before pinning or asking the user
+  anything. A Go test keeps the skill in step with the instructions of the core. The tools are answered at `tool.call`, which skips the permission check: `tool.run`
   reaches a tool only by its exact name, and the names come from the core at run time.
 - **Delivery** (implicit Go): every second it reads `GET /api/boards` and finds the board the session owns. When the
   session runs no turn and the board has had no answer change for 3 seconds, it flushes the queue and submits the text

@@ -362,9 +362,15 @@ func TestGuidanceLengths(t *testing.T) {
 	}
 	// The opening states the rule, so an agent with no other context puts its asks on the board.
 	opening := Instructions()[:800]
-	for _, want := range []string{"Every ask of the user goes on this pinboard, never only in chat", "decisions, approvals, offers to do more", "tasks only they can do", "relayed from workers, critical incidents", "don't repeat the question or its options", "ends with pins instead", "status pin", "Chat keeps explanations and results", "pin_task with the command in its command field", "holds over any older note or memory"} {
+	for _, want := range []string{"Every ask of the user goes on this pinboard, never only in chat", "decisions, approvals, offers to do more", "tasks only they can do", "relayed from workers, critical incidents", "don't repeat the question or its options", "ends with pins instead", "status pin", "Chat keeps explanations and results", "pin_task with the command in its command field", "stays in view and has a copy button"} {
 		if !strings.Contains(opening, want) {
 			t.Errorf("the opening of the instructions should say %q", want)
+		}
+	}
+	// The server claims no rank over the notes and memory of the user, and chat may show code.
+	for _, banned := range []string{"older note", "memory", "code block"} {
+		if strings.Contains(Instructions(), banned) {
+			t.Errorf("the instructions should not say %q", banned)
 		}
 	}
 }
@@ -411,8 +417,8 @@ func TestExamplesFitTheSchema(t *testing.T) {
 	}
 }
 
-// The Claude Code bridge carries the server instructions as a skill, for sessions where a guard plugin keeps it out
-// of the system prompt; a change to the instructions goes into the skill too.
+// The Claude Code bridge carries the server instructions as a skill too, for sessions where a guard plugin keeps
+// them out of the system prompt; a change to the instructions goes into the skill too.
 func TestSkillCarriesInstructions(t *testing.T) {
 	skill, err := os.ReadFile("../../claude-desktop/skills/pinboard/SKILL.md")
 	if err != nil {

@@ -16,6 +16,9 @@ type World = {
   // The status the core answers a flush and an unflush with.
   flush: number
   unflush: number
+  // The core answers MCP, with these server instructions.
+  mcp: boolean
+  instructions: string
   prompts: string[]
   reqs: string[]
   runs: string[][]
@@ -28,6 +31,8 @@ const world = (over: Partial<World> = {}): World => ({
   submit: 'enter',
   flush: 200,
   unflush: 200,
+  mcp: true,
+  instructions: 'Every ask goes on the board.',
   prompts: [],
   reqs: [],
   runs: [],
@@ -64,8 +69,10 @@ async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], w:
     const url = e.url.slice(CORE.length)
     if (url.startsWith('/mcp')) {
       w.reqs.push(`MCP ${url} ${(JSON.parse(String(e.init?.body)) as { method: string }).method}`)
+      if (!w.mcp) return reply(502)
       const tools = [{ name: 'pin_status', inputSchema: { type: 'object', properties: { summary: {} } } }]
-      return reply(200, JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools, content: [{ type: 'text', text: 'pinned' }] } }))
+      const result = { instructions: w.instructions, tools, content: [{ type: 'text', text: 'pinned' }] }
+      return reply(200, JSON.stringify({ jsonrpc: '2.0', id: 1, result }))
     }
     if (url === '/api/boards') return reply(200, JSON.stringify({ boards: w.boards }))
     const board = w.boards.find(b => url.startsWith(`/api/boards/${b.id}`))
@@ -171,6 +178,22 @@ test('a failed flush is tried again after 30 seconds', async ($, on) => {
   w.flush = 200
   await seconds(clock, 15)
   expect(w.prompts.length).toBe(1)
+})
+
+test('the system prompt gets the instructions of the core once it answered, and no section before', async ($, on) => {
+  on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'You are Claude.', scope: 'shared' as const }] }))
+  const facts = { model: 'm', promptModel: 'm', surfaces: ['desktop' as const], tools: [], outputStyle: null, traits: [] }
+  const w = world({ mcp: false, boards: [] })
+  const clock = await start($, on, w)
+  expect((await $.prompt.compose(facts)).sections.map(s => s.id)).toEqual(['intro'])
+
+  w.mcp = true
+  await seconds(clock, 1)
+  const { sections } = await $.prompt.compose(facts)
+  expect(sections.map(s => s.id)).toEqual(['intro', 'pinboard:instructions'])
+  expect(sections[1]?.scope).toBe('session')
+  expect(sections[1]?.text.endsWith(`\n\n${w.instructions}`)).toBe(true)
+  expect(w.toasts).toEqual([])
 })
 
 test('after a /clear the tools and the board go by the new session ID', async ($, on) => {

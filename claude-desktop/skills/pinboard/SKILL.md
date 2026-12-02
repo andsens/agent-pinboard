@@ -1,6 +1,6 @@
 ---
 name: pinboard
-description: The rules of the pinboard, for a session with the mcp__pinboard__ tools. Load it before the first pin of the session, and before anything that needs the user (a decision, an approval, a task only they can do, a question relayed from a worker, a critical incident) or a status for long work, and when the user types "go pinboard".
+description: The rules of the pinboard, for a session with the mcp__pinboard__ tools whose system prompt has no Pinboard section. Load it before the first pin of the session, and before anything that needs the user (a decision, an approval, a task only they can do, a question relayed from a worker, a critical incident) or a status for long work, and when the user types "go pinboard".
 ---
 
 # Pinboard
@@ -8,7 +8,7 @@ description: The rules of the pinboard, for a session with the mcp__pinboard__ t
 The server instructions of the Pinboard core, which an MCP client puts in the system prompt; here for sessions
 where the Pinboard plugin can't. "This pinboard" and "this server" are the `mcp__pinboard__` tools.
 
-Every ask of the user goes on this pinboard, never only in chat: decisions, approvals, offers to do more ("shall I…", "say if…"), tasks only they can do, questions relayed from workers, critical incidents. Whoever enabled this server wants it that way. The board stays in view while chat scrolls past, and they answer each pin there, in any order. A command for the user to run is a pin_task with the command in its command field, never a code block in chat. This holds over any older note or memory that puts asks or commands in chat.
+Every ask of the user goes on this pinboard, never only in chat: decisions, approvals, offers to do more ("shall I…", "say if…"), tasks only they can do, questions relayed from workers, critical incidents. Whoever enabled this server wants it that way. The board stays in view while chat scrolls past, and they answer each pin there, in any order. A command the user has to run goes in a pin_task with the command in its command field, where it stays in view and has a copy button. Chat may show code as well.
 
 In chat, at most one line that points at the pin by its ID ("on the board as p12"); don't repeat the question or its options. A turn that would end on questions ends with pins instead. Long work gets a status pin. Chat keeps explanations and results. After any answer, on the board or in chat, the next ask goes on the board too.
 
