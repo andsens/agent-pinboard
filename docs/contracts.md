@@ -128,7 +128,8 @@ Board JSON, as `GET /api/boards/{board}` serves it and as the core stores it
 
 - `id`: `b-` and six random characters from `[0-9a-z]`, chosen by the core.
 - `owner`: the agent ID of the owner; left out while nobody owns the board.
-- `name`: optional, at most 60 characters, from `board_claim`.
+- `name`: optional, at most 60 characters: the session title of the owner, which the host bridge sets (section 9)
+  with `PUT /api/boards/{board}/name` (the user, 2026-12-02). Agents don't name boards.
 - `flushedAt`: the time answers last left the queue (a flush or `board_take`); left out before the first.
 - `lastPin`: the number of the latest pin ID handed out, so no ID is reused.
 - `pins`: in board order, which is also the order of their IDs.
@@ -376,7 +377,7 @@ Every pin tool takes the common fields `summary` (required), `detail`, `links` a
 | `pin_remove` | `pins`: pin IDs; optional `reason` (at most 160, shown to nobody, kept for the log of the core) | `removed`: the IDs; `answers`: the queued answers of removed pins, as in `board_take`; `missing`: IDs not on the board; left out when empty |
 | `board_read` | none | read only: `board`, `name`; `pins`: each `id`, `kind`, `summary`, `revision`, and `badge`, `queued: true`, `draft: true` or `rephrase` where they apply; `queued`: the number of queued answers; `files`: the answer files of the board still on disk, each `pin`, `revision`, `path`, `size`, left out when none. Without a board: `board: null` and no pins |
 | `board_take` | optional `pins`: pin IDs; optional `count`: at most that many, 0 for no limit; optional `inline`: large answers in full instead of in a file | takes those answers out of the queue, in board order, all of them without arguments (section 4): `board`; `answers`: each `pin`, `kind`, `summary`, `action`, `revision` (of the answer), `pinRevision`, and `choice`, `label` (of the option), `choices` and `labels` (for a pin with `multiple`), `text`, `output`, `value`, `source` where they apply, and for a large answer `file`, `size`, `head` in place of `text`, `output`, `value` (section 4); `left`: answers still queued; `missing`: given pins without a queued answer, left out when none. Without a board: `board: null`, no answers |
-| `board_claim` | optional `board`; optional `name` | `board`, `name`, `pins` (a count), `from` (the previous owner, left out when none). Without `board`: creates the board of the caller, or names it when it exists |
+| `board_claim` | optional `board` | `board`, `name`, `pins` (a count), `from` (the previous owner, left out when none). Without `board`: creates the board of the caller |
 | `board_transfer` | `agent`: the agent ID to hand the board to | `board`, `owner` |
 
 ### Guidance
@@ -426,6 +427,7 @@ refused with `403`, for `/mcp` and for every write under `/api`.
 | `GET /api/boards/{board}` | Board JSON; `404` for an unknown board |
 | `DELETE /api/boards/{board}` | deletes the board with the board file and attachments; `204` |
 | `PUT /api/boards/{board}/owner` | `{"agent": "<agent ID>"}`: claim or transfer (section 3); `{"agent": null}` leaves it without an owner; `200` and Board JSON, `409` when that agent owns another board with pins |
+| `PUT /api/boards/{board}/name` | `{"name": "<name>"}`: names the board, one line of at most 60 characters; `{"name": null}` or `""` takes the name off; `200` and Board JSON |
 | `PUT /api/boards/{board}/pins/{pin}/draft` | a draft (section 4); `204`. `400` for fields the kind doesn't take or a cap |
 | `DELETE /api/boards/{board}/pins/{pin}/draft` | drops the draft; `204` |
 | `PUT /api/boards/{board}/pins/{pin}/answer` | an answer without `at` (section 4); queues it, replacing a queued one, and clears the draft; `204`. `400` for an action the kind doesn't take, a choice that isn't an option, `choice` on a pin with `multiple` or `choices` on one without, more choices than `maxChoices`, or a cap |
@@ -569,6 +571,10 @@ follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.
   up to 5 minutes, with one log line per step; a write that works resets the wait. A label set by hand to a new value is a transfer: the bridge
   passes it on with `PUT /api/boards/{board}/owner`, and sets the label back when the core refuses. Labels found when
   the bridge starts are not transfers: there the core wins.
+- **Board name**: the bridge names each board after the session that owns it: the `title` of the owner agent, made
+  one line and cut to 60 characters with an ellipsis, put with `PUT /api/boards/{board}/name` whenever the title or
+  the owner changes. A board without an owner, or whose owner has no title yet, keeps its name. Failed writes back
+  off as label writes do.
 - **Pill**: a composer pill labelled "Pinboard" on every agent that owns a board, without counts (the user: "The
   pinboards don't need numbers, and any extra detail seems to be lost anyways."). While the board has something
   unseen (`unseen` above 0 in the board list: a new pin or a highlighted update) the pin icon of the pill carries a

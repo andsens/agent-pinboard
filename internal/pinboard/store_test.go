@@ -307,8 +307,8 @@ func TestClaimAndTransfer(t *testing.T) {
 	ok(t, s.PutAnswer(old, p1, Reply{Action: "answer", Text: "yes"}))
 
 	// a new session with an empty board of its own claims the board of the old one
-	empty := must(s.Claim("new", "", "scratch")).Board
-	r := must(s.Claim("new", old, ""))
+	empty := must(s.Claim("new", "")).Board
+	r := must(s.Claim("new", old))
 	if r.Board != old || r.From != "old" || r.Pins != 1 {
 		t.Fatalf("claim: %+v", r)
 	}
@@ -328,7 +328,7 @@ func TestClaimAndTransfer(t *testing.T) {
 	}
 
 	// old now owns a board with pins: it can't claim or receive another
-	_, err := s.Claim("old", old, "")
+	_, err := s.Claim("old", old)
 	refused(t, err, fresh)
 	_, err = s.Transfer("new", "old")
 	refused(t, err, fresh)
@@ -348,10 +348,16 @@ func TestClaimAndTransfer(t *testing.T) {
 	if b.Owner != "" || s.OwnedBy("third") != "" {
 		t.Fatal("unowned")
 	}
-	r = must(s.Claim("third", "", "renamed"))
-	if r.Board == old || r.Name != "renamed" {
+	r = must(s.Claim("third", ""))
+	if r.Board == old || r.Name != "" {
 		t.Fatalf("claim without board creates one: %+v", r)
 	}
+	n := must(s.SetName(r.Board, "The session"))
+	if n.Name != "The session" || must(s.SetName(r.Board, "")).Name != "" {
+		t.Fatalf("set name: %+v", n)
+	}
+	_, err = s.SetName(r.Board, "two\nlines")
+	refused(t, err, "one line")
 }
 
 func TestPersistenceAcrossRestart(t *testing.T) {
@@ -362,7 +368,7 @@ func TestPersistenceAcrossRestart(t *testing.T) {
 	ok(t, s.PutDraft(board, p2, Reply{Text: "half"}))
 	_, _, _, err := s.RemovePins(me, []string{p2}, "")
 	ok(t, err)
-	must(s.Claim(me, "", "named"))
+	must(s.SetName(board, "named"))
 
 	files, _ := filepath.Glob(filepath.Join(dir, "boards", "*"))
 	if len(files) != 1 || filepath.Base(files[0]) != board+".json" {

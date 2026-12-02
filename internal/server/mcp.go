@@ -268,11 +268,11 @@ func (s *Server) call(name string, args map[string]json.RawMessage, agent string
 		}
 		return s.store.Take(agent, pins, count, inline)
 	case "board_claim":
-		var board, bname string
-		if err := takeArgs(args, map[string]any{"board": &board, "name": &bname}); err != nil {
+		var board string
+		if err := takeArgs(args, map[string]any{"board": &board}); err != nil {
 			return nil, err
 		}
-		return s.store.Claim(agent, strings.TrimSpace(board), strings.TrimSpace(bname))
+		return s.store.Claim(agent, strings.TrimSpace(board))
 	case "board_transfer":
 		var to string
 		if err := takeArgs(args, map[string]any{"agent": &to}); err != nil {
@@ -391,8 +391,7 @@ func Tools() []obj {
 			"inline": obj{"type": "boolean", "description": "Hand large answers over in full instead of saving them to a file, for an agent that can't read files of the host the core runs on."},
 		}), "annotations": obj{"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}},
 		{"name": "board_claim", "inputSchema": object(obj{
-			"board": str("The board ID to take over; leave out to create or name your own.", 0),
-			"name":  str("A name for the board.", pinboard.BoardNameMax),
+			"board": str("The board ID to take over; leave out to create your own.", 0),
 		}), "annotations": obj{"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}},
 		{"name": "board_transfer", "inputSchema": object(obj{
 			"agent": str("Agent ID to hand the board to.", pinboard.AgentMax),

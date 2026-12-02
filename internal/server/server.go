@@ -41,6 +41,7 @@ func New(store *pinboard.Store, web string) *Server {
 	m.HandleFunc("GET /api/boards/{board}", s.getBoard)
 	m.HandleFunc("DELETE /api/boards/{board}", s.deleteBoard)
 	m.HandleFunc("PUT /api/boards/{board}/owner", s.putOwner)
+	m.HandleFunc("PUT /api/boards/{board}/name", s.putName)
 	m.HandleFunc("PUT /api/boards/{board}/pins/{pin}/draft", s.putDraft)
 	m.HandleFunc("DELETE /api/boards/{board}/pins/{pin}/draft", s.deleteDraft)
 	m.HandleFunc("PUT /api/boards/{board}/pins/{pin}/answer", s.putAnswer)
@@ -155,6 +156,25 @@ func (s *Server) putOwner(w http.ResponseWriter, r *http.Request) {
 		agent = strings.TrimSpace(*body.Agent)
 	}
 	b, err := s.store.SetOwner(r.PathValue("board"), agent)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, 200, b)
+}
+
+func (s *Server) putName(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name *string `json:"name"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	name := ""
+	if body.Name != nil {
+		name = strings.TrimSpace(*body.Name)
+	}
+	b, err := s.store.SetName(r.PathValue("board"), name)
 	if err != nil {
 		fail(w, err)
 		return

@@ -16,6 +16,7 @@ import { DEFAULT_BINARY } from "./server/default-binary";
 import { DEFAULT_PASEO } from "./server/default-paseo";
 import { Delivery, deliverBoard } from "./server/deliver";
 import { LabelMirror, labelArgs } from "./server/labels";
+import { NameMirror } from "./server/names";
 import { PACKAGED } from "./server/packaged";
 import { findPaseoCli } from "./server/paseo-cli";
 import { type BoardSummary, MCP_SERVER, boardsSubscription, coreUrlRpc, pinboardSettings } from "./shared/contracts";
@@ -108,6 +109,23 @@ export default function contribute(server: PluginServerContext) {
     log,
   });
 
+  // Each board carries the session title of its owner as its name (contract section 9).
+  const names = new NameMirror({
+    writeName: async (board, name) => {
+      if (!following) throw new Error("no core yet");
+      const res = await fetch(new URL(`api/boards/${encodeURIComponent(board)}/name`, following.base), {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: unknown };
+        throw new Error(`${res.status}${typeof body.error === "string" ? ` ${body.error}` : ""}`);
+      }
+    },
+    log,
+  });
+
   // The latest Paseo client of the daemon, for sending the queues.
   let paseoApi: PaseoApi | null = null;
 
@@ -131,14 +149,17 @@ export default function contribute(server: PluginServerContext) {
     agentsWatch = watchAgents(paseo, {
       replace: (agents) => {
         mirror.replaceAgents(agents);
+        names.replaceAgents(agents);
         delivery.replaceAgents(agents);
       },
       upsert: (agent) => {
         mirror.upsertAgent(agent);
+        names.upsertAgent(agent);
         delivery.upsertAgent(agent);
       },
       remove: (agentId) => {
         mirror.removeAgent(agentId);
+        names.removeAgent(agentId);
         delivery.removeAgent(agentId);
       },
       error: (error) => {
@@ -179,6 +200,7 @@ export default function contribute(server: PluginServerContext) {
       base,
       (boards) => {
         mirror.setBoards(boards);
+        names.setBoards(boards);
         delivery.setBoards(boards);
         publish({ base, boards });
       },
@@ -230,6 +252,7 @@ export default function contribute(server: PluginServerContext) {
   return async () => {
     stopSettings();
     mirror.stop();
+    names.stop();
     following?.stop();
     following = null;
     delivery.stop();

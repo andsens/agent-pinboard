@@ -343,7 +343,7 @@ func TestMCPEndToEnd(t *testing.T) {
 	}
 
 	// claim and transfer
-	if out, isErr = tool(t, ts, "other", "board_claim", map[string]any{"board": board, "name": "taken over"}); isErr || out["from"] != "ag" {
+	if out, isErr = tool(t, ts, "other", "board_claim", map[string]any{"board": board}); isErr || out["from"] != "ag" {
 		t.Fatalf("board_claim: %v", out)
 	}
 	if out, isErr = tool(t, ts, "other", "board_transfer", map[string]any{"agent": "ag"}); isErr || out["owner"] != "ag" {
@@ -352,6 +352,13 @@ func TestMCPEndToEnd(t *testing.T) {
 	code, body = do(t, "PUT", ts.URL+"/api/boards/"+board+"/owner", "", `{"agent":null}`)
 	if code != 200 || strings.Contains(body, `"owner"`) {
 		t.Fatalf("unowned: %d %s", code, body)
+	}
+	code, body = do(t, "PUT", ts.URL+"/api/boards/"+board+"/name", "", `{"name":"The session"}`)
+	if code != 200 || !strings.Contains(body, `"name":"The session"`) {
+		t.Fatalf("named: %d %s", code, body)
+	}
+	if code, _ = do(t, "PUT", ts.URL+"/api/boards/"+board+"/name", "http://evil.example", `{"name":"x"}`); code != 403 {
+		t.Fatalf("name from a foreign origin: %d", code)
 	}
 }
 

@@ -872,14 +872,31 @@ type ClaimResult struct {
 	From  string `json:"from,omitempty"`
 }
 
-// Claim takes over a board (board_claim). Without a board ID it creates the board of the agent, or names it.
-func (s *Store) Claim(agent, board, name string) (ClaimResult, error) {
+// SetName names a board for the API: the host names it after the session that owns it; "" takes the name off
+func (s *Store) SetName(board, name string) (*Board, error) {
 	if err := capText("name", name, BoardNameMax); err != nil {
-		return ClaimResult{}, err
+		return nil, err
 	}
 	if strings.ContainsAny(name, "\r\n") {
-		return ClaimResult{}, invalid("name: one line, no line breaks")
+		return nil, invalid("name: one line, no line breaks")
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.board(board)
+	if err != nil {
+		return nil, err
+	}
+	if name != b.Name {
+		b.Name = name
+		if err := s.changed(b, true); err != nil {
+			return nil, err
+		}
+	}
+	return clone(b), nil
+}
+
+// Claim takes over a board (board_claim). Without a board ID it creates the board of the agent.
+func (s *Store) Claim(agent, board string) (ClaimResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var b *Board
@@ -899,10 +916,6 @@ func (s *Store) Claim(agent, board, name string) (ClaimResult, error) {
 		if prev, err = s.setOwnerLocked(b, agent); err != nil {
 			return ClaimResult{}, err
 		}
-	}
-	if name != "" && name != b.Name {
-		b.Name = name
-		list = true
 	}
 	if list {
 		if err := s.changed(b, true); err != nil {

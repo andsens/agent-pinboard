@@ -141,7 +141,7 @@ When the user types "go pinboard" in the chat, call it without arguments.`,
 
 	"board_claim": `Take over a board. With board (an ID): the board of another session moves to you whole, with every pin, draft and queued answer; use it first when your session takes over from another one. The previous owner comes back in from. You can't claim a board while yours still has pins; an empty board of yours is deleted.
 
-Without board: creates your board, or renames it when you have one. name (at most 60 characters) names the board in the view.`,
+Without board: creates your board. The host names a board after the session that owns it.`,
 
 	"board_transfer": `Hand your board to another agent, given the agent ID: every pin, draft and queued answer goes along, and you own no board afterwards (your next pin starts a new one). The receiving agent must not own a board with pins; an empty board it owns is deleted.`,
 }
