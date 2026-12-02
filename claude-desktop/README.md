@@ -12,12 +12,14 @@ The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, it
 | `hooks/core.ts` | Finds the core, and downloads the core of a release into the cache |
 | `types/index.d.ts` | The plugin state the band and the pane read: the board of the session, what the pane unfolded |
 | `tests/pane.test.tsx` | The pane against a mocked core: `claude plugin test claude-desktop` |
+| `tests/bridge.test.ts` | Delivery, the session ID and the setting Port against a mocked engine, in the same run |
 | `tests/core.test.ts` | Finding and downloading the core against a mocked engine, in the same run |
 | `skills/pinboard/SKILL.md` | The server instructions as a skill, verbatim (`internal/server/server_test.go` checks) |
 
 What it does:
 
-- **Core**: at session start, when nothing answers on `127.0.0.1:48790` (setting Port), it starts `pinboard serve
+- **Core**: at session start, when nothing answers on `127.0.0.1:48790` (setting Port, from 1 to 65535: `0`, a free
+  port in the Paseo bridge, is refused with a toast and 48790 used), it starts `pinboard serve
   --listen 127.0.0.1:<port> --detach`. The core detaches itself (a session of its own; on Windows, no console), so it
   outlives the session and other sessions share it, with its output in `core.log` in its state directory. The binary is
   the setting Binary when set (the Nix package sets it to its own core). Else, in a copy from a release, which has
@@ -32,27 +34,34 @@ What it does:
   `<core>/mcp?agent=<session ID>` and registers each tool as `mcp__pinboard__<tool>`, answering the calls by
   forwarding them to the core with the same address, with only the properties of the input schema of the tool (the
   call event carries fields of the engine too). So every session gets the board of its own session ID, which a static
-  MCP URL in the settings can't give. The server instructions reach the model as the skill `pinboard:pinboard`,
+  MCP URL in the settings can't give. The session ID is read at every call and every poll: after `/clear` or a
+  resume the process goes on under another one, and the tools, the pane and the delivery follow it. The board of the
+  session before stays with that session ID. The server instructions reach the model as the skill `pinboard:pinboard`,
   which it loads before pinning or asking the user anything, not as a system-prompt section: an organization guard
   plugin (`cc-plugin-sec-default`) keeps plugins out of the system prompt. A Go test keeps the skill in step with the
   instructions of the core. The tools are answered at `tool.call`, which skips the permission check: `tool.run`
   reaches a tool only by its exact name, and the names come from the core at run time.
 - **Delivery** (implicit Go): every second it reads `GET /api/boards` and finds the board the session owns. When the
   session runs no turn and the board has had no answer change for 3 seconds, it flushes the queue and submits the text
-  as a prompt, which starts a turn of its own. When the submit fails it unflushes and tries again after 30 seconds.
+  as a prompt, which starts a turn of its own. When the submit fails or the prompt is refused (a hook, a limit of
+  the host) it unflushes and tries again after 30 seconds.
 - **Band**: above the prompt, while the session owns a board: "Pinboard", a dot while something on the board is unseen,
   the number of queued answers, and Open on the right, which opens the pane.
 - **Pane**: the board, drawn with the elements of the plugin API beside the chat (the desktop app, the terminal in
   fullscreen) or above the prompt, opened from the band or with `/pinboard-pane`; there is no browser view. Critical
   pins come first, then the other pins in board order, then status pins newest update first with Clear all. Each pin is
   a card with a border in the colour of its kind: its summary with the badge and markers and its actions as glyphs on
-  the right (✓ send, done or approve, ↻ rephrase, ✕ dismiss or reject, ↶ take a queued answer back), options as buttons
-  (ticks with `multiple`, sent with ✓), a text field (none beside the paste box of a task, its command above it), folded
-  details (markdown), attachments (diffs and text as code) and earlier wording. Typing is saved as the draft on the next
+  the right (✓ send, done or approve, ↩ on a task the reply alone, ↻ rephrase, ✕ dismiss or reject, ↶ take a queued
+  answer back), options as buttons (ticks with `multiple`, sent with ✓), a text field whose Enter sends the action of the
+  kind (none beside the paste box of a task, its command above it), links (one with an address opens, any other target
+  is copied on a press), folded details (markdown), attachments (diffs and text as code) and earlier wording. Typing is saved as the draft on the next
   poll tick without drawing the pane again. The board is read again whenever its `updatedAt` in the board list moves,
   and after every write. As a minimized widget in the desktop app it shows the name and the counts. An image attachment,
-  which no element draws, shows its name and size. Pins are reported seen when the user acts in the pane, and a pin that
-  leaves the board goes at once.
+  which no element draws, shows its name and size. A queued pin keeps its fields with what was sent, so the card keeps
+  its height; the elements have no read-only field, so typing there goes nowhere. A pin that leaves the board stays
+  where it was, dim and inert, until the user has done nothing in the pane (a press, typing, a move of the focus ring,
+  a scroll) for 2 seconds; the pane hears no pointer movement. A new or reworded pin is reported seen when the user
+  touches it (a press, typing, the focus ring) or answers it: the pane can't tell which cards are in view.
 
 - **Board name**: as section 9 has the Paseo bridge do, the board is named after the session: every 10 seconds the
   plugin reads the session title and, when it differs from the board name, puts it with `PUT /api/boards/{board}/name`,

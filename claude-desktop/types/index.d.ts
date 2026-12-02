@@ -20,7 +20,7 @@ export type Draft = {
   output?: string
 }
 
-export type Answer = Draft & { action: Action; label?: string; at?: string }
+export type Answer = Draft & { action: Action; at?: string }
 
 export type Wording = {
   summary?: string

@@ -65,7 +65,7 @@ async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], wo
   on('process.run', (_, e) => {
     world.runs.push([...e.argv])
     if (e.argv[0] === 'tar') world.files.add(`${e.argv[4]}/bin/pinboard`)
-    return { value: { exitCode: 0, stdout: '', stderr: '' } }
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 }

@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { ElementTable, EngineInterface, PluginOptions, Register } from 'claude-code'
 
-import type { Action, Answer, Board, BoardData, BoardView, Draft, Folds, Pin } from '../types'
+import type { Action, Answer, Board, BoardData, BoardView, Draft, Folds, Link, Pin } from '../types'
 import { cacheHome, downloadCore, platform, releaseTag, releasesUrl } from './core'
 
 // Delivery waits this long after the last answer change (docs/contracts.md section 9).
@@ -9,6 +9,10 @@ const QUIET_MS = 3000
 const RETRY_MS = 30000
 // A core that doesn't answer for this many polls in a row is started again, at most once per RETRY_MS.
 const DOWN_POLLS = 5
+// A pin that left the board stays drawn until the pane has had no press, typing, focus change or scroll for this long
+// (docs/contracts.md section 7).
+const LINGER_MS = 2000
+const DEFAULT_PORT = 48790
 const PLUGIN = 'pinboard'
 // The board is named after the session title (docs/contracts.md section 9), read this often; failed name writes
 // wait from NAME_BACKOFF_MIN_MS, doubling up to NAME_BACKOFF_MAX_MS, as the Paseo bridge does.
@@ -47,6 +51,7 @@ const live = {
   binary: '',
   // The core of the release once found or downloaded, while it is (resolveCore)
   download: undefined as Promise<string | undefined> | undefined,
+  // The session whose board the state below belongs to; it changes without a session.start (/clear, a resume).
   sessionId: '',
   // The tools of the core, registered under this plugin once the core answered, each with the names of the
   // properties of its input schema: tool.call mixes engine fields (tool_use_id, the agent loop) into the input.
@@ -68,6 +73,11 @@ const live = {
   // What the user typed in the pane and the core doesn't have yet, by pin ID; the poll saves it as the draft.
   typed: new Map<string, Partial<Draft>>(),
   dirty: new Set<string>(),
+  // Pins that left the board and are still drawn, the time of the last thing the user did in the pane, and whether
+  // the wait for LINGER_MS without any runs.
+  gone: [] as Pin[],
+  touchedAt: 0,
+  lingering: false,
 }
 
 // The board name for a session title, as the Paseo bridge makes it: one line, at most BOARD_NAME_MAX characters,
@@ -120,9 +130,13 @@ async function nameBoard($: EngineInterface, row: BoardRow, now: number) {
   }
 }
 
+// Port 0, a free port on every start in the Paseo bridge, is no port here: sessions find the core they share by its
+// port, so a core on a port of its own choosing would be started again and again.
+const validPort = (port: unknown): port is number =>
+  typeof port === 'number' && Number.isInteger(port) && port > 0 && port < 65536
+
 function configure(options: PluginOptions) {
-  const port = typeof options.port === 'number' ? options.port : 48790
-  live.core = `http://127.0.0.1:${port}`
+  live.core = `http://127.0.0.1:${validPort(options.port) ? options.port : DEFAULT_PORT}`
   if (typeof options.binary === 'string' && options.binary !== '') live.binary = options.binary
 }
 
@@ -187,7 +201,8 @@ async function startCore($: EngineInterface): Promise<boolean> {
 }
 
 async function mcp($: EngineInterface, method: string, params: Record<string, unknown>) {
-  const res = await $.http.fetch(`${live.core}/mcp?agent=${encodeURIComponent(live.sessionId)}`, {
+  // The session ID as it is now: after /clear or a resume the process goes on under another.
+  const res = await $.http.fetch(`${live.core}/mcp?agent=${encodeURIComponent(await $.session.id())}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
@@ -236,6 +251,14 @@ async function poll($: EngineInterface) {
   live.polling = true
   try {
     const now = await $.clock.now()
+    const sessionId = await $.session.id()
+    if (sessionId !== live.sessionId) {
+      // What was typed and what lingers belong to the board of the session before, whose pin IDs the next board reuses.
+      live.sessionId = sessionId
+      live.typed.clear()
+      live.dirty.clear()
+      live.gone = []
+    }
     let res
     try {
       res = await $.http.fetch(`${live.core}/api/boards`)
@@ -261,6 +284,7 @@ async function poll($: EngineInterface) {
     if (JSON.stringify(shown) !== JSON.stringify(view)) await update($, board, () => view)
 
     if (!row) {
+      live.gone = []
       if ((await read($, boardData)) !== null) await update($, boardData, () => null)
       live.boardUpdatedAt = ''
       return
@@ -293,9 +317,14 @@ async function deliver($: EngineInterface, id: string) {
     const flushed = JSON.parse(res.text) as { text: string; answers: unknown[] }
     if (!flushed.text) return
     live.busy = true
+    // A refused prompt (a hook, a limit of the host) resolves with `drop`; only a failure of the call rejects.
+    let entered = false
     try {
-      await $.prompt.submit({ text: flushed.text })
+      entered = (await $.prompt.submit({ text: flushed.text })).drop === undefined
     } catch {
+      // not entered
+    }
+    if (!entered) {
       live.busy = false
       live.retryAt = (await $.clock.now()) + RETRY_MS
       await $.http.fetch(`${live.core}/api/boards/${id}/unflush`, {
@@ -324,7 +353,32 @@ async function loadBoard($: EngineInterface, id: string) {
   // the user types, after each draft the poll saves, flashed the focus ring of the field.
   const shown = await read($, boardData)
   if (shown !== null && sameButDrafts(shown, data)) return
+  const here = new Set(data.pins.map(p => p.id))
+  const left = shown?.id === data.id ? shown.pins.filter(p => !here.has(p.id)) : []
+  live.gone = [...live.gone, ...left].filter(p => !here.has(p.id))
+  if (left.length) {
+    live.touchedAt = await $.clock.now()
+    linger($).catch(() => {})
+  }
   await update($, boardData, () => data)
+}
+
+// Drops the pins that left the board, all at once, when the user has done nothing in the pane for LINGER_MS, so no
+// card moves under a click (docs/contracts.md section 7).
+async function linger($: EngineInterface) {
+  if (live.lingering) return
+  live.lingering = true
+  try {
+    for (;;) {
+      const wait = live.touchedAt + LINGER_MS - (await $.clock.now())
+      if (wait <= 0) break
+      await $.clock.sleep(wait)
+    }
+    live.gone = []
+    await $.ui.invalidate('ui.render')
+  } finally {
+    live.lingering = false
+  }
 }
 
 function sameButDrafts(a: Board, b: Board): boolean {
@@ -365,10 +419,17 @@ async function write($: EngineInterface, method: string, path: string, body?: un
 
 const pinPath = (pin: Pin) => `/pins/${encodeURIComponent(pin.id)}`
 
-// The draft of a pin as the pane holds it: what the core has, with what the user typed since on top.
+// The draft of a pin as the pane holds it: what the core has, with what the user typed since on top. Its revision is
+// that of the wording the user last typed or ticked against. Ticks an update of the pin took away are left out, as the
+// core leaves them out of the draft it stores (docs/contracts.md section 4).
 function draftOf(pin: Pin): Draft {
-  const typed = live.typed.get(pin.id)
-  return { ...(pin.draft ?? {}), ...(typed ?? {}) }
+  const d: Draft = { ...(pin.draft ?? {}), ...(live.typed.get(pin.id) ?? {}) }
+  if (d.choices) {
+    d.choices = pin.multiple
+      ? d.choices.filter(id => pin.options?.some(o => o.id === id)).slice(0, pin.maxChoices)
+      : undefined
+  }
+  return d
 }
 
 // Saves what the user typed as drafts, once a poll tick after the typing (docs/contracts.md section 4: debounced).
@@ -380,7 +441,7 @@ async function saveDrafts($: EngineInterface, id: string) {
     live.dirty.delete(pinId)
     const pin = data.pins.find(p => p.id === pinId)
     if (!pin || pin.answer) continue
-    const d = { ...draftOf(pin), revision: pin.revision }
+    const d = draftOf(pin)
     const empty = !d.text && !d.output && d.choice === undefined && (d.choices ?? []).length === 0
     // What was typed stays in live.typed until the answer is sent: a saved draft doesn't redraw the pane
     // (sameButDrafts), so the board the pane holds may carry an older draft.
@@ -388,39 +449,49 @@ async function saveDrafts($: EngineInterface, id: string) {
   }
 }
 
-// Queues an answer for the pin with what the user typed (docs/contracts.md section 4), and reports every pin the
-// user could see seen: they acted in the pane, so it is in front of them.
+// Queues an answer for the pin with what the user typed, against the revision they typed it against
+// (docs/contracts.md section 4). The core counts an answered pin as seen.
 async function answer($: EngineInterface, pin: Pin, action: Action, extra: Partial<Answer> = {}) {
   const d = draftOf(pin)
-  const body: Answer = { revision: pin.revision, action }
+  const body: Answer = { revision: d.revision ?? pin.revision, action }
   if (d.text) body.text = d.text
   if (pin.kind === 'task' && action === 'done' && d.output) body.output = d.output
   Object.assign(body, extra)
   live.dirty.delete(pin.id)
   if (await write($, 'PUT', `${pinPath(pin)}/answer`, body)) live.typed.delete(pin.id)
-  await markSeen($)
 }
 
 async function takeBack($: EngineInterface, pin: Pin) {
   await write($, 'DELETE', `${pinPath(pin)}/answer`)
 }
 
-async function markSeen($: EngineInterface) {
-  const data = await read($, boardData)
-  if (data === null) return
-  for (const pin of data.pins) {
-    if ((pin.changed || pin.unseen) && !pin.answer) await write($, 'POST', `${pinPath(pin)}/seen`)
-  }
+// The pin an element of the pane belongs to: every key of a card starts with the pin ID.
+const pinOf = (element: string | undefined) => element?.split('-')[0] ?? ''
+
+// Reports a new or reworded pin seen once the user touched it (a press, typing, the focus ring): the pane can't tell
+// which cards are in view, and a touched one is (docs/contracts.md section 4).
+async function seen($: EngineInterface, element: string | undefined) {
+  const pin = (await read($, boardData))?.pins.find(p => p.id === pinOf(element))
+  if (pin && (pin.changed || pin.unseen) && !pin.answer) await write($, 'POST', `${pinPath(pin)}/seen`)
+}
+
+// Notes that the user did something in the pane, which starts the wait of the pins that left again. True when the
+// element takes nothing: its pin left the board, or it is a field of a queued pin (Input has no read-only form).
+async function touch($: EngineInterface, element: string | undefined, field = false): Promise<boolean> {
+  live.touchedAt = await $.clock.now()
+  const id = pinOf(element)
+  if (live.gone.some(p => p.id === id)) return true
+  return field && !!(await read($, boardData))?.pins.find(p => p.id === id)?.answer
 }
 
 async function openPane($: EngineInterface) {
   return $.ui.open({ id: PANE, title: PANE_TITLE })
 }
 
-// ---- The pane: the board drawn natively (docs/contracts.md section 7, View URL, as far as the elements go) ----
+// ---- The pane: the board drawn natively (docs/contracts.md section 7, The board, as far as the elements go) ----
 
 type El = ElementTable
-type Ctx = { el: El; folds: Folds; now: number; surface: string }
+type Ctx = { el: El; folds: Folds; now: number; surface: string; gone: Set<string> }
 
 // The coloured left edge that tells the kind.
 const KIND_COLOR: Record<Pin['kind'], string> = {
@@ -461,19 +532,19 @@ async function toggleFold($: EngineInterface, pin: Pin, part: keyof Folds[string
 }
 
 function typeInto(pin: Pin, field: 'text' | 'output', value: string) {
-  live.typed.set(pin.id, { ...(live.typed.get(pin.id) ?? {}), [field]: value })
+  live.typed.set(pin.id, { ...(live.typed.get(pin.id) ?? {}), [field]: value, revision: pin.revision })
   live.dirty.add(pin.id)
 }
 
 // The summary, its lead-in before a colon in bold, then the markers and the age.
-function summaryLine($: EngineInterface, c: Ctx, pin: Pin) {
+function summaryLine(c: Ctx, pin: Pin) {
   const { Text } = c.el
   const at = pin.summary.indexOf(': ')
   const lead = at > 0 && at <= 40 ? pin.summary.slice(0, at + 1) : ''
   const rest = lead ? pin.summary.slice(at + 1) : pin.summary
-  const stale = (pin.draft?.revision ?? pin.revision) < pin.revision || (pin.answer?.revision ?? pin.revision) < pin.revision
+  const stale = (draftOf(pin).revision ?? pin.revision) < pin.revision || (pin.answer?.revision ?? pin.revision) < pin.revision
   return (
-    <Text>
+    <Text dimColor={c.gone.has(pin.id)}>
       {pin.badge ? <Text color={pin.badge === 'blocker' ? 'error' : 'subtle'}>[{pin.badge}] </Text> : null}
       {pin.changed ? <Text color="warning">[reworded] </Text> : null}
       {stale ? <Text color="warning">[written against an earlier wording] </Text> : null}
@@ -485,8 +556,9 @@ function summaryLine($: EngineInterface, c: Ctx, pin: Pin) {
   )
 }
 
-// The action icons of the kind, in the contract's order: the check (send, done, approve), rephrase, then dismiss or
-// reject; each a one-glyph Button whose label names it. Reply needs no icon here: its field draws its own send.
+// The action icons of the kind, in the contract's order: the check (send, done, approve), reply, rephrase, then
+// dismiss or reject; each a one-glyph Button whose label names it. Only a task has a reply icon: Enter in its field
+// sends Done, where the field of the other kinds draws its own send.
 function actions($: EngineInterface, c: Ctx, pin: Pin) {
   const { Box, Button, Text } = c.el
   const k = (a: string) => `${pin.id}-${a}`
@@ -503,21 +575,21 @@ function actions($: EngineInterface, c: Ctx, pin: Pin) {
       </Box>
     )
   }
-  const d = draftOf(pin)
   const rephrase = icon('rephrase', '↻', 'Rephrase', () => answer($, pin, 'rephrase'))
   const dismiss = icon('dismiss', '✕', 'Dismiss', () => answer($, pin, 'dismiss'))
   const buttons = []
   switch (pin.kind) {
     case 'decision':
     case 'question': {
-      const picked = pin.multiple ? (d.choices ?? []) : []
-      const ready = pin.multiple ? picked.length > 0 || !!d.text : !!d.text
       buttons.push(
-        icon('send', '✓', 'Send', () =>
-          ready
+        // Read at the press: typing draws nothing again.
+        icon('send', '✓', 'Send', () => {
+          const d = draftOf(pin)
+          const picked = d.choices ?? []
+          return picked.length > 0 || !!d.text
             ? answer($, pin, 'answer', pin.multiple ? { choices: picked } : {})
-            : $.ui.focus({ requestId: PANE, key: k('text') }),
-        ),
+            : $.ui.focus({ requestId: PANE, key: k('text') })
+        }),
         rephrase,
         dismiss,
       )
@@ -531,7 +603,16 @@ function actions($: EngineInterface, c: Ctx, pin: Pin) {
       )
       break
     case 'task':
-      buttons.push(icon('done', '✓', 'Done', () => answer($, pin, 'done')), rephrase, dismiss)
+      buttons.push(icon('done', '✓', 'Done', () => answer($, pin, 'done')))
+      // The answer with text alone (can't do it, did something else); none beside a paste box, which has no field.
+      if (!pin.paste) {
+        buttons.push(
+          icon('reply', '↩', 'Reply instead', () =>
+            draftOf(pin).text ? answer($, pin, 'answer') : $.ui.focus({ requestId: PANE, key: k('text') }),
+          ),
+        )
+      }
+      buttons.push(rephrase, dismiss)
       break
     case 'critical':
       buttons.push(icon('ack', '✓', 'Acknowledge', () => answer($, pin, 'acknowledge')))
@@ -568,9 +649,9 @@ function options($: EngineInterface, c: Ctx, pin: Pin) {
     else return
     const choices = [...next]
     // Drawn from here: a saved draft alone doesn't redraw the pane (sameButDrafts), and the ticks must show.
-    live.typed.set(pin.id, { ...(live.typed.get(pin.id) ?? {}), choices })
+    live.typed.set(pin.id, { ...(live.typed.get(pin.id) ?? {}), choices, revision: pin.revision })
     await $.ui.invalidate('ui.render')
-    await write($, 'PUT', `${pinPath(pin)}/draft`, { ...draftOf(pin), revision: pin.revision, choices })
+    await write($, 'PUT', `${pinPath(pin)}/draft`, draftOf(pin))
   }
   return (
     <Box flexDirection="column">
@@ -598,7 +679,9 @@ function options($: EngineInterface, c: Ctx, pin: Pin) {
 
 function fields($: EngineInterface, c: Ctx, pin: Pin) {
   const { Box, Code, Button, Input, Text } = c.el
-  const d = draftOf(pin)
+  // A queued pin keeps its fields, with what was sent, so the card keeps its height (docs/contracts.md section 7);
+  // typing in them goes nowhere (touch).
+  const d = pin.answer ?? draftOf(pin)
   const out = []
   if (pin.kind === 'task' && pin.command) {
     out.push(
@@ -615,11 +698,6 @@ function fields($: EngineInterface, c: Ctx, pin: Pin) {
         ) : null}
       </Box>,
     )
-  }
-  if (pin.answer) {
-    if (pin.answer.text) out.push(<Text dimColor>{`> ${pin.answer.text.replace(/\n/g, '\n> ')}`}</Text>)
-    if (pin.answer.output) out.push(<Text dimColor>{`Output: ${size(pin.answer.output.length)}`}</Text>)
-    return out
   }
   // The fields' submit label is ↵: the desktop app draws it as a button beside the field (an empty one too, as a blank
   // square), and the ✓ on the card already sends. Enter submits (the user, 2026-12-02: "Enter submits. Always.").
@@ -643,7 +721,7 @@ function fields($: EngineInterface, c: Ctx, pin: Pin) {
   // A task with a paste box has no reply field: whatever the user would say goes at the end of the output (the user,
   // 2026-12-02: "I'd just add stuff at the end of the output.").
   if (pin.kind === 'status' || (pin.kind === 'task' && pin.paste)) return out
-  const submit: Record<string, Action> = { critical: 'acknowledge' }
+  const submit: Record<string, Action> = { critical: 'acknowledge', task: 'done' }
   out.push(
     <Input
       key={`${pin.id}-text`}
@@ -661,23 +739,44 @@ function fields($: EngineInterface, c: Ctx, pin: Pin) {
   return out
 }
 
+// The address a link opens outside: a `url`, an `issue` or `commit` given as an http(s) URL, and a `commit` as
+// <owner>/<repo>@<sha> on GitHub. Undefined for every other target, which the pane copies: it opens no file and no
+// other session (docs/contracts.md section 2).
+function linkHref(l: Link): string | undefined {
+  const target = l.target.trim()
+  const commit = l.kind === 'commit' ? /^([\w.-]+)\/([\w.-]+)@([0-9a-f]{4,40})$/i.exec(target) : null
+  if (commit) return `https://github.com/${commit[1]}/${commit[2]}/commit/${commit[3]}`
+  return ['url', 'issue', 'commit'].includes(l.kind) && /^https?:\/\//i.test(target) ? target : undefined
+}
+
 // The row of links, the source of a relayed question and the toggles, then what the toggles unfold.
 function extras($: EngineInterface, c: Ctx, pin: Pin) {
   const { Box, Button, Code, Link, Markdown, Text } = c.el
   const f = c.folds[pin.id] ?? {}
   const row = []
-  for (const l of pin.links ?? []) {
+  ;(pin.links ?? []).forEach((l, i) => {
+    const href = linkHref(l)
+    const target = l.target.trim()
     row.push(
-      l.kind === 'url' ? (
-        <Link href={l.target} label={l.label ?? l.target} />
+      href ? (
+        <Link href={href} label={l.label ?? target} />
       ) : (
-        <Text dimColor>
+        <Button
+          key={`${pin.id}-link-${i}`}
+          label={`Copy ${target}`}
+          plain
+          dimColor
+          onPress={async p => {
+            const { isCopied } = await $.ui.copy({ text: target, surface: p.surface })
+            $.ui.toast(isCopied ? `Copied ${target}` : `Could not copy ${target}`)
+          }}
+        >
           {l.label ? `${l.label}: ` : ''}
-          {l.kind} {l.target}
-        </Text>
+          {l.kind} {target}
+        </Button>
       ),
     )
-  }
+  })
   if (pin.source) row.push(<Text dimColor>from {pin.source.name ?? pin.source.agent}</Text>)
   const toggle = (part: 'detail' | 'attachments' | 'previous', label: string) =>
     row.push(
@@ -731,12 +830,12 @@ function pinCard($: EngineInterface, c: Ctx, pin: Pin) {
       flexDirection="column"
       gap="xs"
       borderStyle="round"
-      borderColor={KIND_COLOR[pin.kind]}
+      borderColor={c.gone.has(pin.id) ? 'inactive' : KIND_COLOR[pin.kind]}
       paddingX={1}
     >
       <Box flexDirection="row" justifyContent="space-between" alignItems="flex-start" gap={1}>
         <Box flexDirection="column" flexGrow={1} flexShrink={1}>
-          {summaryLine($, c, pin)}
+          {summaryLine(c, pin)}
         </Box>
         {actions($, c, pin)}
       </Box>
@@ -760,12 +859,15 @@ function boardPane($: EngineInterface, c: Ctx, data: Board, error: string, place
       </Box>
     )
   }
-  const critical = data.pins.filter(p => p.kind === 'critical')
-  const main = data.pins.filter(p => p.kind !== 'critical' && p.kind !== 'status')
-  const status = data.pins
+  // With the pins that left, each where it was: board order is the order of the pin IDs.
+  const num = (p: Pin) => Number(p.id.slice(1))
+  const pins = [...data.pins, ...live.gone].sort((a, b) => num(a) - num(b))
+  const critical = pins.filter(p => p.kind === 'critical')
+  const main = pins.filter(p => p.kind !== 'critical' && p.kind !== 'status')
+  const status = pins
     .filter(p => p.kind === 'status')
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-  const clearable = status.filter(p => !p.answer)
+  const clearable = status.filter(p => !p.answer && !c.gone.has(p.id))
   return (
     <Box flexDirection="column" gap="md">
       <Box flexDirection="column">
@@ -807,7 +909,9 @@ export const register: Register = (on, options) => {
   configure(options)
 
   on('session.start', async ($, e, next) => {
-    live.sessionId = await $.session.id()
+    if (options.port !== undefined && !validPort(options.port)) {
+      $.ui.toast(`Pinboard: the setting Port takes a port from 1 to 65535; the core is on ${DEFAULT_PORT}`)
+    }
     if ((await coreUp($)) || (await startCore($))) {
       try {
         await registerTools($)
@@ -848,8 +952,33 @@ export const register: Register = (on, options) => {
       folds: await read($, folds),
       now: await $.clock.now(),
       surface: e.surface,
+      gone: new Set(live.gone.map(p => p.id)),
     }
     return boardPane($, c, data, await read($, paneError), e.props.placement)
+  })
+
+  // What the user does in the pane: see touch and seen.
+  on('ui.press', { requestId: PANE }, async ($, e, next) => {
+    if (await touch($, e.element)) return { element: e.element }
+    const res = await next(e)
+    await seen($, e.element)
+    return res
+  })
+  on('ui.input', { requestId: PANE }, async ($, e, next) => {
+    if (await touch($, e.element, true)) return { element: e.element, value: e.value }
+    const res = await next(e)
+    await seen($, e.element)
+    return res
+  })
+  on('ui.focus', { requestId: PANE }, async ($, e, next) => {
+    await touch($, e.element)
+    const res = await next(e)
+    if (e.origin.kind === 'person') await seen($, e.element)
+    return res
+  })
+  on('ui.scroll', { requestId: PANE }, async ($, e, next) => {
+    await touch($, undefined)
+    return next(e)
   })
 
   // Serves the registered tools. At tool.call rather than tool.run, which hears a tool only by its exact name,

@@ -1,0 +1,174 @@
+import { expect, mock, test } from 'claude-code/testing'
+import type { TestBody } from 'claude-code/testing'
+
+// The bridge beneath the pane against a mocked engine and a fake core: delivery of the queue, the session ID the
+// tools and the board go by, and the setting Port.
+
+const NOW = Date.parse('2026-12-02T12:00:00Z')
+const CORE = 'http://127.0.0.1:48790'
+
+type World = {
+  session: string
+  // The board list of the core, and what a flush hands over.
+  boards: { id: string; owner: string; queued: number; unseen: number; updatedAt: string; answeredAt?: string; pins?: unknown[] }[]
+  // What the engine makes of a submitted prompt: it enters, it is refused, or the call fails.
+  submit: 'enter' | 'drop' | 'fail'
+  prompts: string[]
+  reqs: string[]
+  runs: string[][]
+  toasts: string[]
+}
+
+const world = (over: Partial<World> = {}): World => ({
+  session: 's1',
+  boards: [{ id: 'b-one', owner: 's1', queued: 1, unseen: 0, updatedAt: 'u1', answeredAt: new Date(NOW - 1000).toISOString() }],
+  submit: 'enter',
+  prompts: [],
+  reqs: [],
+  runs: [],
+  toasts: [],
+  ...over,
+})
+
+async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], w: World) {
+  const clock = mock.clock(on, { now: NOW })
+  const reply = (status: number, text = '') => ({ value: { status, ok: status < 300, headers: {}, text } })
+  on('session.id', () => ({ value: w.session }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('command.register', () => ({ value: { command: 'pinboard-pane' } }))
+  on('mcp.call', () => ({ value: { isError: true, content: [] } }))
+  on('tool.register', (_, e) => ({ value: { tool: `mcp__pinboard__${e.name}` } }))
+  on('turn.complete', () => ({ text: '' }))
+  on('ui.toast', (_, e) => {
+    w.toasts.push(e.text ?? '')
+    return { value: undefined }
+  })
+  on('prompt.submit', (_, e) => {
+    w.prompts.push(e.text)
+    if (w.submit === 'fail') throw new Error('no session')
+    return w.submit === 'drop' ? { drop: 'a hook refused it' } : { text: e.text }
+  })
+  on('fs.read', () => ({ value: JSON.stringify({ name: 'pinboard' }) }))
+  on('process.run', (_, e) => {
+    w.runs.push([...e.argv])
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('http.fetch', (_, e) => {
+    if (!e.url.startsWith(CORE)) return reply(502)
+    const method = e.init?.method ?? 'GET'
+    const url = e.url.slice(CORE.length)
+    if (url.startsWith('/mcp')) {
+      w.reqs.push(`MCP ${url} ${(JSON.parse(String(e.init?.body)) as { method: string }).method}`)
+      const tools = [{ name: 'pin_status', inputSchema: { type: 'object', properties: { summary: {} } } }]
+      return reply(200, JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools, content: [{ type: 'text', text: 'pinned' }] } }))
+    }
+    if (url === '/api/boards') return reply(200, JSON.stringify({ boards: w.boards }))
+    const board = w.boards.find(b => url.startsWith(`/api/boards/${b.id}`))
+    if (method === 'GET') {
+      w.reqs.push(`GET ${url}`)
+      return reply(200, JSON.stringify({ id: board?.id, owner: board?.owner, createdAt: 'c', updatedAt: board?.updatedAt, pins: board?.pins ?? [] }))
+    }
+    w.reqs.push(`${method} ${url} ${typeof e.init?.body === 'string' ? e.init.body : ''}`.trim())
+    if (url.endsWith('/flush') && board) {
+      board.queued = 0
+      return reply(200, JSON.stringify({ text: 'Answers from the pinboard', answers: [{ pin: 'p1' }] }))
+    }
+    if (url.endsWith('/unflush') && board) board.queued = 1
+    return reply(204)
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  return clock
+}
+
+const seconds = async (clock: { advance: (ms: number) => Promise<void> }, n: number) => {
+  for (let i = 0; i < n; i++) await clock.advance(1000)
+}
+
+test('the queue goes as one prompt after 3 quiet seconds, and the next one waits for the turn to end', async ($, on) => {
+  const w = world()
+  const clock = await start($, on, w)
+  // The first poll sees the queue change; 3 seconds after it the board has been quiet for long enough.
+  await seconds(clock, 3)
+  expect(w.reqs.filter(r => r.includes('/flush'))).toEqual([])
+  await seconds(clock, 1)
+  expect(w.reqs.filter(r => r.includes('/flush'))).toEqual(['POST /api/boards/b-one/flush'])
+  expect(w.prompts).toEqual(['Answers from the pinboard'])
+
+  // The prompt started a turn: an answer queued meanwhile waits in the core.
+  w.boards[0]!.queued = 1
+  await seconds(clock, 10)
+  expect(w.prompts.length).toBe(1)
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+  await seconds(clock, 1)
+  expect(w.prompts.length).toBe(2)
+  expect(w.reqs.some(r => r.includes('/unflush'))).toBe(false)
+})
+
+for (const submit of ['drop', 'fail'] as const) {
+  test(`a prompt that ${submit === 'drop' ? 'the engine refuses' : 'fails'} puts the answers back and goes again after 30 seconds`, async ($, on) => {
+    const w = world({ submit })
+    const clock = await start($, on, w)
+    await seconds(clock, 4)
+    expect(w.prompts.length).toBe(1)
+    expect(w.reqs.filter(r => r.includes('flush'))).toEqual([
+      'POST /api/boards/b-one/flush',
+      'POST /api/boards/b-one/unflush {"answers":[{"pin":"p1"}]}',
+    ])
+    await seconds(clock, 29)
+    expect(w.prompts.length).toBe(1)
+    w.submit = 'enter'
+    await seconds(clock, 2)
+    expect(w.prompts.length).toBe(2)
+  })
+}
+
+test('after a /clear the tools and the board go by the new session ID', async ($, on) => {
+  const w = world({
+    boards: [
+      { id: 'b-one', owner: 's1', queued: 0, unseen: 1, updatedAt: 'u1' },
+      { id: 'b-two', owner: 's2', queued: 1, unseen: 0, updatedAt: 'u2', answeredAt: new Date(NOW - 60000).toISOString() },
+    ],
+  })
+  const clock = await start($, on, w)
+  await seconds(clock, 1)
+  expect(w.reqs.filter(r => r.startsWith('GET'))).toEqual(['GET /api/boards/b-one'])
+
+  // The process goes on under another session ID, with no session.start.
+  w.session = 's2'
+  w.reqs.length = 0
+  await $.tool.call({ tool: 'mcp__pinboard__pin_status', tool_use_id: 'tu1', summary: 'Building' } as never)
+  expect(w.reqs).toEqual(['MCP /mcp?agent=s2 tools/call'])
+  // The board of s2 is read, and its queue, quiet for a minute, goes to the session 3 seconds after it was first seen.
+  await seconds(clock, 4)
+  expect(w.reqs.filter(r => !r.startsWith('MCP'))).toEqual(['GET /api/boards/b-two', 'POST /api/boards/b-two/flush'])
+})
+
+test('the setting Port 0 starts no core on a port of its own', { options: { port: 0 } }, async ($, on) => {
+  const w = world()
+  const clock = await start($, on, w)
+  await seconds(clock, 120)
+  // The core answers on the default port, so nothing is started, and the session is told.
+  expect(w.runs).toEqual([])
+  expect(w.reqs.some(r => r.startsWith('MCP /mcp?agent=s1'))).toBe(true)
+  expect(w.toasts.some(t => /Port/.test(t) && /48790/.test(t))).toBe(true)
+})
+
+test('what was typed on the board of one session is not saved on the board of the next', async ($, on) => {
+  const p1 = { id: 'p1', kind: 'question', summary: 'Which?', from: { agent: 's' }, createdAt: 'c', updatedAt: 'c', revision: 1 }
+  const w = world({
+    boards: [
+      { id: 'b-one', owner: 's1', queued: 0, unseen: 0, updatedAt: 'u1', pins: [p1] },
+      { id: 'b-two', owner: 's2', queued: 0, unseen: 0, updatedAt: 'u2', pins: [p1] },
+    ],
+  })
+  const clock = await start($, on, w)
+  await seconds(clock, 1)
+  const props = { title: 'Pinboard', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } as const
+  const ui = await $.ui.mount({ plugin: 'pinboard', component: 'Pane', requestId: 'board', surface: 'desktop', props })
+  await ui.input({ key: 'p1-text', text: 'the first one', kind: 'change' })
+  w.session = 's2'
+  await seconds(clock, 3)
+  await ui.press({ key: 'p1-rephrase' })
+  expect(w.reqs.filter(r => r.includes('/pins/'))).toEqual(['PUT /api/boards/b-two/pins/p1/answer {"revision":1,"action":"rephrase"}'])
+  await ui.unmount()
+})
