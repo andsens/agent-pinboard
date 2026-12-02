@@ -71,7 +71,7 @@ async function start(...[$, on]: Parameters<TestBody>) {
   const reply = (status: number, text = '') => ({ value: { status, ok: status < 300, headers: {}, text } })
   on('session.id', () => ({ value: 's1' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('command.register', () => ({ value: { command: 'pinboard' } }))
+  on('command.register', () => ({ value: { command: 'pinboard-pane' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('mcp.call', () => ({ value: { isError: true, content: [] } }))
   on('http.fetch', (_, e) => {

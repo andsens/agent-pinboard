@@ -862,11 +862,17 @@ export const register: Register = (on, options) => {
       }
     }
     $.clock.every(1000, () => poll($))
-    await $.command.register({ name: 'pinboard', description: 'Show the pinboard of this session in a pane' })
+    // Not /pinboard: that is the plugin's skill, /agent-pinboard:pinboard, and the engine refuses a command of the
+    // same name. A refusal costs the command alone, never the rest of the start.
+    try {
+      await $.command.register({ name: 'pinboard-pane', description: 'Show the pinboard of this session in a pane' })
+    } catch (err) {
+      $.ui.toast(`Pinboard: no /pinboard-pane command: ${String(err).slice(0, 200)}`)
+    }
     return next(e)
   })
 
-  on('command.run', { command: 'pinboard' }, async $ => {
+  on('command.run', { command: 'pinboard-pane' }, async $ => {
     const { isPlaced } = await openPane($)
     return { text: isPlaced ? 'Pinboard pane opened.' : 'Pinboard pane opened; this surface does not draw it now.' }
   })
