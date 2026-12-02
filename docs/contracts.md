@@ -94,7 +94,13 @@ the note on what is unclear).
   Free-form with expandable detail. It stays until the user acknowledges it; agents can't remove it (section 4).
 - **status**: an update that the agent overwrites in place with `pin_update` (a test run, a worker reporting in).
   Finished status pins may stay: the view lists them newest update first in a section of their own, where older ones
-  scroll out of view. The agent removes one that turned out wrong; the user may dismiss it.
+  scroll out of view. The agent removes one that turned out wrong; the user may dismiss it. A status pin asks
+  nothing, so a dismiss takes it off the board at once: nothing is queued, nothing is sent and there is nothing to
+  take back. A later `pin_update` of it pins it again as a fresh status (section 4), so an agent that keeps a status
+  up to date goes on without noticing. The user, 2026-12-02, after two dismissed status pins arrived as an answers
+  message:
+
+  > Right. The status pins not notifying you was another bead, no? Let's get that in.
 - **approval**: an exact change waiting on a go, with what it changes attached. One pin holds one topical change:
   unrelated changes get a pin each, and one change stays in one pin however many hunks or files it spans (the user,
   2026-12-02). Attachments:
@@ -138,6 +144,8 @@ Board JSON, as `GET /api/boards/{board}` serves it and as the core stores it
 - `flushedAt`: the time answers last left the queue (a flush or `board_take`); left out before the first.
 - `lastPin`: the number of the latest pin ID handed out, so no ID is reused.
 - `pins`: in board order, which is also the order of their IDs.
+- `dismissed`: the latest 20 status pins the user dismissed, oldest first, kept so that `pin_update` can pin one
+  again; left out when empty. The view doesn't show them.
 
 **Creating**: the first pin of an agent without a board creates one, owned by that agent. `board_claim` without a
 board ID does the same with no pin.
@@ -203,7 +211,8 @@ unflush brings back pins the flush took off the board, in their place.
 
 Taking answers records the time in `flushedAt`. Then each pin goes by the action of the answer:
 
-- `answer`, `approve`, `reject`, `done`, `acknowledge`, `dismiss`: the pin leaves the board.
+- `answer`, `approve`, `reject`, `done`, `acknowledge`, `dismiss`: the pin leaves the board. A status pin never gets
+  this far: its dismiss takes it off the board when the user sends it, with no answer queued.
 - `rephrase`: the pin stays, with `rephrase` set (the `note`, from the `text` of the answer, and the time) until the
   agent updates it.
 
@@ -262,6 +271,10 @@ with a way to see that wording (`previous`). The same goes for a queued answer t
 stays queued, marked, and the flush text says so.
 
 `pin_update` of a status pin bumps the revision and never sets `changed`: overwriting is what status pins are for.
+On a status pin the user dismissed, it pins the pin again with its content and the update: same ID, back in its
+place by ID, `createdAt` set to now, no `previous`. The result carries `repinned`. Refusing would make every agent
+that keeps a status up to date handle an error for something the user did on purpose, and the user can dismiss it
+again.
 Every other update sets it, asked for or not. An update clears `rephrase`, and drops the `choice` of a draft when that
 option is gone. The same goes for each of the `choices`, and for those past a lowered `maxChoices`; an update that
 turns `multiple` on or off drops `choice` or `choices` from the draft.
@@ -380,8 +393,8 @@ Every pin tool takes the common fields `summary` (required), `detail`, `links` a
 | `pin_task` | common; `command`, `paste`, `warning` | as above |
 | `pin_question` | common; `options`, `multiple`, `maxChoices`, `badge`; `source` (required) | as above |
 | `pin_html` | common; `html` (required) | as above |
-| `pin_update` | `pin`; any content field of the kind of that pin (`summary`, `detail`, `links` and the kind fields; each given field replaces the old one whole) | `pin`, `revision`; `stale`: `true` when a draft or queued answer now refers to an older revision |
-| `pin_remove` | `pins`: pin IDs; optional `reason` (at most 160, shown to nobody, kept for the log of the core) | `removed`: the IDs; `answers`: the queued answers of removed pins, as in `board_take`; `missing`: IDs not on the board; left out when empty |
+| `pin_update` | `pin`; any content field of the kind of that pin (`summary`, `detail`, `links` and the kind fields; each given field replaces the old one whole) | `pin`, `revision`; `stale`: `true` when a draft or queued answer now refers to an older revision; `repinned`: a note, when the pin was a status the user dismissed and is on the board again |
+| `pin_remove` | `pins`: pin IDs; optional `reason` (at most 160, shown to nobody, kept for the log of the core) | `removed`: the IDs; `answers`: the queued answers of removed pins, as in `board_take`; `missing`: IDs not on the board; left out when empty. A status pin the user dismissed counts as removed, and `pin_update` can't bring it back after that |
 | `board_read` | none | read only: `board`, `name`; `pins`: each `id`, `kind`, `summary`, `revision`, and `badge`, `queued: true`, `draft: true` or `rephrase` where they apply; `queued`: the number of queued answers; `files`: the answer files of the board still on disk, each `pin`, `revision`, `path`, `size`, left out when none. Without a board: `board: null` and no pins |
 | `board_take` | optional `pins`: pin IDs; optional `count`: at most that many, 0 for no limit; optional `inline`: large answers in full instead of in a file | takes those answers out of the queue, in board order, all of them without arguments (section 4): `board`; `answers`: each `pin`, `kind`, `summary`, `action`, `revision` (of the answer), `pinRevision`, and `choice`, `label` (of the option), `choices` and `labels` (for a pin with `multiple`), `text`, `output`, `value`, `source` where they apply, and for a large answer `file`, `size`, `head` in place of `text`, `output`, `value` (section 4); `left`: answers still queued; `missing`: given pins without a queued answer, left out when none. Without a board: `board: null`, no answers |
 | `board_claim` | optional `board` | `board`, `name`, `pins` (a count), `from` (the previous owner, left out when none). Without `board`: creates the board of the caller |
@@ -477,7 +490,7 @@ each scroll on their own. The header has no Go: a queued answer goes to the agen
 - The middle region, most of the space: decisions, questions, approvals, tasks and free-form pins, in board order.
 - Status, at the bottom: status pins, newest update first, so older ones scroll out of view. It stays on the board,
   empty or not, for now, as tall as its pins and at most part of the panel. Clear all on its top border dismisses
-  every status pin that has no answer yet.
+  every status pin. A dismissed status pin disappears at once.
 
 Pins are compact, about as dense as a terse numbered list in a chat. A pin shows no kind label, pin ID or session
 name (the board header names the session); the coloured left edge tells the kind. Its first line is the summary, with
@@ -691,7 +704,7 @@ works; correct any of them.
 3. Attachments only on approvals. Tasks carry a command, decisions options; any pin can link.
 4. One MCP tool per kind (`pin_decision` … `pin_html`), so each schema carries the caps and fields of one kind.
 5. Answered pins stay on the board, shown as queued and revocable, until sent or taken with `board_take`; then they leave. A status pin
-   the user dismisses goes the same way. Status pins the agent leaves stay, with no limit on how many.
+   the user dismisses leaves at once, with nothing queued. Status pins the agent leaves stay, with no limit on how many.
 6. Drafts live in the core (so a reload and a second view keep them), never in the browser alone.
 7. A relayed answer goes to the owner of the board (the orchestrator), which routes it back to the worker; the
    bridge doesn't deliver to the worker directly.

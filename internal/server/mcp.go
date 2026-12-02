@@ -224,13 +224,16 @@ func (s *Server) call(name string, args map[string]json.RawMessage, agent string
 			return nil, toolErr("pin: required")
 		}
 		delete(args, "pin")
-		rev, stale, err := s.store.UpdatePin(agent, pin, args)
+		rev, stale, repinned, err := s.store.UpdatePin(agent, pin, args)
 		if err != nil {
 			return nil, err
 		}
 		out := map[string]any{"pin": pin, "revision": rev}
 		if stale {
 			out["stale"] = true
+		}
+		if repinned {
+			out["repinned"] = "the user had dismissed this status pin; it is on the board again with this update"
 		}
 		return out, nil
 	case "pin_remove":

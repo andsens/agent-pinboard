@@ -49,6 +49,8 @@ const (
 	ValueBytesMax        = 16 << 10
 	ReasonMax            = 160
 	BoardNameMax         = 60
+	// DismissedMax is how many status pins the user dismissed a board keeps for pin_update (Board.Dismissed)
+	DismissedMax = 20
 )
 
 // Link kinds (contracts section 2)
@@ -171,7 +173,8 @@ type Pin struct {
 }
 
 // Board JSON (contracts section 3). LastPin counts pin IDs so none is reused; FlushedAt is the time of the latest
-// flush.
+// flush. Dismissed holds the latest status pins the user dismissed, oldest first, so that pin_update can pin one
+// again.
 type Board struct {
 	ID        string     `json:"id"`
 	Owner     string     `json:"owner,omitempty"`
@@ -181,6 +184,7 @@ type Board struct {
 	FlushedAt *time.Time `json:"flushedAt,omitempty"`
 	LastPin   int        `json:"lastPin"`
 	Pins      []*Pin     `json:"pins"`
+	Dismissed []*Pin     `json:"dismissed,omitempty"`
 }
 
 // Summary is one board in GET /api/boards

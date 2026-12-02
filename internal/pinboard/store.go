@@ -71,6 +71,9 @@ func Open(state string) (*Store, error) {
 			}
 			b.LastPin = max(b.LastPin, pinNumber(p.ID))
 		}
+		for _, p := range b.Dismissed {
+			b.LastPin = max(b.LastPin, pinNumber(p.ID))
+		}
 		if b.Pins == nil {
 			b.Pins = []*Pin{}
 		}
@@ -403,37 +406,41 @@ func (s *Store) agentBoard(agent string) (*Board, error) {
 }
 
 // UpdatePin replaces the given content fields of a pin (pin_update). stale reports a draft or queued answer
-// written against an older revision.
-func (s *Store) UpdatePin(agent, pin string, fields map[string]json.RawMessage) (rev int, stale bool, err error) {
+// written against an older revision. A status pin the user dismissed is pinned again with the new content, as a fresh
+// status in its place by ID, and repinned reports it.
+func (s *Store) UpdatePin(agent, pin string, fields map[string]json.RawMessage) (rev int, stale, repinned bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b, err := s.agentBoard(agent)
 	if err != nil {
-		return 0, false, err
+		return 0, false, false, err
 	}
 	_, p := findPin(b, pin)
 	if p == nil {
-		return 0, false, notFound("no pin %s on board %s", pin, b.ID)
+		if p = dismissed(b, pin); p == nil {
+			return 0, false, false, notFound("no pin %s on board %s", pin, b.ID)
+		}
+		repinned = true
 	}
 	if p.Kind == KindCritical {
-		return 0, false, invalid("%s is a critical pin: only the user removes or changes a critical pin, by acknowledging it", pin)
+		return 0, false, false, invalid("%s is a critical pin: only the user removes or changes a critical pin, by acknowledging it", pin)
 	}
 	if len(fields) == 0 {
-		return 0, false, invalid("give at least one field to change")
+		return 0, false, false, invalid("give at least one field to change")
 	}
 	c := clone(&p.Content)
 	if err := ParseContent(p.Kind, fields, c); err != nil {
-		return 0, false, err
+		return 0, false, false, err
 	}
 	if err := ValidateContent(p.Kind, c); err != nil {
-		return 0, false, err
+		return 0, false, false, err
 	}
 	imgs, err := readImages(c.Attachments)
 	if err != nil {
-		return 0, false, err
+		return 0, false, false, err
 	}
 	if err := s.writeImages(b, p.ID, c.Attachments, imgs); err != nil {
-		return 0, false, err
+		return 0, false, false, err
 	}
 	p.Previous = &Previous{Revision: p.Revision, Content: p.Content}
 	p.Content = *c
@@ -441,6 +448,17 @@ func (s *Store) UpdatePin(agent, pin string, fields map[string]json.RawMessage) 
 	p.Changed = p.Kind != KindStatus
 	p.Rephrase = nil
 	p.UpdatedAt = s.Now()
+	if repinned {
+		undismiss(b, pin)
+		p.Previous = nil
+		p.CreatedAt = p.UpdatedAt
+		// back in its place by ID, so board order stays the order of the IDs
+		i := len(b.Pins)
+		for i > 0 && pinNumber(b.Pins[i-1].ID) > pinNumber(p.ID) {
+			i--
+		}
+		b.Pins = append(b.Pins[:i], append([]*Pin{p}, b.Pins[i:]...)...)
+	}
 	if d := p.Draft; d != nil {
 		if d.Choice != "" && (p.Multiple || option(p, d.Choice) == nil) {
 			d.Choice = ""
@@ -454,7 +472,31 @@ func (s *Store) UpdatePin(agent, pin string, fields map[string]json.RawMessage) 
 		d.Choices = keep
 	}
 	stale = (p.Draft != nil && p.Draft.Revision < p.Revision) || (p.Answer != nil && p.Answer.Revision < p.Revision)
-	return p.Revision, stale, s.changed(b, false)
+	return p.Revision, stale, repinned, s.changed(b, false)
+}
+
+// dismissed finds a status pin the user dismissed
+func dismissed(b *Board, id string) *Pin {
+	for _, p := range b.Dismissed {
+		if p.ID == id {
+			return p
+		}
+	}
+	return nil
+}
+
+// undismiss drops a pin from the dismissed status pins of a board
+func undismiss(b *Board, id string) bool {
+	for i, p := range b.Dismissed {
+		if p.ID == id {
+			b.Dismissed = append(b.Dismissed[:i], b.Dismissed[i+1:]...)
+			if len(b.Dismissed) == 0 {
+				b.Dismissed = nil
+			}
+			return true
+		}
+	}
+	return false
 }
 
 // RemovePins retracts pins of the board of an agent (pin_remove), handing over their queued answers. A critical pin
@@ -480,7 +522,12 @@ func (s *Store) RemovePins(agent string, ids []string, reason string) (removed [
 	for _, id := range ids {
 		i, p := findPin(b, id)
 		if p == nil {
-			missing = append(missing, id)
+			// a status pin the user dismissed is already gone: removing it only forgets it
+			if undismiss(b, id) {
+				removed = append(removed, id)
+			} else {
+				missing = append(missing, id)
+			}
 			continue
 		}
 		if p.Answer != nil {
@@ -776,7 +823,8 @@ func (s *Store) DeleteDraft(board, pin string) error {
 	return s.changed(b, false)
 }
 
-// PutAnswer queues an answer, replacing a queued one, and clears the draft
+// PutAnswer queues an answer, replacing a queued one, and clears the draft. A status pin asks nothing: its dismiss
+// takes it off the board at once, with nothing queued for the agent.
 func (s *Store) PutAnswer(board, pin string, r Reply) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -790,6 +838,10 @@ func (s *Store) PutAnswer(board, pin string, r Reply) error {
 	if err := fixRevision(p, &r); err != nil {
 		return err
 	}
+	if p.Kind == KindStatus {
+		s.dismissLocked(b, p)
+		return s.changed(b, false)
+	}
 	now := s.Now()
 	r.At = &now
 	p.Answer = &r
@@ -797,6 +849,18 @@ func (s *Store) PutAnswer(board, pin string, r Reply) error {
 	p.Changed = false
 	p.Unseen = false
 	return s.changed(b, false)
+}
+
+// dismissLocked takes a status pin off the board and keeps it among the dismissed ones, dropping the oldest beyond
+// DismissedMax. The caller saves.
+func (s *Store) dismissLocked(b *Board, p *Pin) {
+	i, _ := findPin(b, p.ID)
+	b.Pins = append(b.Pins[:i], b.Pins[i+1:]...)
+	p.Answer, p.Draft, p.Changed, p.Unseen = nil, nil, false, false
+	b.Dismissed = append(b.Dismissed, p)
+	if n := len(b.Dismissed) - DismissedMax; n > 0 {
+		b.Dismissed = append([]*Pin(nil), b.Dismissed[n:]...)
+	}
 }
 
 // DeleteAnswer takes a queued answer back and makes it the draft again

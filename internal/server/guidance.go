@@ -68,7 +68,7 @@ The pin stays until the user acknowledges it. pin_remove and pin_update refuse c
 Example:
 {"summary": "Force-pushed a stale branch over main of agent-pinboard, 3 commits gone from the remote.", "detail": "I pushed with --force from an old worktree. The lost commits are still in the reflog of the main checkout; I pushed nothing since.", "links": [{"kind": "commit", "target": "9928733", "label": "Last lost commit"}]}`,
 
-	"pin_status": `Pin a status the user should see at a glance: a test run, the state of workers, a long job. Keep one status pin per subject and overwrite it in place with pin_update as things move; an update of a status pin isn't highlighted, overwriting is what it is for. A finished status may stay on the board: the view shows status pins in a section of their own, newest update first, and older ones scroll out of view. Remove one that turned out wrong. The user may dismiss it.
+	"pin_status": `Pin a status the user should see at a glance: a test run, the state of workers, a long job. Keep one status pin per subject and overwrite it in place with pin_update as things move; an update of a status pin isn't highlighted, overwriting is what it is for. A finished status may stay on the board: the view shows status pins in a section of their own, newest update first, and older ones scroll out of view. Remove one that turned out wrong. The user may dismiss it: that takes it off the board and sends you nothing, and your next pin_update of it pins it again as a fresh status.
 
 A status pin asks nothing. When you need something from the user, use another kind.
 
@@ -123,7 +123,7 @@ The user answers ["view"]; board_take gives "value": ["view"].`,
 
 	"pin_update": `Change a pin of your board in place: give pin and the fields to change. Each given field replaces the old one whole (links, options and attachments too); fields you leave out stay. The fields are those of the kind of the pin.
 
-The pin keeps the same ID and place, the revision goes up, and the wording before is kept for the user to compare. Every update of a pin other than a status is highlighted until the user has seen it. Use it to answer a rephrase request with clearer wording, to correct a pin, and to overwrite a status.
+The pin keeps the same ID and place, the revision goes up, and the wording before is kept for the user to compare. Every update of a pin other than a status is highlighted until the user has seen it. Use it to answer a rephrase request with clearer wording, to correct a pin, and to overwrite a status. A status the user dismissed comes back on the board, and the answer says so in repinned.
 
 stale: true in the answer means the user had typed or queued an answer against the earlier wording; it is kept and marked, and the answer will say which revision it was written against.
 

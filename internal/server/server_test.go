@@ -413,6 +413,20 @@ func TestMCPEndToEnd(t *testing.T) {
 		t.Fatalf("board_take inline: %v", out)
 	}
 
+	// a dismissed status pin leaves at once; pin_update pins it again and says so
+	out, _ = tool(t, ts, "ag", "pin_status", map[string]any{"summary": "1/3 done"})
+	pin = out["pin"].(string)
+	if code, body = do(t, "PUT", ts.URL+"/api/boards/"+board+"/pins/"+pin+"/answer", "", `{"action":"dismiss"}`); code != 204 {
+		t.Fatalf("dismiss: %d %s", code, body)
+	}
+	if out, _ = tool(t, ts, "ag", "board_read", nil); out["queued"].(float64) != 0 {
+		t.Fatalf("a status dismiss queues nothing: %v", out)
+	}
+	if out, isErr = tool(t, ts, "ag", "pin_update", map[string]any{"pin": pin, "summary": "2/3 done"}); isErr || out["repinned"] == nil {
+		t.Fatalf("pin_update of a dismissed status pin: %v", out)
+	}
+	tool(t, ts, "ag", "pin_remove", map[string]any{"pins": []string{pin}, "reason": "test"})
+
 	// claim and transfer
 	if out, isErr = tool(t, ts, "other", "board_claim", map[string]any{"board": board}); isErr || out["from"] != "ag" {
 		t.Fatalf("board_claim: %v", out)

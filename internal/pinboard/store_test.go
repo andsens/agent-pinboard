@@ -92,18 +92,17 @@ func TestQueueAndFlush(t *testing.T) {
 	if b.Pins[0].Draft != nil || b.Pins[0].Answer == nil || b.Pins[0].Answer.At == nil {
 		t.Fatalf("answer should clear the draft and be queued: %+v", b.Pins[0])
 	}
-	if l := s.List(); l[0].Queued != 2 || l[0].Pins != 3 {
-		t.Fatalf("list: %+v", l)
+	if l := s.List(); l[0].Queued != 1 || l[0].Pins != 2 {
+		t.Fatalf("a dismissed status pin leaves at once, with nothing queued: %+v", l)
 	}
 
 	text, answers, err := s.Flush(board)
 	ok(t, err)
-	if len(answers) != 2 || answers[0].Pin != p1 || answers[0].Label != "A" || answers[1].Pin != p3 {
+	if len(answers) != 1 || answers[0].Pin != p1 || answers[0].Label != "A" {
 		t.Fatalf("answers: %+v", answers)
 	}
-	want := "Pinboard answers (2), board " + board + ":\n\n" +
-		"p1 decision \"Which one?\": answer\nOption: A\n> A, keep it simple\n\n" +
-		"p3 status \"3/5 green\": dismiss\n"
+	want := "Pinboard answers (1), board " + board + ":\n\n" +
+		"p1 decision \"Which one?\": answer\nOption: A\n> A, keep it simple\n"
 	if text != want {
 		t.Fatalf("flush text:\n%s\nwant:\n%s", text, want)
 	}
@@ -206,7 +205,7 @@ func TestRephraseWithDraft(t *testing.T) {
 	// The user starts typing against the old wording
 	ok(t, s.PutDraft(board, p, Reply{Text: "Half typed", Choice: "a"}))
 
-	rev, stale, err := s.UpdatePin(me, p, fields(t, map[string]any{"summary": "Clear question"}))
+	rev, stale, _, err := s.UpdatePin(me, p, fields(t, map[string]any{"summary": "Clear question"}))
 	ok(t, err)
 	if rev != 2 || !stale {
 		t.Fatalf("rev %d stale %v", rev, stale)
@@ -235,7 +234,7 @@ func TestQueuedAnswerSurvivesUpdate(t *testing.T) {
 	s, _ := open(t)
 	board, p := pin(t, s, me, KindApproval, Content{Summary: "Bind it", Attachments: []Attachment{{Name: "d", Type: "diff", Content: "+x"}}})
 	ok(t, s.PutAnswer(board, p, Reply{Action: "approve"}))
-	_, stale, err := s.UpdatePin(me, p, fields(t, map[string]any{"detail": "more"}))
+	_, stale, _, err := s.UpdatePin(me, p, fields(t, map[string]any{"detail": "more"}))
 	ok(t, err)
 	if !stale {
 		t.Fatal("queued answer under an update is stale")
@@ -251,14 +250,14 @@ func TestStatusUpdateIsNotHighlighted(t *testing.T) {
 	s, _ := open(t)
 	board, p := pin(t, s, me, KindStatus, Content{Summary: "1/5"})
 	for i := 0; i < 3; i++ {
-		_, _, err := s.UpdatePin(me, p, fields(t, map[string]any{"summary": "more"}))
+		_, _, _, err := s.UpdatePin(me, p, fields(t, map[string]any{"summary": "more"}))
 		ok(t, err)
 	}
 	q := must(s.Get(board)).Pins[0]
 	if q.Revision != 4 || q.Changed {
 		t.Fatalf("status: %+v", q)
 	}
-	_, _, err := s.UpdatePin(me, p, fields(t, map[string]any{"options": []Option{{ID: "a", Label: "A"}}}))
+	_, _, _, err := s.UpdatePin(me, p, fields(t, map[string]any{"options": []Option{{ID: "a", Label: "A"}}}))
 	refused(t, err, "options: a status pin doesn't take")
 }
 
@@ -272,7 +271,7 @@ func TestCriticalRules(t *testing.T) {
 	if len(must(s.Get(board)).Pins) != 2 {
 		t.Fatal("a refused remove must change nothing")
 	}
-	_, _, err = s.UpdatePin(me, crit, fields(t, map[string]any{"summary": "never mind"}))
+	_, _, _, err = s.UpdatePin(me, crit, fields(t, map[string]any{"summary": "never mind"}))
 	refused(t, err, "critical")
 	refused(t, s.PutAnswer(board, crit, Reply{Action: "dismiss"}), "acknowledge")
 
@@ -546,7 +545,7 @@ func TestMultipleChoices(t *testing.T) {
 
 	// an update that takes an option away drops it from the draft
 	ok(t, s.PutDraft(board, multi, Reply{Choices: []string{"a", "c"}}))
-	must3(s.UpdatePin(me, multi, fields(t, map[string]any{"options": three[:2]})))
+	must4(s.UpdatePin(me, multi, fields(t, map[string]any{"options": three[:2]})))
 	if d := must(s.Get(board)).Pins[0].Draft; len(d.Choices) != 1 || d.Choices[0] != "a" {
 		t.Fatalf("draft choices after update: %+v", d)
 	}
@@ -562,7 +561,7 @@ func TestMultipleChoices(t *testing.T) {
 	}
 }
 
-func must3[A, B any](a A, b B, err error) {
+func must4[A, B, C any](a A, b B, c C, err error) {
 	if err != nil {
 		panic(err)
 	}
@@ -582,13 +581,13 @@ func TestBadges(t *testing.T) {
 
 	// a badge keeps the pin in its place; pin_update changes it, an empty one takes it off
 	_, p2 := pin(t, s, me, KindDecision, decision("R"))
-	_, _, err = s.UpdatePin(me, p, fields(t, map[string]any{"badge": "later"}))
+	_, _, _, err = s.UpdatePin(me, p, fields(t, map[string]any{"badge": "later"}))
 	ok(t, err)
 	b := must(s.Get(board))
 	if got := pinIDs(b); got[0] != p || got[2] != p2 || b.Pins[0].Badge != "later" || b.Pins[0].Previous.Badge != "blocker" {
 		t.Fatalf("after update: %v, %+v", got, b.Pins[0])
 	}
-	_, _, err = s.UpdatePin(me, p, fields(t, map[string]any{"badge": ""}))
+	_, _, _, err = s.UpdatePin(me, p, fields(t, map[string]any{"badge": ""}))
 	ok(t, err)
 	if b := must(s.Get(board)); b.Pins[0].Badge != "" {
 		t.Fatalf("badge not cleared: %+v", b.Pins[0])
@@ -641,11 +640,11 @@ func TestListUnseen(t *testing.T) {
 		t.Fatalf("seen and answered: %d", n)
 	}
 	// an update of a status pin counts for nothing, one of an ask counts again
-	must3(s.UpdatePin(me, st, fields(t, map[string]any{"summary": "2/5"})))
+	must4(s.UpdatePin(me, st, fields(t, map[string]any{"summary": "2/5"})))
 	if n := unseen(); n != 0 {
 		t.Fatalf("status update: %d", n)
 	}
-	must3(s.UpdatePin(me, p1, fields(t, map[string]any{"summary": "One, clearer"})))
+	must4(s.UpdatePin(me, p1, fields(t, map[string]any{"summary": "One, clearer"})))
 	if n := unseen(); n != 1 {
 		t.Fatalf("changed pin: %d", n)
 	}
@@ -754,5 +753,65 @@ func TestAnswerFileSectionsAndDelete(t *testing.T) {
 	ok(t, s.Delete(board))
 	if _, err := os.Stat(filepath.Join(dir, "answers", board)); !os.IsNotExist(err) {
 		t.Fatalf("files of a deleted board stay: %v", err)
+	}
+}
+
+func TestStatusDismiss(t *testing.T) {
+	s, _ := open(t)
+	board, st := pin(t, s, me, KindStatus, Content{Summary: "3/5 green", Detail: "unit"})
+	_, q := pin(t, s, me, KindDecision, decision("Q"))
+	ok(t, s.PutAnswer(board, st, Reply{Action: "dismiss", Text: "seen it"}))
+	b := must(s.Get(board))
+	if got := pinIDs(b); len(got) != 1 || got[0] != q {
+		t.Fatalf("a dismissed status pin leaves the board at once: %v", got)
+	}
+	if l := s.List(); l[0].Queued != 0 {
+		t.Fatalf("a status dismiss queues nothing: %+v", l)
+	}
+	if text, _, _ := s.Flush(board); text != "" {
+		t.Fatalf("nothing to flush: %q", text)
+	}
+	refused(t, s.DeleteAnswer(board, st), "no pin")
+
+	// pin_update pins it again as a fresh status, with the content it had plus the update
+	rev, stale, repinned, err := s.UpdatePin(me, st, fields(t, map[string]any{"summary": "4/5 green"}))
+	ok(t, err)
+	if rev != 2 || stale || !repinned {
+		t.Fatalf("rev %d stale %v repinned %v", rev, stale, repinned)
+	}
+	b = must(s.Get(board))
+	if got := pinIDs(b); len(got) != 2 || got[0] != st {
+		t.Fatalf("repinned in its place by ID: %v", got)
+	}
+	p := b.Pins[0]
+	if p.ID != st || p.Summary != "4/5 green" || p.Detail != "unit" || p.Previous != nil || p.Answer != nil || p.Changed || p.Unseen {
+		t.Fatalf("repinned: %+v", p)
+	}
+	if len(b.Dismissed) != 0 {
+		t.Fatalf("repinned pin should leave the dismissed list: %v", b.Dismissed)
+	}
+	_, _, repinned, err = s.UpdatePin(me, st, fields(t, map[string]any{"summary": "5/5 green"}))
+	ok(t, err)
+	if repinned {
+		t.Fatal("an update of a pin on the board is no repin")
+	}
+
+	// pin_remove of a dismissed status pin forgets it
+	ok(t, s.PutAnswer(board, st, Reply{Action: "dismiss"}))
+	removed, _, missing, err := s.RemovePins(me, []string{st}, "done")
+	ok(t, err)
+	if len(removed) != 1 || len(missing) != 0 {
+		t.Fatalf("removed %v missing %v", removed, missing)
+	}
+	_, _, _, err = s.UpdatePin(me, st, fields(t, map[string]any{"summary": "x"}))
+	refused(t, err, "no pin")
+
+	// the board keeps the latest DismissedMax
+	for i := 0; i < DismissedMax+3; i++ {
+		_, p := pin(t, s, me, KindStatus, Content{Summary: "s"})
+		ok(t, s.PutAnswer(board, p, Reply{Action: "dismiss"}))
+	}
+	if n := len(must(s.Get(board)).Dismissed); n != DismissedMax {
+		t.Fatalf("dismissed kept: %d", n)
 	}
 }
