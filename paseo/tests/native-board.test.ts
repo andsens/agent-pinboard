@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { editedDraft, reconcileDrafts, toReport } from "../client/board/drafts";
 import { hasGhosts, withGhosts } from "../client/board/ghosts";
-import { inView } from "../client/board/seen";
+import { inFront, inView } from "../client/board/seen";
+import { setTooltip } from "../client/board/tooltip";
 import { BoardFeed } from "../server/board-feed";
 import { getAttachment, getBoard, isBoard, markSeen, putAnswer, putDraft } from "../server/core-api";
-import { sections } from "../shared/board/logic";
-import { fieldPlaceholder, iconRow, pressAction, showField } from "../shared/board/pin-ui";
+import { canSend, sections } from "../shared/board/logic";
+import { fieldPlaceholder, iconRow, pressAction, showField, unknownKind } from "../shared/board/pin-ui";
 import type { Board, Pin } from "../shared/board/types";
 
 const BASE = "http://127.0.0.1:4000/";
@@ -176,6 +177,26 @@ describe("seen", () => {
     expect(toReport(pin("p1", { changed: true }))).toBe(true);
     expect(toReport(pin("p1"))).toBe(false);
   });
+
+  it("counts the board as in front only while the app is active and its window has focus", () => {
+    expect(inFront("active", { hasFocus: () => true })).toBe(true);
+    // a visible window beside the one in use
+    expect(inFront("active", { hasFocus: () => false })).toBe(false);
+    expect(inFront("background", { hasFocus: () => true })).toBe(false);
+    // a phone app has no window
+    expect(inFront("active", undefined)).toBe(true);
+    expect(inFront("inactive", undefined)).toBe(false);
+  });
+});
+
+describe("tooltips", () => {
+  it("puts the label on a DOM node as its title, and leaves a native element alone", () => {
+    const attrs = new Map<string, string>();
+    setTooltip({ setAttribute: (k: string, v: string) => attrs.set(k, v) }, "Done · Enter");
+    expect(attrs.get("title")).toBe("Done · Enter");
+    expect(() => setTooltip({ measure() {} }, "Done")).not.toThrow();
+    expect(() => setTooltip(null, "Done")).not.toThrow();
+  });
 });
 
 describe("drafts", () => {
@@ -227,6 +248,16 @@ describe("shared pin UI", () => {
     expect(showField(pin("p1", { kind: "critical" }), undefined, false)).toBe(false);
     expect(showField(pin("p1", { kind: "critical" }), undefined, true)).toBe(true);
     expect(fieldPlaceholder(pin("p1", { options: [{ id: "a", label: "A" }] }))).toBe("Other answer");
+  });
+
+  it("shows a pin of a kind it doesn't know without actions", () => {
+    const p = pin("p1", { kind: "note" as never });
+    expect(sections([p]).main).toEqual([p]);
+    expect(iconRow(p, undefined, false)).toEqual([]);
+    expect(canSend(p, "answer", { revision: 1, text: "x" })).toBe("a note pin takes no answer");
+    expect(showField(p, undefined, false)).toBe(false);
+    expect(unknownKind(p)).toBe('A "note" pin. This version of the board doesn\'t know the kind and can\'t answer it.');
+    expect(unknownKind(pin("p1"))).toBeNull();
   });
 
   it("puts critical pins on top and status newest first at the bottom", () => {

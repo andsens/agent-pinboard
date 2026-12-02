@@ -10,3 +10,18 @@ export function inView(pin: { y: number; height: number }, viewport: { scrollY: 
   const bottom = Math.min(pin.y + pin.height, viewport.scrollY + viewport.height);
   return Math.max(0, bottom - top) >= Math.min(pin.height, viewport.height) * SEEN_SHARE;
 }
+
+/** The browser window, where the client has one (Paseo on desktop and in a browser). */
+export const win = globalThis as {
+  document?: { hasFocus?(): boolean };
+  addEventListener?(type: string, listener: () => void): void;
+  removeEventListener?(type: string, listener: () => void): void;
+};
+
+/**
+ * Whether the user has the board in front of them (contract section 4): the app is active and, where there is a
+ * window, the window has focus. A window that shows beside the one in use doesn't count.
+ */
+export function inFront(appState: string | null | undefined, doc: { hasFocus?(): boolean } | undefined = win.document): boolean {
+  return (appState === "active" || appState == null) && (doc?.hasFocus?.() ?? true);
+}

@@ -16,7 +16,7 @@ beads-graph plugin.
 | `server/labels.ts` | Mirroring board owners onto the label `pinboard.board`; a label set by hand is a transfer |
 | `server/agents.ts` | Watching the agents of the daemon and their status, for the mirror and delivery |
 | `server/deliver.ts` | Implicit Go: the queue of a board to its owner once the owner is idle and the board quiet for 3 seconds; flush, send, unflush on a failed send |
-| `server/default-binary.ts`, `server/default-paseo.ts` | The core binary and the last-resort paseo CLI; a Nix package replaces them with store paths |
+| `server/default-binary.ts`, `server/default-paseo.ts` | The core binary, which the Nix package replaces with a store path, and the last-resort paseo CLI, `paseo` on the PATH |
 | `server/paseo-cli.ts` | Finding the paseo CLI of the Paseo app the daemon runs from; the backoff of failed label writes |
 | `client/links.ts` | What a press on a link of a pin does: open an agent, open a URL outside, or copy the target |
 | `client/board-panel.tsx` | The agent panel `board`: the board of that agent, drawn natively |

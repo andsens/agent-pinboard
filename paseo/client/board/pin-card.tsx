@@ -23,7 +23,6 @@ import {
   isMulti,
   leadIn,
   picked,
-  queuedLine,
   tickDraft,
 } from "../../shared/board/logic";
 import {
@@ -36,10 +35,12 @@ import {
   outputPlaceholder,
   pressAction,
   showField,
+  unknownKind,
 } from "../../shared/board/pin-ui";
 import type { Action, Attachment, Draft, Link, Pin, Wording } from "../../shared/board/types";
 import { attachmentRpc } from "../../shared/contracts";
 import { type Palette, kindColor } from "./colors";
+import { setTooltip } from "./tooltip";
 import type { BoardActions } from "./use-board";
 
 /** What a pin needs from the board around it. */
@@ -49,6 +50,8 @@ export interface PinEnv {
   web: boolean;
   board: string;
   actions: BoardActions;
+  /** Tells the board of a key in a field: an interaction, which keeps pins that left in place a while longer. */
+  touch(): void;
   openLink(link: Link): void;
   /** Shows an agent in Paseo; undefined where the client can't. */
   openAgent?: (agentId: string) => void;
@@ -90,6 +93,7 @@ function IconButton({
 }) {
   return (
     <Pressable
+      ref={(node) => setTooltip(node, label)}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: !!disabled }}
@@ -141,6 +145,7 @@ function Field({
   const [height, setHeight] = useState(0);
   const line = BASE * 1.4;
   const onKeyPress = (e: NativeSyntheticEvent<TextInputKeyPressEventData>) => {
+    env.touch();
     // The same keys in every field, as in the chat box: Enter sends, Shift+Enter a new line (the user, 2026-12-02).
     // Only where there is a keyboard with Shift: on a phone, Enter is a new line and the icons send.
     if (!env.web) return;
@@ -160,7 +165,10 @@ function Field({
       maxLength={cap}
       editable={!readOnly}
       multiline
-      onChangeText={onChange}
+      onChangeText={(text) => {
+        env.touch();
+        onChange(text);
+      }}
       onKeyPress={onKeyPress}
       onContentSizeChange={(e) => setHeight(e.nativeEvent.contentSize.height)}
       style={{
@@ -344,6 +352,7 @@ export function PinCard({
   const d = actions.draft(pin);
   const queued = !!pin.answer;
   const status = pin.kind === "status";
+  const unknown = unknownKind(pin);
   const edge = pin.changed ? p.changed : kindColor(pin.kind, p);
   const row = iconRow(pin, d, flag("note"), env.web ? " · Enter" : "");
 
@@ -619,6 +628,7 @@ export function PinCard({
             </View>
           ) : null,
         )}
+        {unknown ? <Text style={{ color: p.muted, fontSize: BASE - 1, marginTop: 4 }}>{unknown}</Text> : null}
         {pin.rephrase ? (
           <Text style={{ color: p.changed, fontSize: BASE - 1, marginTop: 4 }}>
             {`Rephrase asked${pin.rephrase.note ? `: “${pin.rephrase.note}”` : ""}. Waiting for the new wording.`}
@@ -650,16 +660,6 @@ export function PinCard({
         </View>
       ) : null}
     </View>
-  );
-}
-
-/** What is queued on a free-form pin, in one line. */
-function QueuedLine({ pin, p }: { pin: Pin; p: Palette }) {
-  return (
-    <Text style={{ marginTop: 4, color: p.text, fontSize: BASE - 1 }}>
-      <Text style={{ fontWeight: "600", color: p.surface, backgroundColor: p.queued }}>{" Queued "}</Text>
-      {` ${queuedLine(pin, pin.answer!)}`}
-    </Text>
   );
 }
 

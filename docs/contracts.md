@@ -539,7 +539,8 @@ follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.
   `shared/board/` (`types.ts`, `logic.ts`, `pin-ui.ts`), of which the plugin keeps a generated copy in
   `paseo/shared/board/` (Paseo compiles only files inside the plugin; a test fails while the copy is behind). The critical region folds on a press of its
   heading. Enter sends from a field only where a client has a keyboard with Shift (Paseo on desktop and in a browser);
-  on a phone the icons send. An image attachment that can't be drawn says so in one line.
+  on a phone the icons send. The tooltips of the icons show only on desktop and in a browser, as the title of each icon:
+  React Native has no tooltip, so a phone shows none. An image attachment that can't be drawn says so in one line.
 - **Delivery** (implicit Go): the bridge follows the status of every agent (the agent list of the
   daemon) and the boards. A board with queued answers goes to its owner when the owner is `idle` and the board has had
   no answer change for 3 seconds: the newest `answeredAt` of the board list, or a change of `queued` (a take-back)

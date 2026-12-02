@@ -1,9 +1,10 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { EventEmitter } from "node:events";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { CoreServer, type Launch, baseOf, launchOf, listenAddr, listeningUrl, mcpUrl, serveArgs } from "../server/core";
+import { describe, expect, it, vi } from "vitest";
+import { CoreServer, type Launch, baseOf, launchOf, listenAddr, listeningUrl, mcpUrl, serveArgs, stopChild } from "../server/core";
 
 const spawnIt = ({ command, args }: Launch) => spawn(command, args, { stdio: "pipe" }) as ChildProcessWithoutNullStreams;
 const terminate = async (child: ChildProcessWithoutNullStreams) => {
@@ -33,6 +34,14 @@ describe("serve arguments and URLs", () => {
       "--state",
       "/s",
     ]);
+  });
+  it("expands a leading ~ in the Binary and State settings", () => {
+    const home = homedir();
+    expect(serveArgs({ binary: "", state: " ~/boards " }).slice(-2)).toEqual(["--state", join(home, "boards")]);
+    expect(serveArgs({ binary: "", state: "~" }).at(-1)).toBe(home);
+    expect(serveArgs({ binary: "", state: "~other/boards" }).at(-1)).toBe("~other/boards");
+    expect(launchOf({ binary: "~/bin/pinboard", state: "" }, "/nix/pb", "/tmp/pb").command).toBe(join(home, "bin", "pinboard"));
+    expect(launchOf({ binary: "~/bin/pinboard", state: "", checkout: "/src/pb" }, "/nix/pb", "/tmp/pb").command).toBe(join(home, "bin", "pinboard"));
   });
   it("reads the Port setting", () => {
     expect(listenAddr(undefined)).toBe("127.0.0.1:48790");
@@ -126,5 +135,39 @@ describe("CoreServer", () => {
     expect(core["running"]).toBeNull();
     expect(await core.url({ binary: bin, state: "" })).toBe("http://127.0.0.1:3333");
     await core.stop();
+  });
+});
+
+describe("stopChild", () => {
+  it("stops a grouped core on Windows through terminate, which has no process groups to signal", async () => {
+    const child = Object.assign(new EventEmitter(), { pid: 4242, exitCode: null, signalCode: null }) as unknown as ChildProcessWithoutNullStreams;
+    const stop = vi.fn(async () => {});
+    const kill = vi.spyOn(process, "kill").mockImplementation(() => {
+      throw new Error("ESRCH");
+    });
+    try {
+      await stopChild(child, true, stop, "win32");
+      expect(kill).not.toHaveBeenCalled();
+    } finally {
+      kill.mockRestore();
+    }
+    expect(stop).toHaveBeenCalledWith(child);
+  });
+
+  it("stops a grouped core elsewhere with what it started, by its process group", async () => {
+    const child = spawn("sh", ["-c", "sleep 30 & echo $!; wait"], { stdio: "pipe", detached: true }) as ChildProcessWithoutNullStreams;
+    const inner = Number(await new Promise<string>((resolve) => child.stdout.once("data", (d) => resolve(String(d)))));
+    const stop = vi.fn(async () => {});
+    await stopChild(child, true, stop);
+    expect(child.signalCode).toBe("SIGTERM");
+    expect(stop).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(() => process.kill(inner, 0)).toThrow());
+  });
+
+  it("stops any other core through terminate", async () => {
+    const child = Object.assign(new EventEmitter(), { pid: 4242, exitCode: null, signalCode: null }) as unknown as ChildProcessWithoutNullStreams;
+    const stop = vi.fn(async () => {});
+    await stopChild(child, false, stop);
+    expect(stop).toHaveBeenCalledWith(child);
   });
 });

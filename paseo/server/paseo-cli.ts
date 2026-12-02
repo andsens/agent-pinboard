@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 export interface PaseoCliSources {
   /** The Paseo CLI setting. */
   setting: string;
-  /** `server/default-paseo.ts`: `paseo`, or a path a Nix package put there. */
+  /** `server/default-paseo.ts`: `paseo`, a name on the PATH of the daemon. */
   fallback: string;
   /** `PASEO_CLI` of the daemon environment: the CLI of the Paseo app the daemon runs from, which the app sets. */
   env: string | undefined;
@@ -20,7 +20,7 @@ const BESIDE_APP = join("packages", "cli", "bin", "paseo");
 /**
  * The paseo CLI to run: the setting when set; else the one the Paseo app names in `PASEO_CLI`; else the CLI in the
  * app tree the plugin process runs from (`<app>/packages/cli/bin/paseo`, found by walking up from the script); else
- * the fallback (`paseo` on the PATH, or the path a Nix package gave).
+ * the fallback (`paseo` on the PATH).
  */
 export function findPaseoCli(sources: PaseoCliSources): string {
   const setting = sources.setting.trim();

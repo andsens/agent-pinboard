@@ -1,7 +1,7 @@
 // What a pin shows and offers, without drawing it: which text field it has, its placeholder, and the icon actions
 // in their order with their labels (docs/contracts.md section 7). Shared by the native board of the Paseo plugin
 // (paseo/shared/board holds the copy).
-import { ACTION_LABEL, ACTIONS, canSend, isMulti, QUEUED_LABEL, queuedLine } from "./logic";
+import { ACTION_LABEL, actionsOf, canSend, isMulti, QUEUED_LABEL, queuedLine } from "./logic";
 import type { Action, Draft, Kind, Pin } from "./types";
 
 /** The icons of the pin actions. Each surface maps them to its own glyphs. */
@@ -56,6 +56,11 @@ export function outputPlaceholder(pin: Pin): string {
   return pin.warning ? `Paste the output here · ${pin.warning}` : "Paste the output here";
 }
 
+/** What a pin of a kind this board doesn't know says in place of actions (a newer core may send one); else null. */
+export function unknownKind(pin: Pin): string | null {
+  return actionsOf(pin.kind).length ? null : `A "${pin.kind}" pin. This version of the board doesn't know the kind and can't answer it.`;
+}
+
 /** One entry of the icon row of a pin, left to right. */
 export type IconEntry =
   /** What a queued action other than an answer was (Dismissed, Approved…), in place of the action icons. */
@@ -85,12 +90,12 @@ export function iconRow(pin: Pin, d: Draft | undefined, noteOpen: boolean, short
   const text = !!d?.text?.trim();
   // A task and an approval have their own reply icon, which opens the field when it is empty, so a note icon beside it
   // would do the same (the user, 2026-12-02).
-  if (!NO_FIELD.has(pin.kind) && !FIELD_SHOWN.has(pin.kind) && pin.kind !== "task" && pin.kind !== "approval") {
+  if (pin.kind === "critical") {
     const open = showField(pin, d, noteOpen);
     // A critical pin takes no answer of its own: its reply goes with the dismiss (the user, 2026-12-02).
     row.push({ kind: "note", icon: "reply", label: open ? "Close the reply" : "Reply (goes with dismiss)", pressed: open });
   }
-  for (const action of ACTIONS[pin.kind]) {
+  for (const action of actionsOf(pin.kind)) {
     // On a decision or question the check sends the typed text (an option click queues at once), or the ticked set on
     // a pin with `multiple`.
     const why = canSend(pin, action, d);

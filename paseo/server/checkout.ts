@@ -1,15 +1,13 @@
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
+import { expandHome } from "./core";
 
 /** The Go module of the core, which marks the root of a Pinboard checkout. */
 const MODULE = "module github.com/andsens/pinboard";
 
 /** The home of the Paseo daemon, as Paseo resolves it: `$PASEO_HOME`, else `~/.paseo`. */
 export function paseoHome(env: NodeJS.ProcessEnv = process.env): string {
-  const raw = env.PASEO_HOME ?? "~/.paseo";
-  if (raw === "~") return homedir();
-  return resolve(raw.startsWith("~/") ? join(homedir(), raw.slice(2)) : raw);
+  return resolve(expandHome(env.PASEO_HOME ?? "~/.paseo"));
 }
 
 type ReadText = (path: string) => Promise<string>;

@@ -13,7 +13,7 @@ import { BoardFeed } from "./server/board-feed";
 import { followBoards } from "./server/boards";
 import { getAttachment, getBoard, markSeen, putAnswer, putDraft } from "./server/core-api";
 import { findSource } from "./server/checkout";
-import { CoreServer, baseOf, mcpUrl } from "./server/core";
+import { CoreServer, baseOf, mcpUrl, stopChild } from "./server/core";
 import { DEFAULT_BINARY } from "./server/default-binary";
 import { DEFAULT_PASEO } from "./server/default-paseo";
 import { Delivery, deliverBoard } from "./server/deliver";
@@ -69,20 +69,7 @@ export default function contribute(server: PluginServerContext) {
       if (group) grouped.add(child);
       return child;
     },
-    async (child) => {
-      if (grouped.has(child) && child.pid) {
-        try {
-          process.kill(-child.pid, "SIGTERM");
-        } catch {
-          // already gone
-        }
-        if (child.exitCode === null && child.signalCode === null) {
-          await new Promise<void>((resolve) => child.once("close", () => resolve()));
-        }
-        return;
-      }
-      await terminateProcess(child, "SIGTERM");
-    },
+    (child) => stopChild(child, grouped.has(child), (c) => terminateProcess(c, "SIGTERM")),
     log,
     DEFAULT_BINARY,
     join(tmpdir(), "pinboard-dev", "pinboard"),

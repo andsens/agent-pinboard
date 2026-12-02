@@ -109,7 +109,12 @@
         "options": [
           { "id": "keep", "label": "Keep" },
           { "id": "hide", "label": "Hide" }
-        ]
+        ],
+        "source": {
+          "agent": "a90f12c4-77de-4b3a-9e05-31c8d6f0b2e9",
+          "name": "Board view worker",
+          "transcript": "a90f12c4-77de-4b3a-9e05-31c8d6f0b2e9"
+        }
       },
       "changed": true,
       "options": [

@@ -4,7 +4,6 @@
 export type Kind = "decision" | "critical" | "status" | "approval" | "task" | "question";
 export type Action = "answer" | "acknowledge" | "dismiss" | "approve" | "reject" | "done" | "rephrase";
 export type LinkKind = "issue" | "commit" | "file" | "message" | "transcript" | "url";
-export type ThemeMode = "light" | "dark";
 /** Set by the agent on a decision or question. */
 export type Badge = "blocker" | "default" | "later";
 
@@ -46,8 +45,6 @@ export interface Draft {
 /** What the user sent, queued until it is delivered or taken (section 4). */
 export interface Answer extends Draft {
   action: Action;
-  /** The label of the chosen option, where the core gives it. */
-  label?: string;
   at?: string;
 }
 
@@ -96,13 +93,4 @@ export interface Board {
   flushedAt?: string;
   lastPin?: number;
   pins: Pin[];
-}
-
-export interface BoardSummary {
-  id: string;
-  owner?: string;
-  name?: string;
-  pins: number;
-  queued: number;
-  updatedAt: string;
 }

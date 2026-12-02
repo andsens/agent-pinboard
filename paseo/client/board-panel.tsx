@@ -84,7 +84,7 @@ function LoadedPanel({ theme, layout, navigation, params }: PluginAgentPanelProp
       />
     );
   }
-  const env: PinEnv = {
+  const env: Omit<PinEnv, "touch"> = {
     p,
     web: layout.platform === "web",
     board: feed.board.id,

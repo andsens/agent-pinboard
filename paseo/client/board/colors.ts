@@ -18,12 +18,10 @@ export function palette(theme: Theme) {
   return {
     bg: c.surface0,
     surface: c.surface1,
-    field: c.surface2,
     border: c.border,
     text: c.foreground,
     muted: c.foregroundMuted,
     accent: c.accent,
-    accentText: c.accentForeground,
     queued: c.statusSuccess,
     changed: c.statusWarning,
     changedBg: withAlpha(c.statusWarning, 0.12),
@@ -50,6 +48,8 @@ export function kindColor(kind: Kind, p: Palette): string {
     case "task":
       return "#ea580c";
     case "status":
+    // a kind of a newer core
+    default:
       return p.muted;
   }
 }

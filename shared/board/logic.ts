@@ -80,12 +80,13 @@ export function shownDraft(pin: Pin): Draft | undefined {
 
 /**
  * The draft after a tick on option `id` of a pin with `multiple`: the draft with the new picks, without `choices`
- * once nothing is ticked. A tick queues nothing; the check icon or Enter sends the set. Undefined past `maxChoices`.
+ * once nothing is ticked, at the revision of the pin as shown (a tick is an edit). A tick queues nothing; the check
+ * icon or Enter sends the set. Undefined past `maxChoices`.
  */
 export function tickDraft(pin: Pin, d: Draft | undefined, id: string): Draft | undefined {
   const next = togglePick(pin, d, id);
   if (!next) return undefined;
-  const out: Draft = { ...(d ?? {}), revision: d?.revision ?? pin.revision };
+  const out: Draft = { ...(d ?? {}), revision: pin.revision };
   if (next.length) out.choices = next;
   else delete out.choices;
   return out;
@@ -135,8 +136,13 @@ export const QUEUED_LABEL: Record<Action, string> = {
 export const TEXT_CAP = 4000;
 export const OUTPUT_CAP = 16000;
 
+/** The actions of a kind; none for a kind this board doesn't know (a newer core may send one). */
+export function actionsOf(kind: Kind): Action[] {
+  return (ACTIONS as Partial<Record<string, Action[]>>)[kind] ?? [];
+}
+
 export function allows(kind: Kind, action: Action): boolean {
-  return ACTIONS[kind].includes(action);
+  return actionsOf(kind).includes(action);
 }
 
 /** A draft or answer written against an earlier revision of the pin (section 4). */
@@ -200,7 +206,7 @@ export function queuedLine(pin: Pin, a: Answer, withOption = true): string {
   if (withOption) {
     // Without it the marked options say it.
     const label = (id: string) => (pin.options?.find((o) => o.id === id) ?? pin.previous?.options?.find((o) => o.id === id))?.label;
-    if (a.choice) parts.push(label(a.choice) ?? a.label ?? a.choice);
+    if (a.choice) parts.push(label(a.choice) ?? a.choice);
     for (const id of a.choices ?? []) parts.push(label(id) ?? id);
   }
   if (a.text) parts.push(short(a.text, 120));

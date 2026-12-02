@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "vitest";
 import { ago, answerFrom, badgeOf, canSend, draftEmpty, isBehind, isMulti, leadIn, picked, queuedCount, queuedLine, sections, shownDraft, tickDraft, togglePick, waitingCount } from "../shared/board/logic";
+import { unknownKind } from "../shared/board/pin-ui";
 import type { Board, Pin } from "../shared/board/types";
 
 const board = JSON.parse(readFileSync(new URL("../../docs/fixtures/board.json", import.meta.url), "utf8")) as Board;
@@ -87,7 +88,12 @@ test("empty drafts", () => {
 });
 
 test("every pin in the fixture is a known kind with its fields", () => {
-  for (const p of board.pins as Pin[]) assert.ok(p.id && p.kind && p.summary && p.revision >= 1, p.id);
+  for (const p of board.pins as Pin[]) {
+    assert.ok(p.id && p.kind && p.summary && p.revision >= 1, p.id);
+    assert.equal(unknownKind(p), null, p.id);
+    // The core refuses a question without a source and keeps the source in the earlier wording.
+    if (p.kind === "question") assert.ok(p.source?.agent && (!p.previous || p.previous.source?.agent), p.id);
+  }
 });
 
 test("multiple choice: ticks in option order up to maxChoices, sent as choices", () => {
@@ -128,6 +134,9 @@ test("multiple choice: a tick changes the draft only, the check icon sends it", 
   const queued = { ...m, draft: undefined, answer: { revision: 1, action: "answer" as const, choices: ["vet"], text: "ok" } };
   assert.deepEqual(shownDraft(queued), { revision: 1, choices: ["vet"], text: "ok" });
   assert.deepEqual(shownDraft(pin("p1")), pin("p1").draft);
+  // A tick is an edit: the changed set takes the revision of the pin as shown, also on a queued pin reworded since.
+  const reworded = { ...queued, revision: 3, answer: { ...queued.answer, revision: 2 } };
+  assert.deepEqual(tickDraft(reworded, shownDraft(reworded), "test"), { revision: 3, choices: ["vet", "test"], text: "ok" });
 });
 
 test("badges show on decisions and questions only, with known values", () => {

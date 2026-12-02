@@ -67,7 +67,6 @@ const DraftSchema = z.object({
   choices: z.array(z.string()).optional(),
   text: z.string().optional(),
   output: z.string().optional(),
-  value: z.unknown().optional(),
 });
 const AnswerSchema = DraftSchema.extend({
   action: z.enum(["answer", "acknowledge", "dismiss", "approve", "reject", "done", "rephrase"]),

@@ -1,4 +1,6 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 /** How long the core may take to print its `listening` line. */
@@ -14,14 +16,19 @@ const STDERR_TAIL = 2_000;
 export const DEFAULT_PORT = 48790;
 
 export interface ServeConfig {
-  /** The pinboard binary: a path, or a name on PATH; empty for the default. */
+  /** The pinboard binary: a path (a leading `~` is the home directory), or a name on PATH; empty for the default. */
   binary: string;
-  /** `--state`; empty for the default of the core. */
+  /** `--state` (a leading `~` is the home directory); empty for the default of the core. */
   state: string;
   /** A Pinboard checkout to build and run a dev core from, for the dev plugin; empty or left out for the plugin core. */
   checkout?: string;
   /** The Port setting: empty for `DEFAULT_PORT`, `0` for a free port the core picks. */
   port?: string;
+}
+
+/** A path with a leading `~` or `~/` as the home directory; no shell expands it for a setting or a variable. */
+export function expandHome(path: string): string {
+  return path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
 }
 
 /** The `--listen` address of a Port setting; throws on a value that is no port. */
@@ -45,9 +52,30 @@ export interface Launch {
 export type Spawn = (launch: Launch) => ChildProcessWithoutNullStreams;
 export type Terminate = (child: ChildProcessWithoutNullStreams) => Promise<void>;
 
+/**
+ * Stops a core. One in a process group of its own goes by the group, so what it started goes too. Windows has no
+ * process groups to signal: there, and for any other core, `terminate` stops it.
+ */
+export async function stopChild(
+  child: ChildProcessWithoutNullStreams,
+  group: boolean,
+  terminate: Terminate,
+  platform: NodeJS.Platform = process.platform,
+): Promise<void> {
+  if (!group || !child.pid || platform === "win32") return terminate(child);
+  try {
+    process.kill(-child.pid, "SIGTERM");
+  } catch {
+    // already gone
+  }
+  if (child.exitCode === null && child.signalCode === null) {
+    await new Promise<void>((resolve) => child.once("close", () => resolve()));
+  }
+}
+
 /** The arguments of `pinboard serve` for a configuration (contract section 7). */
 export function serveArgs(config: ServeConfig): string[] {
-  const state = config.state.trim();
+  const state = expandHome(config.state.trim());
   return ["serve", "--listen", listenAddr(config.port), ...(state ? ["--state", state] : [])];
 }
 
@@ -60,7 +88,7 @@ export function serveArgs(config: ServeConfig): string[] {
 export function launchOf(config: ServeConfig, defaultBinary: string, devBinary: string): Launch {
   const args = serveArgs(config);
   const checkout = config.checkout?.trim();
-  const binary = config.binary.trim();
+  const binary = expandHome(config.binary.trim());
   if (!checkout) return { command: binary || defaultBinary, args, group: false };
   if (binary) return { command: binary, args, cwd: checkout, group: true };
   return {

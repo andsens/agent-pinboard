@@ -3,10 +3,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState, type LayoutChangeEvent, Pressable, Text, View } from "react-native";
 import { type Section, boardTitle, queuedCount, sections, waitingCount } from "../../shared/board/logic";
 import type { Board, Pin } from "../../shared/board/types";
-import type { Palette } from "./colors";
 import { type Shown, hasGhosts, withGhosts } from "./ghosts";
 import { PinCard, type PinEnv } from "./pin-card";
-import { SEEN_DELAY_MS, inView } from "./seen";
+import { SEEN_DELAY_MS, inFront, inView, win } from "./seen";
 import { toReport } from "./drafts";
 
 /** How long a pin that left the board stays in place after the last interaction (contract section 7). */
@@ -16,7 +15,7 @@ const EMPTY: Record<Section, Shown[]> = { important: [], main: [], status: [] };
 
 /**
  * One scroll region of the board. Reports seen (contract section 4) a changed or new pin that has been in view for a
- * second while the app is in front.
+ * second while the app is in front and the window has focus.
  */
 function Region({
   list,
@@ -38,7 +37,7 @@ function Region({
   latest.current = list;
 
   const check = () => {
-    const active = AppState.currentState === "active" || AppState.currentState == null;
+    const active = inFront(AppState.currentState);
     for (const s of latest.current) {
       const id = s.pin.id;
       const box = layouts.current.get(id);
@@ -65,8 +64,12 @@ function Region({
   });
   useEffect(() => {
     const sub = AppState.addEventListener("change", check);
+    win.addEventListener?.("focus", check);
+    win.addEventListener?.("blur", check);
     return () => {
       sub.remove();
+      win.removeEventListener?.("focus", check);
+      win.removeEventListener?.("blur", check);
       for (const t of timers.current.values()) clearTimeout(t);
       timers.current.clear();
     };
@@ -109,8 +112,8 @@ function Region({
  * (folded on a press of their heading), the other pins in board order, and the status pins at the bottom, newest
  * first, with Clear all.
  */
-export function NativeBoard({ board, env, compact }: { board: Board; env: PinEnv; compact: boolean }) {
-  const { p } = env;
+export function NativeBoard({ board, env: outer, compact }: { board: Board; env: Omit<PinEnv, "touch">; compact: boolean }) {
+  const { p } = outer;
   const [criticalOpen, setCriticalOpen] = useState(true);
 
   // Pins that left the board stay in place until nobody has touched the board for TAKEN_LINGER_MS.
@@ -140,10 +143,17 @@ export function NativeBoard({ board, env, compact }: { board: Board; env: PinEnv
   };
   const ghostsRef = useRef(ghosts);
   ghostsRef.current = ghosts;
-  /** Any interaction starts the count again while a pin waits to go. */
+  /**
+   * Any interaction starts the count again while a pin waits to go: a press, pointer movement, a scroll, a focus
+   * change and a key, each as far as the client reports it.
+   */
   const bump = () => {
     if (ghostsRef.current) arm();
   };
+  const env: PinEnv = { ...outer, touch: bump };
+  // A key anywhere on the board, where the board is a web page; elsewhere React Native reports only the keys of a
+  // text field, which the fields pass on through `touch`.
+  const keys: object = outer.web ? { onKeyDownCapture: bump } : {};
   // Only a pin leaving starts the count; a redraw from an agent update is no interaction.
   const before = useRef(0);
   const count = regions.important.length + regions.main.length + regions.status.length - board.pins.length;
@@ -168,6 +178,9 @@ export function NativeBoard({ board, env, compact }: { board: Board; env: PinEnv
         return false;
       }}
       onPointerMove={bump}
+      onFocus={bump}
+      onBlur={bump}
+      {...keys}
     >
       <View
         style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 8, paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: p.border }}
@@ -222,5 +235,3 @@ export function NativeBoard({ board, env, compact }: { board: Board; env: PinEnv
     </View>
   );
 }
-
-export type { Palette };
