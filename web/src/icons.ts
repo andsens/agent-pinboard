@@ -6,7 +6,8 @@ const PATHS = {
   reject: ["M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z", "M6 6l12 12"],
   rephrase: ["M20.5 12a8.5 8.5 0 0 1-12.4 7.5L3.5 20.5l1-4.4A8.5 8.5 0 1 1 20.5 12z", "M9.8 9.6a2.3 2.3 0 1 1 3.2 2.1c-.6.3-1 .8-1 1.4v.4", "M12 16.4v.1"],
   note: ["M4 20h4L19 9l-4-4L4 16v4z", "M13.5 6.5l4 4"],
-  reply: ["M4 11.5l16-7.5-6.5 16-2.6-6.9z", "M10.9 13.1L20 4"],
+  // lucide reply: an arrow back, so it doesn't read as a second "send" beside the check
+  reply: ["M9 17l-5-5 5-5", "M20 18v-2a4 4 0 0 0-4-4H4"],
   undo: ["M9 14.5L4 9.5l5-5", "M4 9.5h10.5a5.5 5.5 0 0 1 0 11H12"],
   copy: ["M9 9h11v11H9z", "M15 9V4H4v11h5"],
 } as const;
