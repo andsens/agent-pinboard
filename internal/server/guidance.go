@@ -76,10 +76,12 @@ Example:
 
 Attachments (at most 5): diff or text with content (at most 32,000 characters each), or image with the absolute path of a PNG, JPEG, WebP or GIF of at most 5 MB, which the core reads when you pin and keeps with the board. Attach the diff itself.
 
+One pin per topical change: unrelated changes get a pin each, so the user can approve one and reject another. One change stays in one pin however many hunks or files it spans.
+
 Do the change only after an approve arrives (in the answers message or with board_take).
 
-Example:
-{"summary": "Bind ~/.local/state/agent-pinboard into the sandbox so boards survive restarts.", "attachments": [{"name": "sandbox.nix", "type": "diff", "content": "--- a/sandbox.nix\n+++ b/sandbox.nix\n@@ -41,6 +41,7 @@\n   binds = [\n+    \"~/.local/state/agent-pinboard\"\n   ];\n"}]}`,
+Example, one change over two files:
+{"summary": "Bind ~/.local/state/agent-pinboard into the sandbox so boards survive restarts.", "attachments": [{"name": "sandbox.nix", "type": "diff", "content": "--- a/sandbox.nix\n+++ b/sandbox.nix\n@@ -41,6 +41,7 @@\n   binds = [\n+    \"~/.local/state/agent-pinboard\"\n   ];\n"}, {"name": "pinboard.nix", "type": "diff", "content": "--- a/pinboard.nix\n+++ b/pinboard.nix\n@@ -8,1 +8,1 @@\n-  stateDir = \"/tmp/agent-pinboard\";\n+  stateDir = \"~/.local/state/agent-pinboard\";\n"}]}`,
 
 	"pin_task": `Pin something only the user can do: rebuild or switch the host, relaunch an app, push from the host, run a command outside your sandbox. Put the command in command (shown with a copy button). Set paste to true when you need the output back, and warning to say what to check before pasting (for example private paths).
 

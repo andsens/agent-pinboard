@@ -92,7 +92,9 @@ the note on what is unclear).
 - **status**: an update that the agent overwrites in place with `pin_update` (a test run, a worker reporting in).
   Finished status pins may stay: the view lists them newest update first in a section of their own, where older ones
   scroll out of view. The agent removes one that turned out wrong; the user may dismiss it.
-- **approval**: an exact change waiting on a go, with what it changes attached. Attachments:
+- **approval**: an exact change waiting on a go, with what it changes attached. One pin holds one topical change:
+  unrelated changes get a pin each, and one change stays in one pin however many hunks or files it spans (the user,
+  2026-12-02). Attachments:
   `{"name": "…", "type": "diff" | "text" | "image", …}`, `name` at most 80. `diff` and `text` carry `content`
   (at most 32,000 characters). `image` carries `path`, the absolute path of a PNG, JPEG, WebP or GIF file of at
   most 5 MB that the core reads when the pin is written and keeps with the board (section 3). In Board JSON an image
