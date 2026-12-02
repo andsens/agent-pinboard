@@ -59,10 +59,12 @@ const ctx: PinContext = {
     return theme();
   },
   draft: (pin) => {
-    // A queued pin with several options shows the queued set ticked, until a tick takes it back.
-    return local.get(pin.id) ?? shownDraft(pin);
+    // A queued pin with several options shows the queued set ticked, until a tick takes it back. The pin of a kept
+    // element can predate the draft the core now has, so the board's current copy counts.
+    return local.get(pin.id) ?? shownDraft(board?.pins.find((p) => p.id === pin.id) ?? pin);
   },
   editDraft,
+  saveDraft,
   send,
   takeBack: (pin) => act(() => api.deleteAnswer(boardId!, pin.id)),
   redraft: (pin, d) => {
@@ -100,16 +102,20 @@ function editDraft(pin: Pin, change: Partial<Draft>): void {
   for (const k of Object.keys(d) as (keyof Draft)[]) if (d[k] === undefined || d[k] === "") delete d[k];
   local.set(pin.id, d);
   clearTimeout(saveTimers.get(pin.id));
-  saveTimers.set(
-    pin.id,
-    setTimeout(() => {
-      saveTimers.delete(pin.id);
-      const id = boardId!;
-      (draftEmpty(d) ? api.deleteDraft(id, pin.id) : api.putDraft(id, pin.id, d)).catch(showError);
-    }, 400),
-  );
+  saveTimers.set(pin.id, setTimeout(() => saveDraft(pin), 400));
   // The frame of an html pin keeps its own state; re-rendering would reload it.
   if (pin.kind !== "html") renderPinInPlace(pin, true);
+}
+
+/** Saves the draft of a pin to the core now, when a save is still waiting. */
+function saveDraft(pin: Pin): void {
+  if (!saveTimers.has(pin.id)) return;
+  clearTimeout(saveTimers.get(pin.id));
+  saveTimers.delete(pin.id);
+  const d = local.get(pin.id);
+  if (!d) return;
+  const id = boardId!;
+  (draftEmpty(d) ? api.deleteDraft(id, pin.id) : api.putDraft(id, pin.id, d)).catch(showError);
 }
 
 function send(pin: Pin, action: Action, from?: Draft): void {

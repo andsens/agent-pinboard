@@ -14,6 +14,8 @@ export interface PinContext {
   theme: ThemeMode;
   draft(pin: Pin): Draft | undefined;
   editDraft(pin: Pin, change: Partial<Draft>): void;
+  /** Saves a draft still waiting for its save at once. */
+  saveDraft(pin: Pin): void;
   /** Sends `action` with the draft, or with `from` in its place (an option click, a queued answer replaced). */
   send(pin: Pin, action: Action, from?: Draft): void;
   takeBack(pin: Pin): void;
@@ -55,13 +57,13 @@ const FIELD_SHOWN = new Set<Pin["kind"]>(["decision", "question"]);
 /** Kinds without a text field. */
 const NO_FIELD = new Set<Pin["kind"]>(["status", "html"]);
 
-/** The action Enter sends from the text field, where one is clear. */
-const PRIMARY: Partial<Record<Pin["kind"], Action>> = { decision: "answer", question: "answer", leak: "acknowledge", task: "done" };
+/** The action Ctrl+Enter sends from a text field, where one is clear. */
+const PRIMARY: Partial<Record<Pin["kind"], Action>> = { decision: "answer", question: "answer", leak: "acknowledge", task: "done", approval: "answer" };
 
 const PLACEHOLDER: Partial<Record<Pin["kind"], string>> = {
-  leak: "Note (optional) · Enter dismisses",
-  approval: "Comment, goes with approve, reject or rephrase",
-  task: "Note, or what you did instead · Enter marks done",
+  leak: "Note (optional) · Ctrl+Enter dismisses",
+  approval: "Comment, goes with approve, reject or rephrase · Ctrl+Enter sends it alone",
+  task: "Note, or what you did instead · Ctrl+Enter marks done",
 };
 
 export function renderPin(pin: Pin, ctx: PinContext): HTMLElement {
@@ -100,10 +102,10 @@ export function renderPin(pin: Pin, ctx: PinContext): HTMLElement {
   if (showField(pin, d, ctx)) {
     const placeholder = FIELD_SHOWN.has(pin.kind)
       ? isMulti(pin)
-        ? "Other answer, sent with the ticked options · Enter sends"
+        ? "Other answer, sent with the ticked options · Ctrl+Enter sends"
         : pin.options?.length
-          ? "Other answer · Enter sends"
-          : "Your answer · Enter sends"
+          ? "Other answer · Ctrl+Enter sends"
+          : "Your answer · Ctrl+Enter sends"
       : (PLACEHOLDER[pin.kind] ?? "");
     el.append(field(pin, ctx, "text", d?.text ?? "", placeholder, TEXT_CAP));
   }
@@ -324,7 +326,7 @@ function optionsEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElement
 
 /**
  * The options of a pin with `multiple`, as checkboxes. A tick saves the ticked set as the draft and queues nothing;
- * the check icon or Enter in the field sends it (bd-dkvlu.16). A tick on a queued pin takes the answer back and
+ * the check icon or Ctrl+Enter in the field sends it (bd-dkvlu.16). A tick on a queued pin takes the answer back and
  * makes the changed set the draft. Past `maxChoices` an unticked option is disabled.
  */
 function checkboxesEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElement {
@@ -370,12 +372,15 @@ function field(pin: Pin, ctx: PinContext, f: "text" | "output", value: string, p
   ta.addEventListener("input", () => ctx.editDraft(pin, { [f]: ta.value }));
   ta.addEventListener("keydown", (e) => {
     const primary = PRIMARY[pin.kind];
-    // Enter sends from the note line; pasted output keeps its lines and sends with Ctrl+Enter.
-    const sends = e.key === "Enter" && !e.shiftKey && (f === "text" || e.ctrlKey || e.metaKey);
-    if (sends && primary) {
+    // The same keys in every field: Shift+Enter a new line, Enter saves and leaves the field, Ctrl+Enter sends.
+    if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      const d = ctx.draft(pin);
-      if (!canSend(pin, primary, d)) ctx.send(pin, primary);
+      if (e.ctrlKey || e.metaKey) {
+        if (primary && !canSend(pin, primary, ctx.draft(pin))) ctx.send(pin, primary);
+      } else {
+        ctx.saveDraft(pin);
+        ta.blur();
+      }
     }
     if (e.key === "Escape" && f === "text" && !ta.value && flag(ctx, pin, "note")) {
       toggle(ctx, pin, "note", false);

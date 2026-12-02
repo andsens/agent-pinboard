@@ -69,7 +69,7 @@ A status pin asks nothing. When you need something from the user, use another ki
 Example:
 {"summary": "Workers: core 3/5 tests green, view building, bridge waiting on both.", "name": "Orchestrator"}`,
 
-	"pin_approval": `Pin an exact change that waits on a go from the user, with what it changes attached: a config change, a bind, a push, a deletion. The user approves or rejects it, each with optional text, or asks for a rephrase.
+	"pin_approval": `Pin an exact change that waits on a go from the user, with what it changes attached: a config change, a bind, a push, a deletion. The user approves or rejects it, each with optional text, sends a comment alone, or asks for a rephrase. A comment alone is neither approve nor reject: work out from it what the user wants.
 
 Attachments (at most 5): diff or text with content (at most 32,000 characters each), or image with the absolute path of a PNG, JPEG, WebP or GIF of at most 5 MB, which the core reads when you pin and keeps with the board. Attach the diff itself.
 

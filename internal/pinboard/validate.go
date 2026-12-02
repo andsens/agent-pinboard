@@ -356,9 +356,9 @@ func validateReply(p *Pin, r *Reply, answer bool) error {
 			if r.Choice == "" && len(r.Choices) == 0 && strings.TrimSpace(r.Text) == "" {
 				return invalid("an answer takes an option, text or both")
 			}
-		case KindTask:
+		case KindTask, KindApproval:
 			if strings.TrimSpace(r.Text) == "" {
-				return invalid("text: required for an answer to a task")
+				return invalid("text: required for an answer to a %s", p.Kind)
 			}
 		case KindHTML:
 			if r.Value == nil {

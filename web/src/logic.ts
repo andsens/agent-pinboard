@@ -8,7 +8,7 @@ export const ACTIONS: Record<Kind, Action[]> = {
   question: ["answer", "rephrase", "dismiss"],
   leak: ["acknowledge"],
   status: ["dismiss"],
-  approval: ["approve", "reject", "rephrase"],
+  approval: ["approve", "reject", "answer", "rephrase"],
   task: ["done", "answer", "rephrase", "dismiss"],
   html: ["answer", "rephrase", "dismiss"],
 };
@@ -79,7 +79,7 @@ export function shownDraft(pin: Pin): Draft | undefined {
 
 /**
  * The draft after a tick on option `id` of a pin with `multiple`: the draft with the new picks, without `choices`
- * once nothing is ticked. A tick queues nothing; the check icon or Enter sends the set. Undefined past `maxChoices`.
+ * once nothing is ticked. A tick queues nothing; the check icon or Ctrl+Enter sends the set. Undefined past `maxChoices`.
  */
 export function tickDraft(pin: Pin, d: Draft | undefined, id: string): Draft | undefined {
   const next = togglePick(pin, d, id);
@@ -169,6 +169,7 @@ export function canSend(pin: Pin, action: Action, d: Draft | undefined): string 
   if (action !== "answer") return null;
   if (pin.kind === "html") return d?.value === undefined ? "nothing picked yet" : null;
   if (pin.kind === "task") return d?.text?.trim() ? null : "type what you did instead";
+  if (pin.kind === "approval") return d?.text?.trim() ? null : "type a comment";
   if (isMulti(pin) && pin.maxChoices && picked(d).length > pin.maxChoices) return `at most ${pin.maxChoices} options`;
   return picked(d).length || d?.text?.trim() ? null : isMulti(pin) ? "tick options or type an answer" : "pick an option or type an answer";
 }

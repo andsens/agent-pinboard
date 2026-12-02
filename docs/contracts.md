@@ -77,7 +77,7 @@ open links; without that it shows the target as text with a copy button.
 | `decision` | `options`: optional, at most 6, each `id` (at most 20), `label` (at most 60), optional `description` (at most 160); `multiple`: `true` to let the user pick several options (needs at least 2); `maxChoices`: optional with `multiple`, from 2 to the number of options; `badge`: optional, `blocker`, `default` or `later` (below) | `answer` with one option (with `multiple`: any number of them, at most `maxChoices`), typed text, or both; `rephrase`; `dismiss` |
 | `leak` | none: what leaked goes in `summary` and `detail` | `acknowledge`, with optional text |
 | `status` | none | `dismiss` |
-| `approval` | `attachments`: at most 5 (below) | `approve` or `reject`, each with optional text; `rephrase`. Reject takes the place of dismiss (the user, 2026-12-02) |
+| `approval` | `attachments`: at most 5 (below) | `approve` or `reject`, each with optional text; `answer` with text only, neither approve nor reject, for the agent to read (the user, 2026-12-02); `rephrase`. Reject takes the place of dismiss (the user, 2026-12-02) |
 | `task` | `command`: optional, at most 2,000 characters, shown with a copy button; `paste`: `true` to show a box for pasting output back; `warning`: optional, at most 160, shown beside the paste box (for example, check the output for private data) | `done`, with optional pasted `output` (at most 16,000) and text; `answer` with text only (can't do it, did something else); `rephrase`; `dismiss` |
 | `question` | `options`, `multiple`, `maxChoices` and `badge` as for a decision; `source`: `agent` (the worker agent ID, at most 200), optional `name` (at most 60) and `transcript` (a link target as for `transcript`) | as for a decision |
 | `html` | `html`: one HTML document, at most 64 kB (section 5) | `answer` with a JSON value from the controls in the pin HTML; `rephrase`; `dismiss` |
@@ -475,12 +475,13 @@ against an earlier wording. A badge changes nothing about where the pin sits.
 
 Options are buttons. A click on one queues it as the answer at once, with any typed text; a click on the queued option
 takes it back, a click on another replaces it. Typed text is one more option: a one-line field that grows as the user
-types, sent with Enter. Every icon action carries the typed text too. There is no Send button and no row of buttons
+types. Every text field takes the same keys (the user, 2026-12-02): Shift+Enter starts a new line, Enter saves the
+draft and leaves the field, Ctrl+Enter sends the action of the kind. Every icon action carries the typed text too. There is no Send button and no row of buttons
 under a pin.
 
 On a pin with `multiple` the options are checkboxes, and a tick queues nothing: the ticked set is the draft, saved to
 the core like any draft, so it survives a reload (bd-dkvlu.16). A check icon in the icon row, with the tooltip
-"Send", queues the ticked set with any typed text; Enter in the text field does the same. With nothing ticked or typed
+"Send", queues the ticked set with any typed text; Ctrl+Enter in the text field does the same. With nothing ticked or typed
 the icon moves the focus to the field. Unticking everything leaves an empty draft. Once `maxChoices` are ticked the
 others are disabled. A queued pin shows its set ticked; a tick on it takes the answer back and makes the changed set
 the draft.
