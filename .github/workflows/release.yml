@@ -13,6 +13,8 @@ on:
 
 permissions:
   contents: write
+  # The CI runs of the tagged commit
+  actions: read
   # Build provenance of the cores: a signing token, and writing the attestations
   id-token: write
   attestations: write
@@ -42,6 +44,25 @@ jobs:
             echo "::error::$TAG is on a commit that main lacks"
             exit 1
           fi
+
+      - name: Require a green CI run of the tagged commit
+        run: |
+          sha=$(git rev-parse HEAD)
+          # The runs of ci.yml that a push of this commit to main started, one line each: status, conclusion, URL
+          runs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f head_sha="$sha" -f event=push \
+            --jq '.workflow_runs[] | [.status, .conclusion // "none", .html_url] | @tsv')
+          if [[ -z $runs ]]; then
+            echo "::error::CI has no run for $sha: the commit was never the head of a push to main, or it is older than ci.yml"
+            exit 1
+          fi
+          printf '%s\n' "$runs"
+          if grep -q $'^completed\tsuccess\t' <<<"$runs"; then exit 0; fi
+          if grep -qv '^completed' <<<"$runs"; then
+            echo "::error::CI still runs for $sha: wait until it is green, then run this workflow run again from the Actions page"
+          else
+            echo "::error::CI failed for $sha"
+          fi
+          exit 1
 
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
 

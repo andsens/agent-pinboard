@@ -68,7 +68,8 @@ that file with the path of a paseo CLI in a copy of the package.
 - on Linux, in the dev shell of the flake: `nix flake check`, `go vet ./...`, `go test -race ./...`, the Paseo
   commands above with `PINBOARD_BIN` naming a fresh core, so `tests/real-core.test.ts` runs too, and
   `claude plugin validate` and `claude plugin test` on `claude-desktop` with the newest Claude Code from npm.
-- on Windows and macOS: `go test ./...`.
+- on Windows and macOS: `go test ./...`. `.gitattributes` makes every checkout LF, since a Go test compares a file
+  of the checkout with a string.
 
 It leaves out `scripts/test-claude-download.sh` and a type check of `claude-desktop/`, whose `tsconfig.json` Claude
 Code writes when it loads the plugin. `.github/dependabot.yml` asks for weekly pull requests into main for the
@@ -82,8 +83,11 @@ A release is a tag `v<major>.<minor>.<patch>` pushed on a commit of main:
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-The tag starts `.github/workflows/release.yml`. It checks that main contains the tag, runs `nix flake check` and
-`scripts/bundle-plugins.sh`, which builds a core for Linux, macOS and Windows on x86 and arm. From that it makes:
+The tag starts `.github/workflows/release.yml`. It checks that main contains the tag and that `ci.yml` has a green
+run for the tagged commit, started by a push of that commit to main. When that step refuses because CI still
+runs, wait for the run to turn green and run the release run again from the Actions page. A ruleset keeps `v*` tags
+from being moved or deleted, so a tag on a commit whose CI failed is spent: fix main and tag the next version. It then runs `nix flake check` and `scripts/bundle-plugins.sh`, which builds a core for Linux,
+macOS and Windows on x86 and arm. From that it makes:
 
 - a GitHub release of the tag with generated notes and the assets `pinboard-<os>-<arch>.tar.gz`
   (`bin/pinboard[.exe]`, as in the Nix package) and `SHA256SUMS`. The script fails on an asset over 4 MiB, the most
