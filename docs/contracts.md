@@ -212,7 +212,7 @@ together come to more than 2,000 characters is large. A flush takes it out like 
 file (below); the pin leaves the board. The flush text gives it one line in place of its block, for example:
 
 ```
-p16 task "Run the tests": done, 12.4 kB of output in /home/…/answers/b-x/p16-r1.txt
+p16 task "Run the tests": done, 12.4 kB of output in ~/.local/state/agent-pinboard/answers/b-x/p16-r1.txt
 ```
 
 that is `<pin id> <kind> "<summary>"` (with the relayed note as above), then `: <action>, <size> of <fields> in
