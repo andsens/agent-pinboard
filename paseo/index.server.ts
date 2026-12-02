@@ -69,7 +69,7 @@ export default function contribute(server: PluginServerContext) {
       if (group) grouped.add(child);
       return child;
     },
-    (child) => stopChild(child, grouped.has(child), (c) => terminateProcess(c, "SIGTERM")),
+    (child, signal) => stopChild(child, grouped.has(child), terminateProcess, signal),
     log,
     DEFAULT_BINARY,
     join(tmpdir(), "pinboard-dev", "pinboard"),

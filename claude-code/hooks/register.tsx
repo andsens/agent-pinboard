@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { ElementTable, EngineInterface, PluginOptions, Register } from 'claude-code'
 
 import type { Action, Answer, Board, BoardData, BoardView, Draft, Folds, Link, Pin } from '../types'
-import { ask, cacheHome, coreUrl, downloadCore, oldCoreRuns, older, platform, probe, releaseTag, releasesUrl, stateHome } from './core'
+import { ask, cacheHome, coreFile, downloadCore, oldCoreRuns, older, platform, probe, releaseTag, releasesUrl, stateHome } from './core'
 import type { Core } from './core'
 
 // Delivery waits this long after the last answer change (docs/contracts.md section 7).
@@ -62,8 +62,8 @@ const live = {
   binary: '',
   // The setting Port
   port: DEFAULT_PORT,
-  // The toast about a binary too old to start was shown.
-  oldBinaryTold: false,
+  // The toast of the last start that brought up no core; empty once a core is in use (tell).
+  failure: '',
   // The core of the release once found or downloaded, while it is (resolveCore)
   download: undefined as Promise<string | undefined> | undefined,
   // The session whose board the state below belongs to; it changes without a session.start (/clear, a resume).
@@ -159,6 +159,13 @@ function configure(options: PluginOptions) {
   if (typeof options.binary === 'string' && options.binary !== '') live.binary = options.binary
 }
 
+// Says why a start brought up no core: once, until the reason changes or a core is in use, since the start is tried
+// again every RETRY_MS.
+function tell($: EngineInterface, text: string) {
+  if (text !== live.failure) $.ui.toast(text)
+  live.failure = text
+}
+
 // The core to start: the setting Binary when set (the Nix package sets it to its own core); in a copy from a release
 // (a version in plugin.json), the core of that release, downloaded into the cache on first start (core.ts); else, in
 // a checkout, pinboard on the PATH. Undefined when the download failed, after a toast saying so.
@@ -174,7 +181,8 @@ async function resolveCore($: EngineInterface): Promise<string | undefined> {
       return await downloadCore($, { tag, platform: p, base: await releasesUrl($), cache: await cacheHome($, p.os) })
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err)
-      $.ui.toast(
+      tell(
+        $,
         `Pinboard: no core of ${tag}: ${reason.slice(0, 300)}. Set Binary in /plugin configure pinboard@pinboard to a pinboard binary`,
       )
       // the next start tries again
@@ -200,8 +208,8 @@ async function wantedVersion($: EngineInterface): Promise<string | null | undefi
 }
 
 const liveCore = async ($: EngineInterface): Promise<Core | undefined> => {
-  const url = await coreUrl($, live.state)
-  return url === undefined ? undefined : probe($, url, live.state)
+  const file = await coreFile($, live.state)
+  return file === undefined ? undefined : probe($, file)
 }
 
 // Starts `pinboard serve --detach` on the port of the setting Port: the core detaches itself (a session of its own;
@@ -213,12 +221,10 @@ async function startCore($: EngineInterface): Promise<Core | undefined> {
   if (binary === undefined) return undefined
   // A binary from before `--version` writes no core.json: its core would never be found again, so it is not started.
   if ((await wantedVersion($)) === null) {
-    if (!live.oldBinaryTold) {
-      $.ui.toast(
-        `Pinboard: ${binary} is older than this plugin needs and is not started. Set Binary in /plugin configure pinboard@pinboard to a newer pinboard, or update the one there`,
-      )
-    }
-    live.oldBinaryTold = true
+    tell(
+      $,
+      `Pinboard: ${binary} is older than this plugin needs and is not started. Set Binary in /plugin configure pinboard@pinboard to a newer pinboard, or update the one there`,
+    )
     return undefined
   }
   let failure = ''
@@ -234,7 +240,8 @@ async function startCore($: EngineInterface): Promise<Core | undefined> {
     const taken = /address already in use/.test(failure)
       ? `another program holds port ${live.port}. Stop it, or set another Port in /plugin configure pinboard@pinboard: `
       : ''
-    $.ui.toast(
+    tell(
+      $,
       `Pinboard: could not start ${binary}: ${taken}${failure || `no core answers for ${live.state}; see core.log there`}`,
     )
   }
@@ -262,23 +269,25 @@ async function ensure($: EngineInterface): Promise<boolean> {
   const now = await $.clock.now()
   const mayStart = now - live.startedAt >= RETRY_MS
   let core = await liveCore($)
-  if (core && mayStart && older(core.version, await wantedVersion($)) === true) {
-    // The core exits only while it still is the version probed. Whatever it answers, the start follows: it waits for
+  // An older core is replaced only when there is a core to start in its place: one whose download failed stays.
+  if (core && mayStart && older(core.version, await wantedVersion($)) === true && (await resolveCore($)) !== undefined) {
+    // The core exits only while it still is the one probed. Whatever it answers, the start follows: it waits for
     // the state directory, or fails beside a core that stayed, which is then used.
     await ask($, `${core.url}/api/exit`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ version: core.version }),
+      body: JSON.stringify({ version: core.version, id: core.id }),
     })
     core = undefined
   }
   if (core === undefined) {
     if (!mayStart) return false
     live.startedAt = now
-    if ((await coreUrl($, live.state)) === undefined) await pointOutOldCore($, sysname)
+    if ((await coreFile($, live.state)) === undefined) await pointOutOldCore($, sysname)
     core = await startCore($)
     if (core === undefined) return false
   }
+  live.failure = ''
   if (core.version !== live.version) live.registered = false
   live.core = core.url
   live.version = core.version

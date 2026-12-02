@@ -1,14 +1,14 @@
 // Against a real `pinboard serve`, when PINBOARD_BIN names the binary (go build -o /tmp/pinboard . in the
 // repo root); skipped otherwise.
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { BoardFeed, type BoardFeedEvent } from "../server/board-feed";
 import { followBoards } from "../server/boards";
 import * as coreApi from "../server/core-api";
-import { CoreServer, baseOf, checkCore, mcpUrl } from "../server/core";
+import { CoreServer, baseOf, checkCore, exitCoreOf, listeningUrl, mcpUrl } from "../server/core";
 import { deliverBoard } from "../server/deliver";
 import type { BoardSummary } from "../shared/contracts";
 
@@ -143,30 +143,78 @@ describe.skipIf(!BIN)("one core per state directory", () => {
   const plugin = () =>
     new CoreServer(
       ({ command, args }) => spawn(command, args, { stdio: "pipe" }) as ChildProcessWithoutNullStreams,
-      async (child) => void child.kill("SIGTERM"),
+      async (child, signal) => void child.kill(signal),
     );
 
-  it("fails a second core with the holder, and keeps the URL from one core to the next", async () => {
-    const config = { binary: BIN!, state: mkdtempSync(join(tmpdir(), "pinboard-state-")), port: "0" };
+  const tempState = () => mkdtempSync(join(tmpdir(), "pinboard-state-"));
+  const health = (url: string) =>
+    fetch(`${url}/api/health`).then(
+      (res) => res.status,
+      () => "refused",
+    );
+
+  it("takes the state directory from the core a killed daemon left, and keeps the URL", async () => {
+    const config = { binary: BIN!, state: tempState(), port: "0" };
+    // the core of the daemon before, whose plugin is gone
+    const left = spawn(BIN!, ["serve", "--listen", "127.0.0.1:0", "--state", config.state], { stdio: "pipe" });
+    const exited = new Promise<number | null>((resolve) => left.once("exit", resolve));
+    const url = listeningUrl(await new Promise<string>((resolve) => left.stdout.once("data", (d) => resolve(String(d).trim()))));
+    const core = plugin();
+    try {
+      expect(await core.url(config)).toBe(url);
+      expect(await exited).toBe(0);
+      expect(await health(url!)).toBe(200);
+    } finally {
+      await core.stop();
+      left.kill("SIGKILL");
+    }
+  });
+
+  it("leaves the core to the plugin that loaded last: the other fails with the holder, and gets it back after a stop", async () => {
+    const config = { binary: BIN!, state: tempState(), port: "0" };
     const one = plugin();
     const two = plugin();
     try {
       const url = await one.url(config);
       await expect(checkCore(baseOf(url))).resolves.toBeUndefined();
-      const error: Error = await two.url(config).then(
-        () => new Error("the second core started"),
+      // pinboard and pinboard-dev enabled together, or a second daemon: the first start of the second takes the core
+      expect(await two.url(config)).toBe(url);
+      await vi.waitFor(() => expect(one["running"]).toBeNull());
+      // the first does not take it back: its core was not left behind, another plugin runs one
+      const error: Error = await one.url(config).then(
+        () => new Error("the first plugin took the core back"),
         (e) => e,
       );
       expect(error.message).toContain(`${config.state} is served by the core at ${url} (pid `);
-      expect(error.message).toMatch(/Another core serves the state directory/);
-      // the switch between pinboard and pinboard-dev: one plugin stops its core, the other starts one
-      await one.stop();
+      expect(error.message).toMatch(new RegExp(`Another core serves the state directory.* pinboard stop --state ${config.state}$`));
       expect(await two.url(config)).toBe(url);
+      expect(await health(url)).toBe(200);
+      // the switch between pinboard and pinboard-dev: one plugin stops its core, the other starts one
       await two.stop();
       expect(await one.url(config)).toBe(url);
     } finally {
       await one.stop();
       await two.stop();
+    }
+  });
+
+  it("stops a Binary that is a script without exec, and takes the core the script left at the next start", async () => {
+    const wrapper = join(mkdtempSync(join(tmpdir(), "pinboard-core-")), "pinboard");
+    writeFileSync(wrapper, `#!/bin/sh\n"${BIN}" "$@"\n`);
+    chmodSync(wrapper, 0o755);
+    const config = { binary: wrapper, state: tempState(), port: "0" };
+    const core = plugin();
+    try {
+      const url = await core.url(config);
+      const before = Date.now();
+      await core.stop();
+      expect(Date.now() - before).toBeLessThan(2000);
+      // the signal ended the script alone
+      expect(await health(url)).toBe(200);
+      expect(await core.url(config)).toBe(url);
+    } finally {
+      await core.stop();
+      await exitCoreOf(config.state);
     }
   });
 });

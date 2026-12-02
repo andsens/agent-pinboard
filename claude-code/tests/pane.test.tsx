@@ -97,7 +97,7 @@ async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], pi
   on('session.machine', () => ({
     value: { sysname: 'Linux', release: '6.18.0', machine: 'x86_64', packageManagers: [], runtimes: [] },
   }))
-  on('fs.read', (_, e) => ({ value: JSON.stringify(e.path === `${STATE}/core.json` ? { url: CORE, pid: 1, version: '0.3.0' } : { name: 'pinboard' }) }))
+  on('fs.read', (_, e) => ({ value: JSON.stringify(e.path === `${STATE}/core.json` ? { url: CORE, pid: 1, version: '0.3.0', id: 'core-1' } : { name: 'pinboard' }) }))
   on('process.run', () => ({ value: { exitCode: 0, stdout: '0.3.0\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   on('session.id', () => ({ value: 's1' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -112,7 +112,7 @@ async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], pi
   on('http.fetch', (_, e) => {
     const method = e.init?.method ?? 'GET'
     const url = e.url.replace(CORE, '')
-    if (url === '/api/health') return reply(200, JSON.stringify({ name: 'pinboard', version: '0.3.0', state: STATE }))
+    if (url === '/api/health') return reply(200, JSON.stringify({ name: 'pinboard', version: '0.3.0', state: STATE, id: 'core-1' }))
     reqs.push({ url, method, body: typeof e.init?.body === 'string' ? e.init.body : undefined })
     if (url.startsWith('/mcp')) return reply(200, JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [] } }))
     if (url === '/api/boards') {

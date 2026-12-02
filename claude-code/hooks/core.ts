@@ -226,8 +226,7 @@ export function older(running: string | null | undefined, wanted: string | null 
 
 /**
  * The state directory of the core this plugin starts: `claude-code` in the state directory of pinboard, which
- * stateDir in main.go finds the same way from the same variables. `sysname` is the word of uname. The path is clean,
- * so the core reports it unchanged as the `state` of its health.
+ * stateDir in main.go finds the same way from the same variables. `sysname` is the word of uname.
  * The Paseo plugin finds its `paseo` there with stateHome in paseo/server/core.ts.
  */
 export async function stateHome($: EngineInterface, sysname: string): Promise<string> {
@@ -276,30 +275,38 @@ const json = (text: string): unknown => {
   }
 }
 
-/** The URL in the `core.json` of a state directory, which each core writes once it listens; undefined without one. */
-export async function coreUrl($: EngineInterface, dir: string): Promise<string | undefined> {
+/** The core a `core.json` names: its base URL, without a trailing slash, and its ID, new with every start of a core. */
+export type CoreFile = { url: string; id: string }
+
+/**
+ * The `core.json` of a state directory, which each core writes once it listens; undefined without one, and for one
+ * without an ID, which names no core.
+ */
+export async function coreFile($: EngineInterface, dir: string): Promise<CoreFile | undefined> {
   try {
-    const url = field(json(await $.fs.read(`${dir}${dir.startsWith('/') ? '/' : '\\'}core.json`)), 'url')
-    return typeof url === 'string' ? url : undefined
+    const file = json(await $.fs.read(`${dir}${dir.startsWith('/') ? '/' : '\\'}core.json`))
+    const url = field(file, 'url')
+    const id = field(file, 'id')
+    return typeof url === 'string' && typeof id === 'string' && id !== '' ? { url, id } : undefined
   } catch {
     return undefined
   }
 }
 
-/** A core that runs: its base URL, without a trailing slash, and the version of its build. */
-export type Core = { url: string; version: string }
+/** A core that runs: what its `core.json` names, and the version of its build. */
+export type Core = CoreFile & { version: string }
 
 /**
- * The core at `url` when it is live for the state directory `dir`: `GET /api/health` answers 200 within `PROBE_MS`
- * with the name `pinboard` and `dir` as its state. A `core.json` outlives its core, so the port it names may be
- * closed, or belong to another program or to the core of another state directory by now.
+ * The core of a `core.json` when it is live: `GET /api/health` answers 200 within `PROBE_MS` with the name `pinboard`
+ * and the ID of the file. A `core.json` outlives its core, so the port it names may be closed, or belong to another
+ * program or to another core by now. No paths are compared: the core may spell its state directory another way.
  */
-export async function probe($: EngineInterface, url: string, dir: string): Promise<Core | undefined> {
-  const res = await ask($, `${url}/api/health`)
+export async function probe($: EngineInterface, file: CoreFile): Promise<Core | undefined> {
+  const res = await ask($, `${file.url}/api/health`)
   const health = res?.status === 200 ? json(res.text) : undefined
-  if (field(health, 'name') !== 'pinboard' || field(health, 'state') !== dir) return undefined
+  if (field(health, 'name') !== 'pinboard' || field(health, 'id') !== file.id) return undefined
   const version = field(health, 'version')
-  return { url, version: typeof version === 'string' ? version : '' }
+  return { ...file, version: typeof version === 'string' ? version : '' }
 }
 
 /** Where every core listened before each host had a core of its own. */

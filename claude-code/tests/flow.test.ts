@@ -14,9 +14,10 @@ const serve = (port: number) => ['pinboard', 'serve', '--listen', `127.0.0.1:${p
 // The arguments only: nothing here binds a port.
 const SERVE = serve(48791)
 
-// A program on a port: a core of a version and state directory, one from before core.json (`old`), one that accepts
-// and never answers (`hangs`), or another program (`name`).
-type Program = { version?: string; state?: string; name?: string; old?: boolean; hangs?: boolean }
+// A program on a port: a core of a version, state directory and ID (`ID` unless given), one from before core.json
+// (`old`), one that accepts and never answers (`hangs`), or another program (`name`).
+type Program = { version?: string; state?: string; id?: string; name?: string; old?: boolean; hangs?: boolean }
+const ID = 'core-1'
 type Run = { exitCode: number; stdout?: string; stderr?: string }
 
 type World = {
@@ -25,11 +26,15 @@ type World = {
   release?: string
   // What `pinboard --version` prints; undefined for a binary from before the flag, null where there is no binary.
   binary?: string | null
+  // Whether the cache holds the core of the release; without it the download runs, and fails.
+  cached: boolean
   // The files of the state directory, by path.
   files: Map<string, string>
   programs: Map<string, Program>
   // What a `serve --detach` does to the files and programs, and exits with.
   serve: (w: World) => Run
+  // What happens between a probe and the exit that follows it.
+  beforeExit?: (w: World) => void
   runs: string[][]
   // Every request but the board list: `METHOD url body`.
   reqs: string[]
@@ -39,7 +44,8 @@ type World = {
   toasts: string[]
 }
 
-const coreFile = (url: string, version = '0.3.0') => JSON.stringify({ url, pid: 4242, version })
+// A null `id`: a file without one.
+const coreFile = (url: string, version = '0.3.0', id: string | null = ID) => JSON.stringify({ url, pid: 4242, version, ...(id === null ? {} : { id }) })
 
 /** A serve that brings up a core of `version` at `url` and writes its core.json. */
 const serves = (url: string, version = '0.3.0') => (w: World): Run => {
@@ -51,6 +57,7 @@ const serves = (url: string, version = '0.3.0') => (w: World): Run => {
 const world = (over: Partial<World> = {}): World => ({
   env: { XDG_STATE_HOME: '/state', HOME: '/home/u' },
   binary: '0.3.0',
+  cached: true,
   files: new Map(),
   programs: new Map(),
   serve: serves(A),
@@ -104,7 +111,7 @@ function engine(on: Parameters<TestBody>[1], w: World) {
     if (text === undefined) throw new Error(`ENOENT: ${e.path}`)
     return { value: text }
   })
-  on('fs.exists', (_, e) => ({ value: e.path.endsWith('/bin/pinboard') }))
+  on('fs.exists', (_, e) => ({ value: w.cached && e.path.endsWith('/bin/pinboard') }))
   on('process.run', (_, e) => {
     w.runs.push([...e.argv])
     let run: Run = { exitCode: 1, stderr: 'unknown command' }
@@ -123,12 +130,14 @@ function engine(on: Parameters<TestBody>[1], w: World) {
     if (program.hangs) return new Promise<never>(() => {})
     if (path === '/api/health') {
       if (program.old) return reply(204)
-      return reply(200, { name: program.name ?? 'pinboard', version: program.version, state: program.state ?? STATE })
+      return reply(200, { name: program.name ?? 'pinboard', version: program.version, state: program.state ?? STATE, id: program.id ?? ID })
     }
     if (program.name !== undefined) return reply(404)
     if (path === '/api/exit' && !program.old) {
-      const { version } = JSON.parse(String(e.init?.body)) as { version: string }
-      if (version !== program.version) return reply(409)
+      w.beforeExit?.(w)
+      const program = w.programs.get(base!)!
+      const { version, id } = JSON.parse(String(e.init?.body)) as { version: string; id: string }
+      if (version !== program.version || id !== (program.id ?? ID)) return reply(409)
       w.programs.delete(base!)
       return reply(202)
     }
@@ -175,13 +184,14 @@ test('without a core.json a core starts on port 48791 in the state directory of 
   expect(w.toasts).toEqual([])
 })
 
-for (const [what, program] of [
+for (const [what, program, file] of [
   ['nothing listens at', undefined],
   ['another program answers at', { name: 'grafana' }],
-  ['a core of another state directory answers at', { version: '0.3.0', state: '/state/pinboard' }],
+  ['a core with another ID, started since, answers at', { version: '0.3.0', id: 'core-2' }],
+  ['the core.json has no ID, and a core answers at', { version: '0.3.0' }, coreFile(A, '0.3.0', null)],
 ] as const) {
   test(`a core starts when ${what} the URL in core.json`, async ($, on) => {
-    const w = world({ files: new Map([[FILE, coreFile(A)]]), programs: new Map(program ? [[A, program]] : []), serve: serves(B) })
+    const w = world({ files: new Map([[FILE, file ?? coreFile(A)]]), programs: new Map(program ? [[A, program]] : []), serve: serves(B) })
     await start($, on, w)
     expect(serveRuns(w)).toEqual([SERVE])
     expect(w.reqs.some(r => r.includes('/api/exit'))).toBe(false)
@@ -283,7 +293,7 @@ test('an older core is asked to exit with the version it gave, then the core of 
     return serves(B, '0.3.0')(wd)
   }
   await start($, on, w)
-  expect(w.reqs.filter(r => r.startsWith('POST'))[0]).toBe(`POST ${A}/api/exit {"version":"0.2.9"}`)
+  expect(w.reqs.filter(r => r.startsWith('POST'))[0]).toBe(`POST ${A}/api/exit {"version":"0.2.9","id":"core-1"}`)
   expect(serveRuns(w)).toEqual([SERVE])
   expect(w.set).toEqual([`PINBOARD_URL=${B}`])
   expect(w.tools).toEqual(['pin_0_3_0'])
@@ -294,8 +304,38 @@ test('a copy from a release wants the core of its tag and asks no binary', async
   const w = running('0.2.9', { release: '0.3.0', serve: serves(B, '0.3.0') })
   await start($, on, w)
   expect(w.runs.some(argv => argv[1] === '--version')).toBe(false)
-  expect(w.reqs.filter(r => r.startsWith('POST'))[0]).toBe(`POST ${A}/api/exit {"version":"0.2.9"}`)
+  expect(w.reqs.filter(r => r.startsWith('POST'))[0]).toBe(`POST ${A}/api/exit {"version":"0.2.9","id":"core-1"}`)
   expect(serveRuns(w).length).toBe(1)
+})
+
+test('a copy from a release whose download fails keeps the older core: no exit, one toast', async ($, on) => {
+  const w = running('0.2.9', { release: '0.3.0', cached: false })
+  const clock = await start($, on, w)
+  expect(w.reqs.some(r => r.includes('/api/exit'))).toBe(false)
+  expect(serveRuns(w)).toEqual([])
+  expect(w.set).toEqual([`PINBOARD_URL=${A}`])
+  expect(w.tools).toEqual(['pin_0_2_9'])
+  expect(w.toasts.length).toBe(1)
+  expect(w.toasts[0]).toMatch(/no core of v0\.3\.0: .*Set Binary in \/plugin configure pinboard@pinboard/)
+  await seconds(clock, 70)
+  expect(w.programs.has(A)).toBe(true)
+  expect(w.toasts.length).toBe(1)
+})
+
+test('a core that started since the probe refuses the exit by its ID and is used', async ($, on) => {
+  const w = running('0.2.9', {
+    // another session replaced the core meanwhile, at the same URL
+    beforeExit: wd => {
+      wd.programs.set(A, { version: '0.2.9', id: 'core-2' })
+      wd.files.set(FILE, coreFile(A, '0.2.9', 'core-2'))
+    },
+    serve: () => ({ exitCode: 1, stderr: `pinboard: ${STATE} is served by the core at ${A} (pid 4243, version 0.2.9)` }),
+  })
+  await start($, on, w)
+  expect(w.reqs.filter(r => r.includes('/api/exit'))).toEqual([`POST ${A}/api/exit {"version":"0.2.9","id":"core-1"}`])
+  expect(w.programs.get(A)).toEqual({ version: '0.2.9', id: 'core-2' })
+  expect(w.set).toEqual([`PINBOARD_URL=${A}`])
+  expect(w.toasts).toEqual([])
 })
 
 test('the setting Binary is the core wanted, also in a copy from a release', { options: { binary: '/opt/pinboard' } }, async ($, on) => {
@@ -344,7 +384,7 @@ test('after a replace the core that runs is used whatever its version', async ($
     },
   })
   await start($, on, w)
-  expect(w.reqs.filter(r => r.includes('/api/exit'))).toEqual([`POST ${A}/api/exit {"version":"0.2.8"}`])
+  expect(w.reqs.filter(r => r.includes('/api/exit'))).toEqual([`POST ${A}/api/exit {"version":"0.2.8","id":"core-1"}`])
   expect(serveRuns(w).length).toBe(1)
   expect(w.set).toEqual([`PINBOARD_URL=${B}`])
 })
@@ -364,6 +404,57 @@ test('a start that brings up no core says why, and the next one waits 30 seconds
   await seconds(clock, 1)
   expect(w.set).toEqual([`PINBOARD_URL=${A}`])
   expect(w.tools).toEqual(['pin_0_3_0'])
+})
+
+test('a start that fails the same way again says so once, and again when the reason changes or after a core ran', async ($, on) => {
+  const taken = { exitCode: 1, stderr: 'pinboard: 127.0.0.1:48791 is taken by another program (address already in use)\n' }
+  const w = world({ serve: () => taken })
+  const clock = await start($, on, w)
+  await seconds(clock, 70)
+  expect(serveRuns(w).length).toBe(3)
+  expect(w.toasts.length).toBe(1)
+  w.serve = () => ({ exitCode: 1, stderr: 'pinboard: no ports left\n' })
+  await seconds(clock, 65)
+  expect(serveRuns(w).length).toBe(5)
+  expect(w.toasts.length).toBe(2)
+  expect(w.toasts[1]).toMatch(/no ports left$/)
+  // a core, then none again, for the first reason
+  w.serve = serves(A)
+  await seconds(clock, 35)
+  expect(w.set).toEqual([`PINBOARD_URL=${A}`])
+  w.programs.delete(A)
+  w.serve = () => ({ exitCode: 1, stderr: 'pinboard: no ports left\n' })
+  await seconds(clock, 70)
+  expect(w.toasts.length).toBe(3)
+  expect(w.toasts[2]).toBe(w.toasts[1])
+})
+
+test('a download that fails again at every start says so once', async ($, on) => {
+  const w = world({ release: '0.3.0', cached: false })
+  const clock = await start($, on, w)
+  await seconds(clock, 70)
+  expect(serveRuns(w)).toEqual([])
+  expect(w.toasts.length).toBe(1)
+  expect(w.toasts[0]).toMatch(/no core of v0\.3\.0/)
+})
+
+test('a state directory the core spells another way finds its core, by the ID', async ($, on) => {
+  // XDG_STATE_HOME as the plugin joins it, and the path as the core cleans and reports it
+  const dir = '/state/./x/pinboard/claude-code'
+  const clean = '/state/x/pinboard/claude-code'
+  const w = world({ env: { XDG_STATE_HOME: '/state/./x', HOME: '/home/u' } })
+  w.serve = wd => {
+    wd.programs.set(A, { version: '0.3.0', state: clean })
+    // the engine reads the file by the clean path
+    wd.files.set(`${clean}/core.json`, coreFile(A))
+    return { exitCode: 0 }
+  }
+  const clock = await start($, on, w)
+  await seconds(clock, 40)
+  expect(serveRuns(w)).toEqual([['pinboard', 'serve', '--listen', '127.0.0.1:48791', '--state', dir, '--detach']])
+  expect(w.set).toEqual([`PINBOARD_URL=${A}`])
+  expect(w.tools).toEqual(['pin_0_3_0'])
+  expect(w.toasts).toEqual([])
 })
 
 test('an older core found within 30 seconds of a start is used, since no start may follow its exit', async ($, on) => {

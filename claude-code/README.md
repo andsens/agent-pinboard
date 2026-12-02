@@ -21,7 +21,7 @@ What it does:
 
 - **Core**: the plugin has a core of its own, apart from the core of the Paseo plugin, in the state directory
   `claude-code` inside that of pinboard (State, below). At session start it reads `core.json` there and asks the core
-  that file names for `GET /api/health`, with 2 seconds to answer. A core that answers for that directory is used.
+  that file names for `GET /api/health`, with 2 seconds to answer. A core that answers with the ID of that file is used.
   When none does, the plugin starts `pinboard serve --listen 127.0.0.1:<port> --state <dir> --detach`, on port 48791
   unless the setting Port names another; `0` is a free port, where the core takes the port of the last core first,
   and a value that is no port from 0 to 65535 gets a toast and 48791. A core that runs keeps its port: a changed
@@ -29,8 +29,9 @@ What it does:
   toast says so, naming the port and the setting. The core detaches itself (a session of its own; on Windows, no
   console), so it outlives the session and the other Claude Code sessions use it too, with its output in `core.log`
   in its state directory. A core strictly older than the one the plugin would start is asked to exit
-  (`POST /api/exit`) and replaced, at most every 30 seconds; a core of the same or a newer version, or of a version
-  that can't be compared, is used as it is. The versions compare as semver: that of the running core from its health
+  (`POST /api/exit`, with the version and the ID it answered) and replaced, at most every 30 seconds, once the core
+  to start in its place is there: while its download fails, the older core is used. A core of the same or a newer
+  version, or of a version that can't be compared, is used as it is. The versions compare as semver: that of the running core from its health
   answer, the wanted one the release of the plugin, or what `<binary> --version` prints with Binary set or in a
   checkout. `PINBOARD_URL` in the environment of the session names the core in use to scripts
   (`docs/contracts.md`, section 6). The binary is
@@ -41,7 +42,7 @@ What it does:
   `$XDG_CACHE_HOME/pinboard/cores/<tag>/<os>-<arch>/bin/pinboard[.exe]` (`~/.cache` without it, `~/Library/Caches`
   on macOS, `%LOCALAPPDATA%` on Windows), the cache the Paseo plugin uses too; later starts take it from there. A
   failed download says why in a toast, with the setting Binary as the way out, and the next start tries again. Else,
-  in a checkout, which has no version, `pinboard` on the PATH; a checkout never downloads. A core that stops answering for 5 seconds is looked for again through `core.json`, and started again when none answers, at most every 30 seconds.
+  in a checkout, which has no version, `pinboard` on the PATH; a checkout never downloads. A core that stops answering for 5 seconds is looked for again through `core.json`, and started again when none answers, at most every 30 seconds. A start that fails for the same reason as the one before says so in no second toast.
 - **Inside Paseo**: in a session that Paseo runs, the plugin stands down: no core, no tools, no delivery, no
   `/pinboard-pane` and no system-prompt section. It takes that from `PASEO_AGENT_ID` in the environment at session
   start, whatever `PINBOARD_URL` says. Such a session gets its board from the Paseo plugin, and has no board when the

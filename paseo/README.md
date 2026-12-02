@@ -43,13 +43,20 @@ first, the one of the core before it). Every interactive agent gets the MCP serv
 environment, for scripts (`docs/contracts.md`, section 6). The port stays the same across restarts of the core, plugin
 reloads and the switch to the dev plugin and back, so that URL keeps working in open agents. When another program
 holds the port, the core waits 5 seconds for it, then fails with an error naming the port, shown on the board and in
-`paseo plugin logs`.
+`paseo plugin logs`. When that program is a core of 0.2.x, which the Claude Code plugin of that version started and
+which outlives it, the error says so and gives the command that stops it: `pkill -x pinboard` on Linux and macOS,
+`taskkill /IM pinboard.exe /F` on Windows.
 
-One core serves a state directory at a time. A start that finds another core on the directory fails with
+One core serves a state directory at a time. The first start after the plugin loaded, and the start after the plugin
+stopped its core, may find a core left on the directory: the core of a daemon that was killed, or the core behind a
+Binary that is a script, which the stop of the script leaves running. The plugin asks that core to exit
+(`POST /api/exit` with the ID of `core.json`, once the health of the core carries that ID) and starts once more. Any
+other start that finds another core on the directory fails with
 `<dir> is served by the core at <url> (pid <n>, version <version>)` and the hint "Another core serves the state
-directory: the plugin is enabled under its other ID as well (pinboard and pinboard-dev), or a core was started by
-hand. Disable that plugin or stop that core", on the board and in `paseo plugin logs`.
-`pinboard stop [--state <dir>]` stops a core started by hand.
+directory: the plugin is enabled under its other ID as well (pinboard and pinboard-dev), another Paseo daemon runs
+it, or a core was started by hand or left behind. Disable that plugin, or stop that core with: pinboard stop --state
+<dir>", on the board and in `paseo plugin logs`. With the plugin enabled under both IDs, or in two daemons of one
+user, the one that loaded last has the core and the other shows that error.
 
 The state directory is the setting State (a leading `~` is the home directory). With the setting empty it is `paseo`
 in the state directory of pinboard: `$XDG_STATE_HOME/pinboard/paseo`, or `~/.local/state/pinboard/paseo` without that

@@ -65,7 +65,7 @@ async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], w:
     return w.submit === 'drop' ? { drop: 'a hook refused it' } : { text: e.text }
   })
   // The core.json of the state directory names the core, and plugin.json no release.
-  on('fs.read', (_, e) => ({ value: JSON.stringify(e.path === `${STATE}/core.json` ? { url: CORE, pid: 1, version: '0.3.0' } : { name: 'pinboard' }) }))
+  on('fs.read', (_, e) => ({ value: JSON.stringify(e.path === `${STATE}/core.json` ? { url: CORE, pid: 1, version: '0.3.0', id: 'core-1' } : { name: 'pinboard' }) }))
   on('process.run', (_, e) => {
     w.runs.push([...e.argv])
     return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
@@ -75,7 +75,7 @@ async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], w:
     if (!e.url.startsWith(CORE)) throw new Error(`$.http.fetch(${e.url}) failed: ECONNREFUSED`)
     const method = e.init?.method ?? 'GET'
     const url = e.url.slice(CORE.length)
-    if (url === '/api/health') return reply(200, JSON.stringify({ name: 'pinboard', version: '0.3.0', state: STATE }))
+    if (url === '/api/health') return reply(200, JSON.stringify({ name: 'pinboard', version: '0.3.0', state: STATE, id: 'core-1' }))
     if (url.startsWith('/mcp')) {
       w.reqs.push(`MCP ${url} ${(JSON.parse(String(e.init?.body)) as { method: string }).method}`)
       if (!w.mcp) throw new Error(`$.http.fetch(${e.url}) failed: ECONNREFUSED`)

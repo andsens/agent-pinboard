@@ -482,12 +482,14 @@ The bridge is a Paseo plugin in `paseo/`.
 
 - **Core**: starts `pinboard serve` on the daemon machine on first use (the binary set in the plugin settings,
   else the one shipped with the plugin through Nix, else `pinboard` on `PATH`), with `--state`: the directory the setting State
-  names, else `paseo` in the state directory of section 3, which the plugin finds by the same rules. It reads `listening <url>`, and stops it with the plugin, waiting until its process is gone. The
+  names, else `paseo` in the state directory of section 3, which the plugin finds by the same rules. It reads `listening <url>`, and stops it with the plugin, waiting up to 5 seconds until its process is gone and killing it then. The
   core listens on a fixed port, `--listen 127.0.0.1:48790` by default, the same for the packaged and the dev plugin,
   so the MCP URL an open agent holds keeps working across restarts of the core, plugin reloads and the switch between
   the two. The setting Port changes it; `0` is a free port, where the core takes the port of `core.json` first
   (section 6). The core listens on loopback only. When another program holds the port, the core doesn't start and the
-  error says so; a start that fails on the lock of the state directory (section 6) says that another core serves it.
+  error says so, naming a core of 0.2.x on the port as such, with the command that stops it. A start that fails on the lock of the state directory (section 6) says that another core serves it; the first
+  start after the plugin loaded and the start after a stop first ask the core of `core.json` to exit, by its ID, and
+  start once more, since that core is one a killed daemon or a stopped Binary script left behind.
   The setting Core URL points the plugin at a core that runs elsewhere (a `pinboard serve` started by hand) instead:
   API and MCP server both come from there, and the plugin neither starts nor stops it. Before the plugin follows such
   a core, `GET <Core URL>/api/health` has 2 seconds to answer `200` with the name `pinboard`; else every use fails
@@ -499,7 +501,7 @@ The bridge is a Paseo plugin in `paseo/`.
   directory plugin whose manifest ID is `pinboard` and whose parent holds the Go module of the core. The setting
   Checkout names it instead. The dev core runs in the checkout with `serve`, on the same state directory: the Binary setting when set, else the core built from the checkout
   inside `nix develop`. A reload of the plugin restarts it, with the Go code as it is then. One state directory
-  takes one core (section 3), so with both plugins enabled the core of the second fails to start.
+  takes one core (section 3), so with both plugins enabled one of them has no core: the one that loaded last takes it, and the start of the other fails.
 - **MCP**: in `agent.open.before` adds the MCP server `pinboard` at `<core>/mcp?agent=<agent ID>` to every
   interactive agent on every launch, and `PINBOARD_URL` (section 6) to its environment, neither stored with the
   agent.

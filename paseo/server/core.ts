@@ -1,6 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, posix, win32 } from "node:path";
+import { join, posix, resolve as resolvePath, win32 } from "node:path";
 import { createInterface } from "node:readline";
 
 /** How long the core may take to print its `listening` line. */
@@ -14,8 +15,10 @@ const STDERR_TAIL = 2_000;
  * opens: the URL has to stay valid across restarts of the core, also with a new state directory.
  */
 export const DEFAULT_PORT = 48790;
-/** How long a core at the Core URL setting gets to answer the health request. */
+/** How long a core gets to answer a request that asks what it is, or asks it to exit. */
 const HEALTH_TIMEOUT_MS = 2_000;
+/** How long a core that was told to stop gets to exit before it is killed. */
+const STOP_TIMEOUT_MS = 5_000;
 
 export interface ServeConfig {
   /** The pinboard binary: a path (a leading `~` is the home directory), or a name on PATH; empty for the default. */
@@ -73,33 +76,34 @@ export interface Launch {
 }
 
 export type Spawn = (launch: Launch) => ChildProcessWithoutNullStreams;
-export type Terminate = (child: ChildProcessWithoutNullStreams) => Promise<void>;
+/** Sends a core the signal, without waiting for the exit. */
+export type Terminate = (child: ChildProcessWithoutNullStreams, signal: NodeJS.Signals) => Promise<void>;
 
 /**
- * Stops a core. One in a process group of its own goes by the group, so what it started goes too. Windows has no
- * process groups to signal: there, and for any other core, `terminate` stops it.
+ * Signals a core. One in a process group of its own goes by the group, so what it started goes too. Windows has no
+ * process groups to signal: there, and for any other core, `terminate` does it.
  */
 export async function stopChild(
   child: ChildProcessWithoutNullStreams,
   group: boolean,
   terminate: Terminate,
+  signal: NodeJS.Signals = "SIGTERM",
   platform: NodeJS.Platform = process.platform,
 ): Promise<void> {
-  if (!group || !child.pid || platform === "win32") return terminate(child);
+  if (!group || !child.pid || platform === "win32") return terminate(child, signal);
   try {
-    process.kill(-child.pid, "SIGTERM");
+    process.kill(-child.pid, signal);
   } catch {
     // already gone
   }
-  if (child.exitCode === null && child.signalCode === null) {
-    await new Promise<void>((resolve) => child.once("close", () => resolve()));
-  }
 }
+
+/** The state directory of a configuration. */
+const stateOf = (config: ServeConfig) => expandHome(config.state.trim()) || stateHome();
 
 /** The arguments of `pinboard serve` for a configuration (contract section 6). */
 export function serveArgs(config: ServeConfig): string[] {
-  const state = expandHome(config.state.trim()) || stateHome();
-  return ["serve", "--listen", listenAddr(config.port), "--state", state];
+  return ["serve", "--listen", listenAddr(config.port), "--state", stateOf(config)];
 }
 
 /**
@@ -137,18 +141,56 @@ export function baseOf(url: string): string {
   return u.toString();
 }
 
+/** The status and the JSON body of an answer within `timeoutMs`; null without one. */
+async function ask(
+  url: string | URL,
+  init: RequestInit = {},
+  timeoutMs = HEALTH_TIMEOUT_MS,
+): Promise<{ status: number; body: Record<string, unknown> | null } | null> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...init, signal: abort.signal });
+    const body: unknown = await res.json().catch(() => null);
+    return { status: res.status, body: typeof body === "object" ? (body as Record<string, unknown> | null) : null };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Throws unless a pinboard core answers at `base`: `GET api/health` gives 200 with the name `pinboard` (contract
  * section 6).
  */
 export async function checkCore(base: string, timeoutMs = HEALTH_TIMEOUT_MS): Promise<void> {
-  const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), timeoutMs);
-  const health = await fetch(new URL("api/health", base), { signal: abort.signal })
-    .then(async (res) => (res.status === 200 ? ((await res.json()) as { name?: unknown } | null) : null))
-    .catch(() => null)
-    .finally(() => clearTimeout(timer));
-  if (health?.name !== "pinboard") throw new Error(`Core URL ${base} is no pinboard core`);
+  const health = await ask(new URL("api/health", base), {}, timeoutMs);
+  if (health?.status !== 200 || health.body?.name !== "pinboard") throw new Error(`Core URL ${base} is no pinboard core`);
+}
+
+/**
+ * Asks the core that serves the state directory to exit: the one `core.json` there names, once its health carries
+ * the ID of the file, and by that ID, so that no other program is told to exit (contract section 6). True when the
+ * core took the request.
+ */
+export async function exitCoreOf(state: string): Promise<boolean> {
+  let file: { url?: unknown; id?: unknown } | null;
+  try {
+    file = JSON.parse(await readFile(join(state, "core.json"), "utf8")) as typeof file;
+  } catch {
+    return false;
+  }
+  const { url, id } = file ?? {};
+  if (typeof url !== "string" || typeof id !== "string" || id === "") return false;
+  const health = await ask(`${url}/api/health`);
+  if (health?.status !== 200 || health.body?.name !== "pinboard" || health.body.id !== id) return false;
+  const exit = await ask(`${url}/api/exit`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id }),
+  });
+  return exit?.status === 202;
 }
 
 /** The MCP URL of the core for one agent (contract section 5). */
@@ -160,17 +202,26 @@ export function mcpUrl(base: string, agentId: string): string {
 
 interface Running {
   key: string;
+  /** The process of the latest start, and whether its streams closed. */
   child: ChildProcessWithoutNullStreams;
+  closed: boolean;
   url: Promise<string>;
 }
 
 /**
  * One `pinboard serve` process, started on first use and shared by everything in the plugin. A change of binary,
  * state directory or addresses restarts it; an exit clears it, so the next use starts a new one. `stop` ends it and
- * waits until it is gone: the next core of the state directory needs the lock the old one holds.
+ * waits until its process is gone, for `STOP_TIMEOUT_MS` at most: the next core of the state directory needs the
+ * lock the old one holds.
+ *
+ * A start that finds a core on the state directory asks that core to exit and starts once more, when the core can be
+ * a leftover of this plugin: at the first start (the daemon before was killed and its core lives on) and at the
+ * start after a stop (a Binary that is a script leaves the core behind when the script is stopped). At any other
+ * start the core belongs to another plugin that runs, and stays.
  */
 export class CoreServer {
   private running: Running | null = null;
+  private takeOver = true;
 
   constructor(
     private readonly spawn: Spawn,
@@ -179,6 +230,7 @@ export class CoreServer {
     private readonly defaultBinary = "pinboard",
     private readonly devBinary = "pinboard-dev",
     private readonly timeoutMs?: number,
+    private readonly stopMs = STOP_TIMEOUT_MS,
   ) {}
 
   async url(config: ServeConfig): Promise<string> {
@@ -194,72 +246,115 @@ export class CoreServer {
   }
 
   async stop(): Promise<void> {
-    const running = this.running;
+    const child = this.running?.child;
     this.running = null;
-    if (running && running.child.exitCode === null && running.child.signalCode === null) {
-      const gone = new Promise<void>((resolve) => running.child.once("close", () => resolve()));
-      await this.terminate(running.child);
-      await gone;
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    this.takeOver = true;
+    // `exit`: the streams of a core behind a script stay open after the script is gone, and `close` never comes
+    let timer: NodeJS.Timeout | undefined;
+    const gone = new Promise<boolean>((resolve) => {
+      child.once("exit", () => resolve(true));
+      timer = setTimeout(() => resolve(false), this.stopMs);
+    });
+    await this.terminate(child, "SIGTERM");
+    if (!(await gone)) {
+      this.log(`pinboard serve did not exit within ${this.stopMs} ms: killing it`);
+      await this.terminate(child, "SIGKILL").catch(() => {});
     }
+    clearTimeout(timer);
   }
 
   private start(key: string, config: ServeConfig): Running {
     const launch = launchOf(config, this.defaultBinary, this.devBinary);
     const timeoutMs = this.timeoutMs ?? (config.checkout?.trim() ? DEV_START_TIMEOUT_MS : START_TIMEOUT_MS);
-    const child = this.spawn(launch);
+    // as the core resolves it
+    const state = resolvePath(launch.cwd ?? "", stateOf(config));
+    let takeOver = this.takeOver;
+    this.takeOver = false;
+    const running = { key, closed: false } as Running;
+    const clear = () => {
+      if (this.running === running) this.running = null;
+    };
     let stderr = "";
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk: string) => {
-      stderr = (stderr + chunk).slice(-STDERR_TAIL);
-    });
-    const failure = (what: string) => {
+    const failure = async (what: string) => {
       const detail = stderr.trim();
       let hint = "";
       if (/address already in use/i.test(detail)) {
-        hint = ". Another program holds the port: stop it, or set another Port in the Pinboard settings";
+        const addr = listenAddr(config.port);
+        // a core from before the lock and `core.json` answers its health with a bare 204
+        const old = (await ask(`http://${addr}/api/health`))?.status === 204;
+        hint = old
+          ? `. A core of an earlier version still runs on port ${addr.split(":")[1]}, with the boards of earlier ` +
+            "sessions. Paseo has a core of its own now; stop the old one with: " +
+            (process.platform === "win32" ? "taskkill /IM pinboard.exe /F" : "pkill -x pinboard")
+          : ". Another program holds the port: stop it, or set another Port in the Pinboard settings";
       } else if (/is served by the core at|is locked by another core/.test(detail)) {
         hint =
           ". Another core serves the state directory: the plugin is enabled under its other ID as well (pinboard and " +
-          "pinboard-dev), or a core was started by hand. Disable that plugin or stop that core";
+          "pinboard-dev), another Paseo daemon runs it, or a core was started by hand or left behind. Disable that " +
+          `plugin, or stop that core with: pinboard stop --state ${state}`;
       }
       return new Error(`${launch.command} ${launch.args.join(" ")}: ${what}${detail ? `: ${detail}` : ""}${hint}`);
     };
 
-    const running: Running = {
-      key,
-      child,
-      url: new Promise<string>((resolve, reject) => {
+    const serve = (): Promise<string> => {
+      const child = this.spawn(launch);
+      running.child = child;
+      running.closed = false;
+      stderr = "";
+      child.stderr.setEncoding("utf8");
+      child.stderr.on("data", (chunk: string) => {
+        stderr = (stderr + chunk).slice(-STDERR_TAIL);
+      });
+      const url = new Promise<string>((resolve, reject) => {
+        const fail = (what: string) => void failure(what).then(reject);
         const lines = createInterface({ input: child.stdout });
         const timer = setTimeout(() => {
-          reject(failure(`no "listening" line within ${timeoutMs} ms`));
-          void this.terminate(child);
+          fail(`no "listening" line within ${timeoutMs} ms`);
+          void this.terminate(child, "SIGTERM");
         }, timeoutMs);
         lines.once("line", (line) => {
           clearTimeout(timer);
           const url = listeningUrl(line);
           if (url) {
             this.log(`serving ${url}`);
+            takeOver = false;
             resolve(url);
           } else {
-            reject(failure(`unexpected first line ${JSON.stringify(line)}`));
-            void this.terminate(child);
+            fail(`unexpected first line ${JSON.stringify(line)}`);
+            void this.terminate(child, "SIGTERM");
           }
         });
         child.once("error", (error) => {
           clearTimeout(timer);
-          reject(failure(error.message));
+          fail(error.message);
         });
         child.once("close", (code, signal) => {
           clearTimeout(timer);
-          reject(failure(`exited (${signal ?? code}) before it was listening`));
+          fail(`exited (${signal ?? code}) before it was listening`);
         });
-      }),
+      });
+      child.once("close", (code, signal) => {
+        this.log(`pinboard serve exited (${signal ?? code})${stderr.trim() ? `: ${stderr.trim()}` : ""}`);
+        if (running.child !== child) return;
+        running.closed = true;
+        // while a second start may follow, the failed one stays in place for it
+        if (!takeOver) clear();
+      });
+      return url;
     };
-    running.url.catch(() => {});
-    child.once("close", (code, signal) => {
-      this.log(`pinboard serve exited (${signal ?? code})${stderr.trim() ? `: ${stderr.trim()}` : ""}`);
-      if (this.running === running) this.running = null;
+
+    running.url = serve().catch(async (error: Error) => {
+      const again = takeOver && /is served by the core at/.test(stderr) && (await exitCoreOf(state));
+      takeOver = false;
+      if (again && this.running === running) {
+        this.log(`asked the core left on ${state} to exit; starting once more`);
+        return serve();
+      }
+      if (running.closed) clear();
+      throw error;
     });
+    running.url.catch(() => {});
     return running;
   }
 }

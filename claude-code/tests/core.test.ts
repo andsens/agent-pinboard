@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
-import { ask, coreUrl, oldCoreRuns, older, probe, stateHome } from '../hooks/core'
+import { ask, coreFile, oldCoreRuns, older, probe, stateHome } from '../hooks/core'
 
 // The core of a release, found and downloaded at session start, against a mocked engine: a release at a fake base
 // URL, a cache folder in memory and tar answered by the test. scripts/test-claude-download.sh runs the same path for real.
@@ -42,7 +42,7 @@ async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], wo
     // the core answers once a serve ran; before, nothing listens and the engine rejects
     if (e.url.startsWith(CORE) || e.url.startsWith('http://127.0.0.1:48790')) {
       if (!e.url.startsWith(CORE) || !served()) throw new Error(`$.http.fetch(${e.url}) failed: ECONNREFUSED`)
-      if (e.url.endsWith('/api/health')) return reply(200, JSON.stringify({ name: 'pinboard', version: '1.2.3', state: STATE }))
+      if (e.url.endsWith('/api/health')) return reply(200, JSON.stringify({ name: 'pinboard', version: '1.2.3', state: STATE, id: 'core-1' }))
       return reply(200, e.url.includes('/mcp') ? JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [] } }) : '{"boards":[]}')
     }
     world.fetched.push(e.url)
@@ -51,7 +51,7 @@ async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], wo
     return reply(404)
   })
   on('fs.read', (_, e) => {
-    if (e.path === `${STATE}/core.json` && served()) return { value: JSON.stringify({ url: CORE, pid: 1, version: '1.2.3' }) }
+    if (e.path === `${STATE}/core.json` && served()) return { value: JSON.stringify({ url: CORE, pid: 1, version: '1.2.3', id: 'core-1' }) }
     if (e.path.endsWith('/.claude-plugin/plugin.json')) {
       return { value: JSON.stringify({ name: 'pinboard', ...(world.version ? { version: world.version } : {}) }) }
     }
@@ -233,46 +233,50 @@ test('the state directory is claude-code in the state directory of pinboard, by 
   }
 })
 
-test('the URL of a core is read from the core.json of the state directory', async () => {
-  const file = JSON.stringify({ url: CORE, pid: 4242, version: '0.3.0' })
-  expect(await coreUrl(engine({ files: { [`${STATE}/core.json`]: file } }).$, STATE)).toBe(CORE)
-  expect(await coreUrl(engine({ files: { 'C:\\state\\core.json': file } }).$, 'C:\\state')).toBe(CORE)
-  for (const text of [undefined, '', '{"url": "http://127', 'null', '[]', '{}', '{"url": 41001}']) {
+const FILE = { url: CORE, id: 'core-1' }
+
+test('the URL and the ID of a core are read from the core.json of the state directory', async () => {
+  const file = JSON.stringify({ url: CORE, pid: 4242, version: '0.3.0', id: 'core-1' })
+  expect(await coreFile(engine({ files: { [`${STATE}/core.json`]: file } }).$, STATE)).toEqual(FILE)
+  expect(await coreFile(engine({ files: { 'C:\\state\\core.json': file } }).$, 'C:\\state')).toEqual(FILE)
+  // a file without an ID names no core
+  const none = [undefined, '', '{"url": "http://127', 'null', '[]', '{}', '{"url": 41001, "id": "core-1"}']
+  for (const text of [...none, `{"url": "${CORE}"}`, `{"url": "${CORE}", "id": ""}`, `{"url": "${CORE}", "id": 7}`]) {
     const files: Record<string, string> = text === undefined ? {} : { [`${STATE}/core.json`]: text }
-    expect(`${text}: ${await coreUrl(engine({ files }).$, STATE)}`).toBe(`${text}: undefined`)
+    expect(`${text}: ${await coreFile(engine({ files }).$, STATE)}`).toBe(`${text}: undefined`)
   }
 })
 
 const health = (body: unknown, status = 200): Reply => ({ status, text: typeof body === 'string' ? body : JSON.stringify(body) })
 
-test('probe finds a core live when its health names pinboard and the state directory', async () => {
-  const { $, asked } = engine({ fetch: () => health({ name: 'pinboard', version: '0.3.0', state: STATE }) })
-  expect(await probe($, CORE, STATE)).toEqual({ url: CORE, version: '0.3.0' })
+test('probe finds a core live when its health names pinboard and the ID of the core.json, whatever the state directory', async () => {
+  const { $, asked } = engine({ fetch: () => health({ name: 'pinboard', version: '0.3.0', state: '/elsewhere', id: 'core-1' }) })
+  expect(await probe($, FILE)).toEqual({ ...FILE, version: '0.3.0' })
   expect(asked).toEqual([`${CORE}/api/health`])
   // a core without a version is live, with a version that compares with none
-  expect(await probe(engine({ fetch: () => health({ name: 'pinboard', state: STATE }) }).$, CORE, STATE)).toEqual({ url: CORE, version: '' })
+  expect(await probe(engine({ fetch: () => health({ name: 'pinboard', id: 'core-1' }) }).$, FILE)).toEqual({ ...FILE, version: '' })
 })
 
 test('probe finds no live core behind anything else', async () => {
   const dead: [string, Reply][] = [
     ['a refused connection', new Error('ECONNREFUSED')],
-    ['another name', health({ name: 'grafana', version: '0.3.0', state: STATE })],
-    ['another state directory', health({ name: 'pinboard', version: '0.3.0', state: '/state/pinboard' })],
-    ['no state', health({ name: 'pinboard', version: '0.3.0' })],
+    ['another name', health({ name: 'grafana', version: '0.3.0', state: STATE, id: 'core-1' })],
+    ['another ID', health({ name: 'pinboard', version: '0.3.0', state: STATE, id: 'core-2' })],
+    ['no ID', health({ name: 'pinboard', version: '0.3.0', state: STATE })],
     ['a core from before health had a body', health('', 204)],
-    ['the right body under another status', health({ name: 'pinboard', version: '0.3.0', state: STATE }, 404)],
+    ['the right body under another status', health({ name: 'pinboard', version: '0.3.0', state: STATE, id: 'core-1' }, 404)],
     ['a page', health('<html>pinboard</html>')],
     ['JSON null', health('null')],
   ]
   for (const [what, reply] of dead) {
-    expect(`${what}: ${JSON.stringify(await probe(engine({ fetch: () => reply }).$, CORE, STATE))}`).toBe(`${what}: undefined`)
+    expect(`${what}: ${JSON.stringify(await probe(engine({ fetch: () => reply }).$, FILE))}`).toBe(`${what}: undefined`)
   }
 })
 
 test('a request that gets no answer in 2 seconds counts as unanswered', async () => {
   const { $, pass } = engine({ fetch: () => 'silence' })
   let done = false
-  const probing = probe($, CORE, STATE).then(core => {
+  const probing = probe($, FILE).then(core => {
     done = true
     return core
   })
