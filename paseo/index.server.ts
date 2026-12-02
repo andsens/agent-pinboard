@@ -90,7 +90,7 @@ export default function contribute(server: PluginServerContext) {
     return downloaded;
   };
 
-  // From a checkout, the plugin is the dev plugin: its core is built from the checkout (contract section 9).
+  // From a checkout, the plugin is the dev plugin: its core is built from the checkout (contract section 7).
   // A Git install starts the Binary setting, else the core of its release, downloaded. A packaged plugin starts the
   // Binary setting, else DEFAULT_BINARY.
   const serveConfig = async (values: Awaited<ReturnType<typeof readSettings>>) => {
@@ -111,7 +111,7 @@ export default function contribute(server: PluginServerContext) {
     return { ...config, binary: core.binary };
   };
 
-  // The board label follows the owners the core reports; a label set by hand is a transfer (contract section 9).
+  // The board label follows the owners the core reports; a label set by hand is a transfer (contract section 7).
   // The paseo CLI: the setting, else the CLI of the Paseo app the daemon runs from, else PATH; a failure backs off.
   const mirror = new LabelMirror({
     writeLabel: async (agentId, board) => {
@@ -140,7 +140,7 @@ export default function contribute(server: PluginServerContext) {
     log,
   });
 
-  // Each board carries the session title of its owner as its name (contract section 9).
+  // Each board carries the session title of its owner as its name (contract section 7).
   const names = new NameMirror({
     writeName: async (board, name) => {
       if (!following) throw new Error("no core yet");
@@ -161,7 +161,7 @@ export default function contribute(server: PluginServerContext) {
   let paseoApi: PaseoApi | null = null;
 
   // Implicit Go: the queue of a board goes to its owner once the owner is idle and the board quiet (contract
-  // section 9).
+  // section 7).
   const delivery = new Delivery({
     deliver: async (board, ready, unflush) => {
       const paseo = paseoApi;
@@ -298,7 +298,7 @@ export default function contribute(server: PluginServerContext) {
   });
 
   // Every interactive agent gets the MCP server of the core on every launch, with the agent ID in the URL (contract
-  // section 6). Never stored with the agent. The core keeps its port (the Port setting) across restarts, so the URL an
+  // section 5). Never stored with the agent. The core keeps its port (the Port setting) across restarts, so the URL an
   // open agent holds stays valid.
   server.addHook("agent.open.before", async ({ request }, context) => {
     watch(context.paseo);

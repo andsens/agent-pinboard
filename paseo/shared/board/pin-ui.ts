@@ -1,6 +1,6 @@
 // Generated from shared/board of the repo root by `npm run sync` (scripts/sync-board.mjs). Edit that, not this copy.
 // What a pin shows and offers, without drawing it: which text field it has, its placeholder, and the icon actions
-// in their order with their labels (docs/contracts.md section 7). Shared by the native board of the Paseo plugin
+// in their order with their labels (docs/contracts.md section 6). Shared by the native board of the Paseo plugin
 // (paseo/shared/board holds the copy).
 import { ACTION_LABEL, actionsOf, canSend, isMulti, QUEUED_LABEL, queuedLine } from "./logic";
 import type { Action, Draft, Kind, Pin } from "./types";
@@ -74,7 +74,7 @@ export type IconEntry =
   | { kind: "action"; action: Action; icon: ActionIcon; label: string; disabled: boolean; why: string | null };
 
 /**
- * The icon row of a pin (section 7): on a queued pin what was queued and the take-back icon; else the reply of a
+ * The icon row of a pin (section 6): on a queued pin what was queued and the take-back icon; else the reply of a
  * critical pin, then the actions of the kind in their order. Every action carries the typed text, and its label says
  * so.
  * `shortcut` is how the primary action is sent from the field (" · Enter" where Enter sends), or "" where none.
@@ -90,10 +90,10 @@ export function iconRow(pin: Pin, d: Draft | undefined, noteOpen: boolean, short
   }
   const text = !!d?.text?.trim();
   // A task and an approval have their own reply icon, which opens the field when it is empty, so a note icon beside it
-  // would do the same (the user, 2026-12-02).
+  // would do the same.
   if (pin.kind === "critical") {
     const open = showField(pin, d, noteOpen);
-    // A critical pin takes no answer of its own: its reply goes with the dismiss (the user, 2026-12-02).
+    // A critical pin takes no answer of its own: its reply goes with the dismiss.
     row.push({ kind: "note", icon: "reply", label: open ? "Close the reply" : "Reply (goes with dismiss)", pressed: open });
   }
   for (const action of actionsOf(pin.kind)) {
@@ -111,7 +111,7 @@ export function iconRow(pin: Pin, d: Draft | undefined, noteOpen: boolean, short
             : ACTION_LABEL[action];
     if (text && action !== "answer" && !NO_FIELD.has(pin.kind)) label += action === "rephrase" ? ", with the text as what is unclear" : ", with the text";
     if (why) label += ` (${why})`;
-    // Enter in the field is a shortcut for this icon, never the only way (the user, 2026-12-02).
+    // Enter in the field is a shortcut for this icon, never the only way.
     else if (action === PRIMARY[pin.kind] && !NO_FIELD.has(pin.kind)) label += shortcut;
     const icon = action === "answer" && (pin.kind === "decision" || pin.kind === "question") ? "check" : ICON[action];
     row.push({ kind: "action", action, icon, label, disabled: over, why });

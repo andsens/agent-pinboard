@@ -7,7 +7,7 @@ export const ICON = "Pin";
 
 /**
  * The pin icon with a small dot at its top right: the pill wears it while the board has something new (contract
- * section 9). The SDK pill has no badge, so the dot is part of the icon.
+ * section 7). The SDK pill has no badge, so the dot is part of the icon.
  */
 export function PinWithDot({ size, color, theme }: PluginButtonIconProps) {
   const dot = Math.max(5, Math.round(size * 0.4));

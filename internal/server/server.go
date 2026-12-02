@@ -1,5 +1,5 @@
-// Package server serves the HTTP API with server-sent events and the MCP server of docs/contracts.md (sections 6 and
-// 7).
+// Package server serves the HTTP API with server-sent events and the MCP server of docs/contracts.md (sections 5 and
+// 6).
 package server
 
 import (

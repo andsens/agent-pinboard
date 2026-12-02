@@ -27,7 +27,7 @@ export interface NameMirrorOptions {
 }
 
 /**
- * Names each board after the session that owns it (contract section 9): the title of the owner, again whenever the
+ * Names each board after the session that owns it (contract section 7): the title of the owner, again whenever the
  * title or the owner changes. A board without an owner, or whose owner has no title yet, keeps its name. After a
  * failed write, name writes wait out an exponential backoff, with one log line per step.
  */

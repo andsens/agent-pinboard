@@ -1,6 +1,6 @@
 # Paseo bridge
 
-The Paseo side of Pinboard (`docs/contracts.md`, section 9), as a Paseo plugin.
+The Paseo side of Pinboard (`docs/contracts.md`, section 7), as a Paseo plugin.
 
 | Path | What |
 |---|---|

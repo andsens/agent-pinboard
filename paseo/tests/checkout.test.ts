@@ -16,12 +16,12 @@ describe("findSource", () => {
       "/h/config.json": config({
         "pinboard": { source: "directory", path: "/nix/store/x-pinboard-paseo-plugin", enabled: false },
         "pinboard-dev": { source: "directory", path: "/src/pb/paseo", enabled: true },
-        "beads-graph-dev": { source: "directory", path: "/src/bg/paseo", enabled: true },
+        "other-dev": { source: "directory", path: "/src/other/paseo", enabled: true },
       }),
       "/nix/store/x-pinboard-paseo-plugin/paseo-plugin.json": MANIFEST,
       "/src/pb/paseo/paseo-plugin.json": MANIFEST,
       "/src/pb/go.mod": MOD,
-      "/src/bg/paseo/paseo-plugin.json": JSON.stringify({ id: "beads-graph" }),
+      "/src/other/paseo/paseo-plugin.json": JSON.stringify({ id: "other" }),
     });
     expect(await findSource("/h", read)).toEqual({ checkout: "/src/pb" });
   });

@@ -1,7 +1,7 @@
 import type { Answer, Board, Draft } from "../shared/board/types";
 
 /**
- * The calls of the core HTTP API (contract section 7) that the native board makes through the plugin server: read a
+ * The calls of the core HTTP API (contract section 6) that the native board makes through the plugin server: read a
  * board, write a draft or an answer, take an answer back, report a pin seen, fetch an image attachment.
  */
 

@@ -1,7 +1,7 @@
 import type { Link } from "../shared/board/types";
 
 /**
- * What a press on a link of a pin does in Paseo (contract section 9): open an agent of this host, open a URL outside
+ * What a press on a link of a pin does in Paseo (contract section 7): open an agent of this host, open a URL outside
  * Paseo, or copy the target where Paseo has nothing to open it with.
  */
 export type LinkAction = { kind: "agent"; agentId: string } | { kind: "external"; url: string } | { kind: "copy"; text: string };

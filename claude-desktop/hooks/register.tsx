@@ -4,17 +4,17 @@ import type { ElementTable, EngineInterface, PluginOptions, Register } from 'cla
 import type { Action, Answer, Board, BoardData, BoardView, Draft, Folds, Link, Pin } from '../types'
 import { cacheHome, downloadCore, platform, releaseTag, releasesUrl } from './core'
 
-// Delivery waits this long after the last answer change (docs/contracts.md section 9).
+// Delivery waits this long after the last answer change (docs/contracts.md section 7).
 const QUIET_MS = 3000
 const RETRY_MS = 30000
 // A core that doesn't answer for this many polls in a row is started again, at most once per RETRY_MS.
 const DOWN_POLLS = 5
 // A pin that left the board stays drawn until the pane has had no press, typing, focus change or scroll for this long
-// (docs/contracts.md section 7).
+// (docs/contracts.md section 6).
 const LINGER_MS = 2000
 const DEFAULT_PORT = 48790
 const PLUGIN = 'pinboard'
-// The board is named after the session title (docs/contracts.md section 9), read this often; failed name writes
+// The board is named after the session title (docs/contracts.md section 7), read this often; failed name writes
 // wait from NAME_BACKOFF_MIN_MS, doubling up to NAME_BACKOFF_MAX_MS, as the Paseo bridge does.
 const TITLE_MS = 10000
 const NAME_BACKOFF_MIN_MS = 5000
@@ -388,7 +388,7 @@ async function loadBoard($: EngineInterface, id: string) {
 }
 
 // Drops the pins that left the board, all at once, when the user has done nothing in the pane for LINGER_MS, so no
-// card moves under a click (docs/contracts.md section 7).
+// card moves under a click (docs/contracts.md section 6).
 async function linger($: EngineInterface) {
   if (live.lingering) return
   live.lingering = true
@@ -411,7 +411,7 @@ function sameButDrafts(a: Board, b: Board): boolean {
   return strip(a) === strip(b)
 }
 
-// A write of the core API, docs/contracts.md section 7. An error goes to the pane's top line; a write that works
+// A write of the core API, docs/contracts.md section 6. An error goes to the pane's top line; a write that works
 // clears it and reads the board again, so the pane shows what the core made of it.
 async function write($: EngineInterface, method: string, path: string, body?: unknown): Promise<boolean> {
   const view = await read($, board)
@@ -512,7 +512,7 @@ async function openPane($: EngineInterface) {
   return $.ui.open({ id: PANE, title: PANE_TITLE })
 }
 
-// ---- The pane: the board drawn natively (docs/contracts.md section 7, The board, as far as the elements go) ----
+// ---- The pane: the board drawn natively (docs/contracts.md section 6, The board, as far as the elements go) ----
 
 type El = ElementTable
 type Ctx = { el: El; folds: Folds; now: number; surface: string; gone: Set<string> }
@@ -705,7 +705,7 @@ function options($: EngineInterface, c: Ctx, pin: Pin) {
 
 function fields($: EngineInterface, c: Ctx, pin: Pin) {
   const { Box, Code, Button, Input, Text } = c.el
-  // A queued pin keeps its fields, with what was sent, so the card keeps its height (docs/contracts.md section 7);
+  // A queued pin keeps its fields, with what was sent, so the card keeps its height (docs/contracts.md section 6);
   // typing in them goes nowhere (touch).
   const d = pin.answer ?? draftOf(pin)
   const out = []
@@ -726,7 +726,7 @@ function fields($: EngineInterface, c: Ctx, pin: Pin) {
     )
   }
   // The fields' submit label is ↵: the desktop app draws it as a button beside the field (an empty one too, as a blank
-  // square), and the ✓ on the card already sends. Enter submits (the user, 2026-12-02: "Enter submits. Always.").
+  // square), and the ✓ on the card already sends. Enter submits.
   if (pin.kind === 'task' && pin.paste) {
     if (pin.warning) out.push(<Text color="warning">{pin.warning}</Text>)
     out.push(
@@ -744,8 +744,7 @@ function fields($: EngineInterface, c: Ctx, pin: Pin) {
       />,
     )
   }
-  // A task with a paste box has no reply field: whatever the user would say goes at the end of the output (the user,
-  // 2026-12-02: "I'd just add stuff at the end of the output.").
+  // A task with a paste box has no reply field: whatever the user would say goes at the end of the output.
   if (pin.kind === 'status' || (pin.kind === 'task' && pin.paste)) return out
   const submit: Record<string, Action> = { critical: 'acknowledge', task: 'done' }
   out.push(
@@ -964,7 +963,7 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'pinboard-pane' }, async $ => {
     // isPlaced says some surface draws the pane, not the one the command came from: the phone app draws none, and
-    // still heard "opened" while the desktop app held it (the user, 2026-12-02: "lol. No it didn't").
+    // still heard "opened" while the desktop app held it.
     const { isPlaced } = await openPane($)
     // Which apps draw this session's plugin UI at all: a phone that never attached to draw is not among them.
     const surfaces = (await $.session.surfaces()).join(', ') || 'none'

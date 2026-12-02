@@ -3,18 +3,18 @@ import { z } from "zod";
 import type { Board } from "./board/types";
 
 /**
- * The agent label that mirrors which board an agent owns (docs/contracts.md, sections 3 and 9). The value is the
+ * The agent label that mirrors which board an agent owns (docs/contracts.md, sections 3 and 7). The value is the
  * board ID; an empty value means no board, since a Paseo label can't be removed through the CLI.
  */
 export const BOARD_LABEL = "pinboard.board";
 
-/** The name the core's MCP server (contract section 6) goes by in every agent the plugin equips. */
+/** The name the core's MCP server (contract section 5) goes by in every agent the plugin equips. */
 export const MCP_SERVER = "pinboard";
 
 /** The agent panel that shows the board of one agent. */
 export const BOARD_PANEL = "board";
 
-/** One board as `GET /api/boards` lists it (contract section 7). */
+/** One board as `GET /api/boards` lists it (contract section 6). */
 export const BoardSummarySchema = z.object({
   id: z.string(),
   owner: z.string().optional(),

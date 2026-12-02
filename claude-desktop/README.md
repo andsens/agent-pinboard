@@ -1,7 +1,7 @@
 # Claude Code bridge
 
 The Claude Code side of Pinboard, as a Claude Code plugin made of one hooks module: the counterpart of the Paseo
-bridge (`docs/contracts.md`, section 9) for sessions in Claude Code, the desktop app's Code tab included.
+bridge (`docs/contracts.md`, section 7) for sessions in Claude Code, the desktop app's Code tab included.
 
 The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, its skill `pinboard:pinboard`).
 
@@ -65,7 +65,7 @@ What it does:
   a scroll) for 2 seconds; the pane hears no pointer movement. A new or reworded pin is reported seen when the user
   touches it (a press, typing, the focus ring) or answers it: the pane can't tell which cards are in view.
 
-- **Board name**: as section 9 has the Paseo bridge do, the board is named after the session: every 10 seconds the
+- **Board name**: as section 7 has the Paseo bridge do, the board is named after the session: every 10 seconds the
   plugin reads the session title and, when it differs from the board name, puts it with `PUT /api/boards/{board}/name`,
   made one line and cut to 60 characters with an ellipsis. The plugin API has no session title, so it comes from the
   desktop app's `ccd_session_mgmt` server (`get_session` for `self`); outside the app, and while the session has no

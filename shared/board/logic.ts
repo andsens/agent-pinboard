@@ -9,7 +9,7 @@ export const ACTIONS: Record<Kind, Action[]> = {
   question: ["answer", "rephrase", "dismiss"],
   critical: ["acknowledge"],
   status: ["dismiss"],
-  // Reject sits where dismiss sits on the other kinds, at the right end (the user, 2026-12-02).
+  // Reject sits where dismiss sits on the other kinds, at the right end.
   approval: ["approve", "answer", "rephrase", "reject"],
   task: ["done", "answer", "rephrase", "dismiss"],
 };
@@ -49,7 +49,7 @@ export function picked(entry: { choice?: string; choices?: string[] } | undefine
   return entry?.choice ? [entry.choice] : [];
 }
 
-/** Whether a pin lets the user pick several options (set by the agent, the user 2026-12-01). */
+/** Whether a pin lets the user pick several options (set by the agent). */
 export function isMulti(pin: Pin): boolean {
   return !!pin.multiple && (pin.kind === "decision" || pin.kind === "question");
 }

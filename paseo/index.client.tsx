@@ -21,7 +21,7 @@ export default function contribute(client: PluginClientContext) {
     onSelect: ({ openPanel }) => openPanel(BOARD_PANEL),
   });
 
-  // A pill above the composer of every agent that owns a board (contract section 9). A press opens the board in the
+  // A pill above the composer of every agent that owns a board (contract section 7). A press opens the board in the
   // agent panel.
   const pills = new BoardPills((target) => {
     const open = () => client.openPanel(BOARD_PANEL, { workspaceId: target.workspaceId, agentId: target.agentId });

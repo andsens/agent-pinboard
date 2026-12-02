@@ -4,7 +4,7 @@ import { SseParser } from "./sse";
 /** How long a burst of board events is gathered into one fetch of the list. */
 const SETTLE_MS = 100;
 
-/** The boards of a `GET /api/boards` answer (contract section 7), the malformed ones left out. */
+/** The boards of a `GET /api/boards` answer (contract section 6), the malformed ones left out. */
 export function parseBoards(body: unknown): BoardSummary[] {
   const list = (body as { boards?: unknown } | null)?.boards;
   if (!Array.isArray(list)) return [];

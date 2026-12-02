@@ -60,7 +60,7 @@ function LoadedPanel({ theme, layout, navigation, params }: PluginAgentPanelProp
     () => (navigation ? (agentId: string) => navigation.openAgent({ agentId }) : undefined),
     [navigation],
   );
-  // Links (contract section 9): an agent of this host opens, a commit or URL opens outside; anything else, and an
+  // Links (contract section 7): an agent of this host opens, a commit or URL opens outside; anything else, and an
   // agent where this client can't navigate, is copied.
   const openLink = (link: Link) => {
     const action = linkAction(link, (id) => agentIds.current.has(id));

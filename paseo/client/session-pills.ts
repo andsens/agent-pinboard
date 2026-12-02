@@ -17,7 +17,7 @@ export interface PillTarget {
   readonly unseen: boolean;
 }
 
-/** The label and title of a pill: just "Pinboard", without counts (the user). */
+/** The label and title of a pill: just "Pinboard", without counts. */
 export function pillText(target: Pick<PillTarget, "board" | "unseen">): { label: string; title: string } {
   return { label: "Pinboard", title: target.unseen ? `Board ${target.board}, something new` : `Board ${target.board}` };
 }
@@ -28,7 +28,7 @@ export interface Pill {
 }
 
 /**
- * One composer pill per agent that owns a board (contract section 9), kept in step with the agent list (for the
+ * One composer pill per agent that owns a board (contract section 7), kept in step with the agent list (for the
  * workspace) and the boards of the core (for the owners). `add` registers the pill of a target; a change of board
  * updates it in place, a move to another workspace registers it anew.
  */

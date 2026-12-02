@@ -34,7 +34,7 @@ export function palette(theme: Theme) {
 }
 export type Palette = ReturnType<typeof palette>;
 
-/** The left edge of a pin tells its kind (contract section 7). */
+/** The left edge of a pin tells its kind (contract section 6). */
 export function kindColor(kind: Kind, p: Palette): string {
   switch (kind) {
     case "decision":

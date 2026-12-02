@@ -7,7 +7,7 @@ export interface Shown {
 }
 
 /**
- * The pins of a region with the ghosts kept in place (contract section 7): a pin that left the board stays where it
+ * The pins of a region with the ghosts kept in place (contract section 6): a pin that left the board stays where it
  * was, after the pin it followed, until `drop` is set (no interaction for a moment); then every ghost goes at once.
  * A pin back on the board shows as itself again.
  */

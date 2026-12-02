@@ -26,7 +26,7 @@ const SENT_GUARD_MS = 10_000;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
- * Sends the queue of a board to its owner (contract sections 4 and 9): reads the owner, takes the queue out with
+ * Sends the queue of a board to its owner (contract sections 4 and 7): reads the owner, takes the queue out with
  * `POST /api/boards/{board}/flush` and sends the flush text as one message; the core saves large answers to files and
  * the text names each in one line with its path. When the send fails, the answers go back with
  * `POST /api/boards/{board}/unflush`. When that fails too, the result carries them as `unflush`; handed in again,
@@ -134,7 +134,7 @@ export interface DeliveryOptions {
 }
 
 /**
- * Implicit Go (contract sections 4 and 9): a board with queued answers goes to its owner as soon as the
+ * Implicit Go (contract sections 4 and 7): a board with queued answers goes to its owner as soon as the
  * owner is idle and the board has been quiet for `QUIET_MS` since its last answer change (the newest answer in
  * `answeredAt`, or a change of the queued count, such as a take-back, seen here). While the owner runs, the answers stay in the core, where the user can take them back; whatever queued
  * up meanwhile goes as one message at the next idle. One send per board at a time. After a send the owner counts as

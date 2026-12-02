@@ -63,7 +63,7 @@ const BASE = 14;
 /** The glyph of an action icon: a Lucide icon, or a rephrase bubble. */
 function ActionGlyph({ icon, size, color }: { icon: ActionIcon | "copy" | "sent"; size: number; color: string }) {
   if (icon === "rephrase") {
-    // A speech bubble whose outline turns into a circular arrow: say it again (the user, 2026-12-02). Drawn with the
+    // A speech bubble whose outline turns into a circular arrow: say it again. Drawn with the
     // colour in the markup, so it doesn't depend on how a host fills currentColor.
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" ` +
@@ -146,7 +146,7 @@ function Field({
   const line = BASE * 1.4;
   const onKeyPress = (e: NativeSyntheticEvent<TextInputKeyPressEventData>) => {
     env.touch();
-    // The same keys in every field, as in the chat box: Enter sends, Shift+Enter a new line (the user, 2026-12-02).
+    // The same keys in every field, as in the chat box: Enter sends, Shift+Enter a new line.
     // Only where there is a keyboard with Shift: on a phone, Enter is a new line and the icons send.
     if (!env.web) return;
     const ev = e.nativeEvent as TextInputKeyPressEventData & { shiftKey?: boolean; isComposing?: boolean };
@@ -317,7 +317,7 @@ function LinkChip({ link, env }: { link: Link; env: PinEnv }) {
 }
 
 /**
- * One pin, compact (contract section 7): the summary with its age and icon actions on one line, the folded extras
+ * One pin, compact (contract section 6): the summary with its age and icon actions on one line, the folded extras
  * in a small row below, then options or a text field where the kind takes one. A ghost (a pin that left the board)
  * stays in place, faded and inert, until the board drops it.
  */
@@ -545,8 +545,7 @@ export function PinCard({
     );
   }
 
-  // A queued pin keeps the fields it had, read-only with what was sent, so its height doesn't change (the user,
-  // 2026-12-02).
+  // A queued pin keeps the fields it had, read-only with what was sent, so its height doesn't change.
   const f: Draft | undefined = queued ? { revision: pin.answer!.revision, text: pin.answer!.text, output: pin.answer!.output } : d;
   const body: ReactNode = (
     <>

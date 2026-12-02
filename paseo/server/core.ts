@@ -76,7 +76,7 @@ export async function stopChild(
   }
 }
 
-/** The arguments of `pinboard serve` for a configuration (contract section 7). */
+/** The arguments of `pinboard serve` for a configuration (contract section 6). */
 export function serveArgs(config: ServeConfig): string[] {
   const state = expandHome(config.state.trim());
   return ["serve", "--listen", listenAddr(config.port), ...(state ? ["--state", state] : [])];
@@ -102,7 +102,7 @@ export function launchOf(config: ServeConfig, defaultBinary: string, devBinary: 
   };
 }
 
-/** The URL of a `listening <url>` line (contract section 7), else null. */
+/** The URL of a `listening <url>` line (contract section 6), else null. */
 export function listeningUrl(line: string): string | null {
   const match = /^listening (https?:\/\/\S+)\s*$/.exec(line);
   return match ? match[1]! : null;
@@ -117,7 +117,7 @@ export function baseOf(url: string): string {
   return u.toString();
 }
 
-/** The MCP URL of the core for one agent (contract section 6). */
+/** The MCP URL of the core for one agent (contract section 5). */
 export function mcpUrl(base: string, agentId: string): string {
   const url = new URL("mcp", base);
   url.searchParams.set("agent", agentId);

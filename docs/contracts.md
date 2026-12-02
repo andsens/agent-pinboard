@@ -9,10 +9,10 @@ fixture, without waiting for another part. A change here is a change for every p
   serves an HTTP API, and serves the MCP server agents pin through. It serves no page of its own.
 - **host bridge** (`paseo/` for Paseo, `claude-desktop/` for Claude Code): starts the core, draws the board natively
   (the Paseo board panel, the Claude Code pane), gives agents the MCP server, and sends queued answers to the agent
-  once it is idle (section 9).
+  once it is idle (section 7).
 - **shared board rules** (`shared/board/`): what each kind lets the user do, what counts as queued, and the labels a
-  board shows, as TypeScript without a UI (section 7, The board).
-- **agents**: pin, update and retract pins, and read answers, through MCP (section 6).
+  board shows, as TypeScript without a UI (section 6, The board).
+- **agents**: pin, update and retract pins, and read answers, through MCP (section 5).
 
 ```
 agents ──MCP──▶ core ──HTTP + SSE──▶ host bridge (native board) ── harness (Paseo, Claude Code)
@@ -39,7 +39,7 @@ update keeps a pin where it is.
 | `summary` | string | what the pin is about, plain text on one line, at most 160 characters |
 | `detail` | string | optional; markdown, at most 4,000 characters; the board shows it folded and expands it on a click |
 | `links` | list | optional, at most 10; see below |
-| `from` | object | who pinned it: `agent` (the agent ID from `?agent=`, section 6) and optional `name` (at most 60) |
+| `from` | object | who pinned it: `agent` (the agent ID from `?agent=`, section 5) and optional `name` (at most 60) |
 | `createdAt`, `updatedAt` | string | RFC 3339 |
 | `revision` | number | 1 when pinned, one more after every `pin_update` |
 | `previous` | object | after an update: `revision`, `summary`, `detail` and the kind fields as they were before the latest update; left out at revision 1 |
@@ -67,7 +67,7 @@ Links and attachments (on an approval) are how an agent points at its output, ar
 opens what the host can open and copies the rest: a `url`, and an `issue` or `commit` given as an http(s) URL, open
 outside; a `commit` as `<owner>/<repo>@<sha>` opens on GitHub; a `message` or `transcript` that names an agent of the
 host opens that agent; any other target (a file path, an issue ID, a transcript file) goes to the clipboard
-(section 9).
+(section 7).
 
 ### Kinds
 
@@ -76,7 +76,7 @@ host opens that agent; any other target (a file path, an issue ID, a transcript 
 | `decision` | `options`: optional, at most 6, each `id` (at most 20), `label` (at most 60), optional `description` (at most 160); `multiple`: `true` to let the user pick several options (needs at least 2); `maxChoices`: optional with `multiple`, from 2 to the number of options; `badge`: optional, `blocker`, `default` or `later` (below) | `answer` with one option (with `multiple`: any number of them, at most `maxChoices`), typed text, or both; `rephrase`; `dismiss` |
 | `critical` | none: what happened goes in `summary` and `detail` | `acknowledge`, with optional text |
 | `status` | none | `dismiss` |
-| `approval` | `attachments`: at most 5 (below) | `approve` or `reject`, each with optional text; `answer` with text only, neither approve nor reject, for the agent to read (the user, 2026-12-02); `rephrase`. Reject takes the place of dismiss (the user, 2026-12-02) |
+| `approval` | `attachments`: at most 5 (below) | `approve` or `reject`, each with optional text; `answer` with text only, neither approve nor reject, for the agent to read; `rephrase`. Reject takes the place of dismiss |
 | `task` | `command`: optional, at most 2,000 characters, shown with a copy button; `paste`: `true` to show a box for pasting output back; `warning`: optional, at most 160, shown beside the paste box (for example, check the output for private data) | `done`, with optional pasted `output` (at most 16,000) and text; `answer` with text only (can't do it, did something else); `rephrase`; `dismiss` |
 | `question` | `options`, `multiple`, `maxChoices` and `badge` as for a decision; `source`: `agent` (the worker agent ID, at most 200), optional `name` (at most 60) and `transcript` (a link target as for `transcript`) | as for a decision |
 
@@ -86,7 +86,7 @@ the note on what is unclear).
 
 - **decision**: a question with an answer line right there. A click on an option is the whole answer and queues at
   once, with whatever was typed; typed text alone is one more answer. When the agent sets `multiple`, the user ticks
-  any number of options (at most `maxChoices`) and sends them together, with whatever was typed (the user).
+  any number of options (at most `maxChoices`) and sends them together, with whatever was typed.
   The agent may set a `badge`: `blocker` when its work waits on the answer, `default` when it goes on with
   a default stated in the pin unless the user overrides it, `later` when it needs the answer before a point the pin
   names. A badge marks the pin and keeps it in its place; `pin_update` with `badge: ""` takes it off.
@@ -100,13 +100,9 @@ the note on what is unclear).
   scroll out of view. The agent removes one that turned out wrong; the user may dismiss it. A status pin asks
   nothing, so a dismiss takes it off the board at once: nothing is queued, nothing is sent and there is nothing to
   take back. A later `pin_update` of it pins it again as a fresh status (section 4), so an agent that keeps a status
-  up to date goes on without noticing. The user, 2026-12-02, after two dismissed status pins arrived as an answers
-  message:
-
-  > Right. The status pins not notifying you was another bead, no? Let's get that in.
+  up to date goes on without noticing.
 - **approval**: an exact change waiting on a go, with what it changes attached. One pin holds one topical change:
-  unrelated changes get a pin each, and one change stays in one pin however many hunks or files it spans (the user,
-  2026-12-02). Attachments:
+  unrelated changes get a pin each, and one change stays in one pin however many hunks or files it spans. Attachments:
   `{"name": "…", "type": "diff" | "text" | "image", …}`, `name` at most 80. `diff` and `text` carry `content`
   (at most 32,000 characters). `image` carries `path`, the absolute path of a PNG, JPEG, WebP or GIF file of at
   most 5 MB that the core reads when the pin is written and keeps with the board (section 3). In Board JSON an image
@@ -140,8 +136,8 @@ Board JSON, as `GET /api/boards/{board}` serves it and as the core stores it
 
 - `id`: `b-` and six random characters from `[0-9a-z]`, chosen by the core.
 - `owner`: the agent ID of the owner; left out while nobody owns the board.
-- `name`: optional, at most 60 characters: the session title of the owner, which the host bridge sets (section 9)
-  with `PUT /api/boards/{board}/name` (the user, 2026-12-02). Agents don't name boards.
+- `name`: optional, at most 60 characters: the session title of the owner, which the host bridge sets (section 7)
+  with `PUT /api/boards/{board}/name`. Agents don't name boards.
 - `flushedAt`: the time answers last left the queue (a flush or `board_take`); left out before the first.
 - `lastPin`: the number of the latest pin ID handed out, so no ID is reused.
 - `pins`: in board order, which is also the order of their IDs.
@@ -159,7 +155,7 @@ The core saves the claimed board first and deletes the empty one after that: a f
 and a core stopped in between deletes the empty board when it starts.
 
 **Transfer**: the owner hands the board to another agent with `board_transfer` and the agent ID. The same rules apply
-to the receiving agent as for a claim. The bridge (section 9) and the API (`PUT /api/boards/{board}/owner`) can do
+to the receiving agent as for a claim. The bridge (section 7) and the API (`PUT /api/boards/{board}/owner`) can do
 both too.
 
 **Persistence**: one file per board, `$XDG_STATE_HOME/pinboard/boards/<board>.json` (default
@@ -193,24 +189,18 @@ flush. `{"revision": 2, "action": "answer", "choice": "a", "text": "…", "outpu
 on the board, shown as queued, until it is sent or the agent takes it.
 
 **Skipping**: a pin without an answer stays as it is through a flush. An unanswered pin is not skipped, it is just
-not answered yet (the user).
+not answered yet.
 
 **Taking answers**: the queue is every answer on the board, in board order. Answers leave it in two ways:
 
 - the bridge sends it (implicit Go): once the owner is idle and the board has had no answer change for
   3 seconds, the bridge calls `POST /api/boards/{board}/flush`, which takes the queue out (large answers saved to files; see below), and sends the `text`
-  of the result to the owner as one message (section 9). While the owner runs, answers wait in the core, and the user
+  of the result to the owner as one message (section 7). While the owner runs, answers wait in the core, and the user
   can take each back until it is sent; what queued up meanwhile goes as one message at the next idle. The quiet delay
   leaves a moment to take an answer back. Without
   a bridge nothing is sent; or
-- the agent takes the answers it picks with `board_take` (section 6): every answer, those of the pins it names, or
+- the agent takes the answers it picks with `board_take` (section 5): every answer, those of the pins it names, or
   at most a count of them. `board_read` shows the board and which pins have a queued answer without taking anything.
-
-The user, 2026-12-01, on reading the queue:
-
-> Oh. And let the agent decide how much it wants to pick out of the queue. And let it see what is
-> answered via query. But once it reads an answer, that decision pin is *gone*. So it really is like a
-> message queue without requeuing.
 
 An answer is handed over once. What an agent took never comes back; only answers of a flush can be put back, with
 `unflush`, when the bridge fails to send them. The core keeps the pins of the latest flush in the board file for that (the API leaves them out), so
@@ -230,7 +220,7 @@ answer after a blank line: `<pin id> <kind> "<summary>": <action>` (a relayed qu
 per entry of `choices`), the text quoted
 with `> ` on every line, `Output:` and the output quoted the same way, and `(answered against revision <n>, now <m>)` when the pin changed after the user wrote it.
 
-**Large answers** (the user): an answer whose `text` and `output`
+**Large answers**: an answer whose `text` and `output`
 together come to more than 2,000 characters is large. A flush takes it out like any answer and saves it to its answer
 file (below); the pin leaves the board. In the flush text one line stands in place of the first line of its block
 and of the quoted text and output; the `Option:` lines and the revision note follow it as in any block. For example:
@@ -245,18 +235,6 @@ has (`text and output`). The answers of the flush carry `file`, `size` and `head
 
 When the send fails, `unflush` puts the answer back from the pins the flush kept, in full, and deletes its file.
 
-The user, 2026-12-02:
-
-> When things are answered: Wouldn't it be better to just notify the agent that an ID has an answer
-> now? That way the agent can decide for itself when to fetch it and keep its context better managed.
-> Or is that overkill?
-
-and, on the files:
-
-> Couldn't we even put the data in a temp file so the agent can grep it instead of loading it all into context?
-
-> Put the temp files there, add an instruction that the agent can clean up those files whenever it feels like it.
-
 **Answer files**: when a flush or `board_take` takes a large answer, the core writes it to
 `$XDG_STATE_HOME/pinboard/answers/<board>/<pin>-r<revision>.txt`, on the host the core runs on (the daemon host,
 where agents read files), and hands over `file` (the path), `size` (bytes) and `head` (the first 8 lines, at most 600
@@ -267,7 +245,7 @@ large answers over in full and writes nothing, for agents that can't read that h
 answer in full. The agent may delete answer files whenever it no longer needs them, with a plain `rm`; `board_read`
 lists those still on disk.
 
-**Rephrase** (the user): The user can ask for a clearer wording of a pin, with an optional note. The request
+**Rephrase**: The user can ask for a clearer wording of a pin, with an optional note. The request
 queues like any answer. The agent gets it in the answers message or with `board_take` and calls `pin_update` with the new wording. The pin lands in
 place, keeps the same ID, gets `changed: true`, and keeps the wording before in `previous`. The board highlights it until
 the user has seen it (`POST /api/boards/{board}/pins/{pin}/seen`, sent when the pin was in view while the window had
@@ -288,23 +266,14 @@ turns `multiple` on or off drops `choice` or `choices` from the draft. `maxChoic
 off, and so does `multiple: false`; an update that leaves fewer options than the limit is refused unless it gives a
 lower `maxChoices` or `null` too.
 
-**Retracting**: the agent removes pins that went stale or that later answers made moot (the user:
-"if the agent sees from the other answers *why* it wasn't answered, then it *could* retract the question") with
+**Retracting**: the agent removes pins that went stale or that later answers made moot with
 `pin_remove`. A pin with a queued answer can be removed too; the tool result hands over that answer, so nothing
 the user wrote is lost. Drafts on a removed pin are dropped.
 
 **Critical pins**: only the user removes a critical pin, by acknowledging it. `pin_remove` and `pin_update` on a
 critical pin are tool errors.
 
-## 5. Free-form pins (removed)
-
-The `html` kind, free-form HTML in a sandboxed frame, is gone along with the browser view that framed it. Stored pins
-of that kind are dropped on load (section 3). The user, 2026-12-02:
-
-> OK. If neither claude-desktop nor paseo can show a custom webview, then let's just scratch it
-> completely. No browser view at all.
-
-## 6. MCP server
+## 5. MCP server
 
 The core serves an MCP server at `POST /mcp?agent=<agent ID>` on the address of the core. Transport: streamable HTTP,
 stateless; every request gets one JSON body back, notifications and responses `202 Accepted`; `GET /mcp` is `405`.
@@ -367,7 +336,7 @@ The server instructions cover:
   approval.
 - Which tool description holds what: each `pin_*` tool says when to use that kind and gives one example.
 
-## 7. HTTP API and the board
+## 6. HTTP API and the board
 
 The core listens on `127.0.0.1` with a port it picks, or the one given with `--listen <addr>` (a port that is taken
 is tried again for 5 seconds, then the core exits naming it), and prints
@@ -402,7 +371,7 @@ cross-site requests). A core that listens on an address other than loopback says
 | `POST /api/boards/{board}/flush` | takes the queue out (section 4): `{"text": "…", "answers": [<as in board_take>]}`, a large answer saved to its file with `file`, `size` and `head`; `answers` empty and `text` empty when nothing was queued |
 | `POST /api/boards/{board}/unflush` | `{"answers": [<as flush gave them>]}`: puts answers of the latest flush back after a send failed, bringing back pins the flush took off, for pins without a newer answer that the agent hasn't taken from, removed or updated since, and deletes the files the flush saved for them; `{"restored": <n>}` |
 | `GET /api/events` | server-sent events: `event: board` with `{"id": "<board>"}` after every change to that board; `event: boards` with an empty data line after a board was created, deleted, renamed or changed owner. A client that fell behind gets `event: boards` and refetches what it shows |
-| `POST /mcp` | the MCP server (section 6) |
+| `POST /mcp` | the MCP server (section 5) |
 
 Pins with an unknown board or pin answer `404`. A write that changes a board sends `event: board`, including the
 writes of the writer itself. Error answers carry `{"error": "<message>"}`.
@@ -427,11 +396,9 @@ name (the board header names the session); the coloured left edge tells the kind
 a lead-in before a colon in bold, then the relative age (`now`, `5m`, `3h`, `2d`, then the date), and on the right the
 actions of the kind as small icon buttons with tooltips and accessible names, always in this order from left to right:
 the check (send, done or approve), reply, rephrase (a speech bubble with a circular arrow), then dismiss, or reject
-in its place on an approval (the user, 2026-12-02). A critical pin has one dismiss button (the `acknowledge` action), plus a reply icon that opens the optional note, which goes
+in its place on an approval. A critical pin has one dismiss button (the `acknowledge` action), plus a reply icon that opens the optional note, which goes
 with the dismiss. An approval and a task have a reply icon as well, and no note icon: it sends the
-text alone, and opens the field while it is empty. The user, 2026-12-02, on an approval that had both:
-
-> The send a note and the reply cover the same interaction. Let's just do one. And I'd go with "reply".
+text alone, and opens the field while it is empty.
 
 A small row below holds links,
 where a relayed question came from, and toggles for the detail, attachments and earlier wording, all folded. The last
@@ -441,15 +408,11 @@ against an earlier wording. A badge changes nothing about where the pin sits.
 
 Options are buttons. A click on one queues it as the answer at once, with any typed text; a click on the queued option
 takes it back, a click on another replaces it. Typed text is one more option: a one-line field that grows as the user
-types. Every text field takes the same keys (the user, 2026-12-02): Shift+Enter starts a new line, Enter or
+types. Every text field takes the same keys: Shift+Enter starts a new line, Enter or
 Ctrl+Enter sends the action of the kind. Every icon action carries the typed text too. On a
 decision or question the check icon sends the typed text; with nothing typed it moves the focus to the field.
 Enter is only a shortcut: every action it sends has its icon, whose tooltip names the shortcut, and no
-placeholder points at it. There is no row of buttons under a pin. The user, 2026-12-02, on a one-click pin without it:
-
-> A send button was swallowed
-
-> Ctrl+Enter should always just be an alternate interaction. Not primary
+placeholder points at it. There is no row of buttons under a pin.
 
 On a pin with `multiple` the options are checkboxes, and a tick queues nothing: the ticked set is the draft, saved to
 the core like any draft, so it survives a reload. A check icon in the icon row, with the tooltip
@@ -458,41 +421,22 @@ the icon moves the focus to the field. Unticking everything leaves an empty draf
 others are disabled. A queued pin shows its set ticked; a tick on it takes the answer back and makes the changed set
 the draft.
 
-The user, 2026-12-02, after a pin went out with two of the ticks they meant to make:
-
-> woops. Options need a check button. Otherwise they can disappear mid-interaction
-
 A queued answer stays on the pin, shown as queued: the pin dimmed, the chosen option marked, its fields kept and
 read-only with what was sent, and in place of the action icons the action when it isn't an answer (Dismissed,
-Approved, Done…) and a take-back icon. A queued pin keeps its height, so nothing below it moves. The user, 2026-12-02:
-
-> Oh. The textfields collapsed when sent. So the cards still change height. That's bad.
+Approved, Done…) and a take-back icon. A queued pin keeps its height, so nothing below it moves.
 
 A queued pin stays until it is delivered or the agent takes it. A pin that leaves the board (delivered, taken or
 removed) stays where it was, faded and inert, until the page has had no pointer movement, click, key, scroll or focus
 change for 2 seconds; then every pin waiting to go goes at once. Pins below never move under the pointer, so a click
-meant for one pin can't land on the next (the user, 2026-12-02):
-
-> When you want to retract an answer and click, but the card is move off the queue the instant you click, you instead dismiss whichever card is further down.
-> There's also the issue of things jumping around when things are moved off.
-> We can fix both by not letting taken cards collapse immediately, instead there is a countdown that is reset when there is interaction. I'd say 5s.
-
-After trying it, the same day:
-
-> OK. 5s feels long. Do 2s instead.
+meant for one pin can't land on the next.
 
 Editing a draft makes it current: the board saves it with the
 revision of the pin as shown, so the mark "written against an earlier wording" stays only on a draft the user hasn't
 touched since the update.
 
-## 8. View ↔ host messages (removed)
+## 7. Paseo bridge
 
-These were the `postMessage` messages between the browser view in an iframe and a host. With the view gone, the
-bridges draw the board themselves and talk to the core only over HTTP (section 7).
-
-## 9. Paseo bridge
-
-The bridge is a Paseo plugin in `paseo/`, shipped through the `plugins` option of agent-sandbox.
+The bridge is a Paseo plugin in `paseo/`.
 
 - **Core**: starts `pinboard serve` on the daemon machine on first use (the binary set in the plugin settings,
   else the one shipped with the plugin through Nix, else `pinboard` on `PATH`), with `--state` when the settings
@@ -526,19 +470,18 @@ The bridge is a Paseo plugin in `paseo/`, shipped through the `plugins` option o
   one line and cut to 60 characters with an ellipsis, put with `PUT /api/boards/{board}/name` whenever the title or
   the owner changes. A board without an owner, or whose owner has no title yet, keeps its name. Failed writes back
   off as label writes do.
-- **Pill**: a composer pill labelled "Pinboard" on every agent that owns a board, without counts (the user: "The
-  pinboards don't need numbers, and any extra detail seems to be lost anyways."). While the board has something
+- **Pill**: a composer pill labelled "Pinboard" on every agent that owns a board, without counts. While the board has something
   unseen (`unseen` above 0 in the board list: a new pin or a highlighted update) the pin icon of the pill carries a
   small dot in the accent colour. The SDK pill (0.18) has no badge, so the dot is drawn by a component
   icon (`client/pill-icon.tsx`). A press opens the agent panel `board`, which shows the board of that agent.
 - **Native board**: the agent panel draws the board with React Native components, so it works in every Paseo client
   (desktop, web, iOS, Android; on the daemon host or remote). SDK 0.18 has no web view and no plugin HTTP routes,
-  so board and answers go through the plugin server (decided 2026-12-02, "Hybrid"). The subscription `board.watch`
+  so board and answers go through the plugin server. The subscription `board.watch`
   (input: the agent ID) sends the board the agent owns, whole as Board JSON, or null while it owns none: the plugin
   server finds it by owner in the board list, fetches `GET /api/boards/{board}` when the list moves it or
   `event: board` names it, and sends it when it changed. The RPCs `pin.draft`, `pin.answer` (null takes the answer
   back; `seen` reports the pin seen too), `pin.seen` and `pin.attachment` (an image as its content type and base64)
-  call the matching API of section 7. The board looks and acts as section 7 (The board) says, with the rules of
+  call the matching API of section 6. The board looks and acts as section 6 (The board) says, with the rules of
   `shared/board/` (`types.ts`, `logic.ts`, `pin-ui.ts`), of which the plugin keeps a generated copy in
   `paseo/shared/board/` (Paseo compiles only files inside the plugin; a test fails while the copy is behind). The critical region folds on a press of its
   heading. Enter sends from a field only where a client has a keyboard with Shift (Paseo on desktop and in a browser);
@@ -567,7 +510,7 @@ works; correct any of them.
 1. Caps: summary 160 characters, detail 4,000 (markdown), up to 6 options, up to 10 links, up to 5 attachments
    (text 32,000 characters, images 5 MB by file path), answer text 4,000, pasted output 16,000.
 2. Decisions and relayed questions take one option or typed text or both; several options only when the agent sets
-   `multiple` (the user).
+   `multiple`.
 3. Attachments only on approvals. Tasks carry a command, decisions options; any pin can link.
 4. One MCP tool per kind (`pin_decision` … `pin_question`), so each schema carries the caps and fields of one kind.
 5. Answered pins stay on the board, shown as queued and revocable, until sent or taken with `board_take`; then they leave. A status pin
@@ -582,35 +525,27 @@ works; correct any of them.
 11. Removing a pin with a queued answer hands the answer to the agent in the `pin_remove` result.
 12. The queue goes through the bridge as one Paseo message, only to an idle agent and after 3 quiet seconds on the
     board; a failed send puts the answers back in the queue. Mid-turn delivery (steering) is left out.
-13. Removed with free-form pins.
-14. The Origin check covers every request, reads included, next to a check of the `Host` header.
-15. Link targets for `message` and `transcript` are whatever ID the harness uses; the host decides whether it can
+13. The Origin check covers every request, reads included, next to a check of the `Host` header.
+14. Link targets for `message` and `transcript` are whatever ID the harness uses; the host decides whether it can
     open them.
-16. Text caps count characters; images count bytes. Link targets and `source.transcript`
+15. Text caps count characters; images count bytes. Link targets and `source.transcript`
     are at most 500 characters, agent IDs at most 200 (both set by the core). IDs, names, labels, link targets and
     the reason of a `pin_remove` are one line each: a line break in one is refused.
-17. Image attachments are read from an absolute path; only the images of the current revision are kept.
-18. Removed with the view.
-19. The pins of the latest flush, kept for `unflush`, are in the board file under `flushed` until the next flush
+16. Image attachments are read from an absolute path; only the images of the current revision are kept.
+17. The pins of the latest flush, kept for `unflush`, are in the board file under `flushed` until the next flush
     replaces them, so an unflush after a restart of the core works as without one. A bridge that goes away between a
     flush and its send unflushes nothing.
-20. Removed with free-form pins.
-21. An edited draft takes the current revision; only an untouched draft keeps the mark of an earlier wording.
-22. to 25. Removed with dev mode, free-form pins and the view.
-26. The board label is written through the paseo CLI, since the plugin SDK has no label write; without the CLI on the
+18. An edited draft takes the current revision; only an untouched draft keeps the mark of an earlier wording.
+19. The board label is written through the paseo CLI, since the plugin SDK has no label write; without the CLI on the
     daemon the label stays as it is, and pills and panels still work from the board list of the core. Labels can't be
     removed through the CLI, so "no board" is an empty value.
-27. A host copies a link target it can't open (`file`, an issue ID, a transcript path) to the clipboard.
-28. Removed with free-form pins.
-29. The pill shows no counts (the user); the board header has them.
-30. Closed: decision classes are badges set by the agent (`blocker`, `default`, `later`) that leave pins in their
-    place (the user).
-31. Closed: several options per pin when the agent sets `multiple` (the user).
-32. The quiet delay is a constant of the bridge (3 seconds), measured from `answeredAt` in the board list and from the
+20. A host copies a link target it can't open (`file`, an issue ID, a transcript path) to the clipboard.
+21. The pill shows no counts; the board header has them.
+22. The quiet delay is a constant of the bridge (3 seconds), measured from `answeredAt` in the board list and from the
     changes of `queued` the bridge sees.
-33. The dev plugin finds its checkout in the daemon config, since Paseo gives a plugin no directory; the Checkout
+23. The dev plugin finds its checkout in the daemon config, since Paseo gives a plugin no directory; the Checkout
     setting overrides that when several checkouts are installed.
-34. An answer is large above 2,000 characters of `text` and `output` together, a constant of the core
+24. An answer is large above 2,000 characters of `text` and `output` together, a constant of the core
     (`LargeAnswer`). The notice gives the size in bytes.
-35. Answer files stay until the agent deletes them or the board is deleted through the API; nothing expires them for
+25. Answer files stay until the agent deletes them or the board is deleted through the API; nothing expires them for
     now. Those of an emptied board that a claim deleted stay at their paths, and no `board_read` lists them.

@@ -8,7 +8,7 @@ import { PinCard, type PinEnv } from "./pin-card";
 import { SEEN_DELAY_MS, inFront, inView, win } from "./seen";
 import { toReport } from "./drafts";
 
-/** How long a pin that left the board stays in place after the last interaction (contract section 7). */
+/** How long a pin that left the board stays in place after the last interaction (contract section 6). */
 export const TAKEN_LINGER_MS = 2000;
 
 const EMPTY: Record<Section, Shown[]> = { important: [], main: [], status: [] };
@@ -108,7 +108,7 @@ function Region({
 }
 
 /**
- * The board, drawn natively (contract section 7): a header with the name and the counts, the critical pins at the top
+ * The board, drawn natively (contract section 6): a header with the name and the counts, the critical pins at the top
  * (folded on a press of their heading), the other pins in board order, and the status pins at the bottom, newest
  * first, with Clear all.
  */

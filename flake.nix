@@ -50,7 +50,7 @@
               platforms = lib.platforms.linux;
             };
           };
-          # The Paseo plugin as a directory to register (agent-sandbox, Paseo module: plugins): the files of
+          # The Paseo plugin as a directory to register (the `path` of a `plugins` entry in the Paseo `config.json`): the files of
           # paseo/package.json. Its imports are all from the host, so it needs no node_modules
           paseo-plugin = pkgs.runCommand "pinboard-paseo-plugin" { } ''
             cp -r ${
