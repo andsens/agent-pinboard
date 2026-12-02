@@ -1,10 +1,15 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/andsens/pinboard/internal/server"
 )
 
 // With PINBOARD_TEST_MAIN set, the test binary is the core, so detach can start it as itself. The value is how many
@@ -56,8 +63,11 @@ func TestParseArgs(t *testing.T) {
 		want args
 	}{
 		{"serve", args{Listen: "127.0.0.1:0"}},
-		{"serve --listen [::1]:48790 --state /tmp/s --detach", args{"[::1]:48790", "/tmp/s", true}},
-		{"serve --detach --state=s --listen=:1", args{":1", "s", true}},
+		{"serve --listen [::1]:48790 --state /tmp/s --detach", args{Listen: "[::1]:48790", State: "/tmp/s", Detach: true}},
+		{"serve --detach --state=s --listen=:1", args{Listen: ":1", State: "s", Detach: true}},
+		{"stop", args{Listen: "127.0.0.1:0", Stop: true}},
+		{"stop --state /tmp/s", args{Listen: "127.0.0.1:0", State: "/tmp/s", Stop: true}},
+		{"--version", args{Listen: "127.0.0.1:0", Version: true}},
 	} {
 		got, help, err := parseArgs(strings.Fields(c.argv))
 		if err != nil || help || got != c.want {
@@ -69,7 +79,7 @@ func TestParseArgs(t *testing.T) {
 			t.Errorf("%q: help %v, err %v, want help", argv, help, err)
 		}
 	}
-	for _, argv := range []string{"", "bogus", "serve extra", "serve --listen", "serve --detach=true", "serve --port 1", "--detach"} {
+	for _, argv := range []string{"", "bogus", "serve extra", "serve --listen", "serve --detach=true", "serve --port 1", "--detach", "stop --listen :1", "stop --detach", "serve --version", "--version --listen :1"} {
 		if _, help, err := parseArgs(strings.Fields(argv)); help || err == nil {
 			t.Errorf("%q: help %v, err %v, want an error", argv, help, err)
 		}
@@ -82,7 +92,7 @@ func TestUsageExitCodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for argv, want := range map[string]int{"--help": 0, "": 2, "serve --detach=true": 2} {
+	for argv, want := range map[string]int{"--help": 0, "--version": 0, "": 2, "serve --detach=true": 2} {
 		cmd := exec.Command(exe, strings.Fields(argv)...)
 		cmd.Env = append(os.Environ(), "PINBOARD_TEST_MAIN=1")
 		var stdout, stderr strings.Builder
@@ -91,6 +101,9 @@ func TestUsageExitCodes(t *testing.T) {
 		wantOut, wantErr := usage, ""
 		if want != 0 {
 			wantOut, wantErr = "", usage
+		}
+		if argv == "--version" {
+			wantOut = server.BuildVersion() + "\n"
 		}
 		if cmd.ProcessState.ExitCode() != want || stdout.String() != wantOut || stderr.String() != wantErr {
 			t.Errorf("%q: exit %d, stdout %q, stderr %q", argv, cmd.ProcessState.ExitCode(), stdout.String(), stderr.String())
@@ -241,5 +254,320 @@ func TestListenRetryNamesATakenPort(t *testing.T) {
 	_, err = listenRetry(addr, 200*time.Millisecond)
 	if err == nil || !strings.Contains(err.Error(), addr+" is taken") || !strings.Contains(err.Error(), "address already in use") {
 		t.Fatalf("err = %v, want one naming %s as taken", err, addr)
+	}
+}
+
+// testCore is the test binary running as a core
+type testCore struct {
+	cmd    *exec.Cmd
+	line   chan string
+	stderr bytes.Buffer
+	exited chan error
+}
+
+// startCore runs a core on listen and state. It is killed with the test.
+func startCore(t *testing.T, listen, state string) *testCore {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &testCore{cmd: exec.Command(exe, "serve", "--listen", listen, "--state", state), line: make(chan string, 1), exited: make(chan error, 1)}
+	c.cmd.Env = append(os.Environ(), "PINBOARD_TEST_MAIN=1")
+	c.cmd.Stderr = &c.stderr
+	stdout, err := c.cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		line, _ := bufio.NewReader(stdout).ReadString('\n')
+		c.line <- line
+		c.exited <- c.cmd.Wait()
+		close(c.exited)
+	}()
+	// gone before the state directory is removed: on Windows the lock file can't be deleted while a core has it
+	t.Cleanup(c.kill)
+	return c
+}
+
+// kill ends the core and waits for it.
+func (c *testCore) kill() {
+	c.cmd.Process.Kill()
+	for range c.exited {
+	}
+}
+
+// url waits for the core to listen.
+func (c *testCore) url(t *testing.T) string {
+	t.Helper()
+	select {
+	case line := <-c.line:
+		url, ok := strings.CutPrefix(strings.TrimSpace(line), "listening ")
+		if !ok {
+			t.Fatalf("first line %q, want listening <url>", line)
+		}
+		return url
+	case <-time.After(10 * time.Second):
+		t.Fatal("the core printed no listening line")
+		return ""
+	}
+}
+
+// exits waits for the core to end with exit code 0 and the one line about it.
+func (c *testCore) exits(t *testing.T, within time.Duration) {
+	t.Helper()
+	select {
+	case err := <-c.exited:
+		if err != nil || !strings.Contains(c.stderr.String(), "pinboard: exiting on request\n") {
+			t.Errorf("the core ended with %v and stderr %q, want exit code 0 and the line about the exit", err, c.stderr.String())
+		}
+	case <-time.After(within):
+		t.Fatalf("the core still runs %s after the exit was accepted", within)
+	}
+}
+
+func post(t *testing.T, url, body string) (int, string) {
+	t.Helper()
+	res, err := http.Post(url, "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	out, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(out)
+}
+
+const pinCall = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"pin_status","arguments":{"summary":"kept"}}}`
+
+// runCore runs the test binary with a command line that ends by itself.
+func runCore(t *testing.T, argv ...string) (int, string) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// killed when it serves on instead of ending
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, argv...)
+	cmd.Env = append(os.Environ(), "PINBOARD_TEST_MAIN=1")
+	out, _ := cmd.CombinedOutput()
+	return cmd.ProcessState.ExitCode(), string(out)
+}
+
+func readCore(t *testing.T, state string) coreFile {
+	t.Helper()
+	c, ok := readCoreFile(state)
+	if !ok {
+		b, err := os.ReadFile(filepath.Join(state, "core.json"))
+		t.Fatalf("core.json: %q, %v", b, err)
+	}
+	return c
+}
+
+func TestSecondCoreOnAServedStateExitsAtOnce(t *testing.T) {
+	state := t.TempDir()
+	core := startCore(t, "127.0.0.1:0", state)
+	url := core.url(t)
+	started := time.Now()
+	code, out := runCore(t, "serve", "--listen", "127.0.0.1:0", "--state", state)
+	want := fmt.Sprintf("pinboard: %s is served by the core at %s (pid %d, version %s)\n", state, url, core.cmd.Process.Pid, server.BuildVersion())
+	if code != 1 || out != want {
+		t.Errorf("exit code %d, %q, want 1 and %q", code, out, want)
+	}
+	// the lock of a core that doesn't answer is tried for 5 seconds
+	if d := time.Since(started); d > 3*time.Second {
+		t.Errorf("the second core took %s to give up", d)
+	}
+	if got := readCore(t, state); got.URL != url {
+		t.Errorf("core.json names %s after the second core, want %s", got.URL, url)
+	}
+}
+
+// The core that exits finishes a request while the next one waits for the lock, then reads what that request wrote.
+func TestExitHandsStateAndPortToTheNextCore(t *testing.T) {
+	state := t.TempDir()
+	old := startCore(t, "127.0.0.1:0", state)
+	url := old.url(t)
+	addr := strings.TrimPrefix(url, "http://")
+	stream, err := http.Get(url + "/api/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Body.Close()
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fmt.Fprintf(conn, "POST /mcp?agent=ag HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", addr, len(pinCall), pinCall[:20])
+	// the core has the headers before it is told to exit
+	time.Sleep(300 * time.Millisecond)
+	if code, out := post(t, url+"/api/exit", `{"version":"9.9.9"}`); code != 409 || !strings.Contains(out, `"name":"pinboard"`) {
+		t.Fatalf("exit for another version: %d %s", code, out)
+	}
+	if code, out := post(t, url+"/api/exit", `{"version":"`+server.BuildVersion()+`"}`); code != 202 || !strings.Contains(out, `"name":"pinboard"`) {
+		t.Fatalf("exit: %d %s", code, out)
+	}
+	ended := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(io.Discard, stream.Body)
+		ended <- err
+	}()
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Errorf("the event stream broke off: %v, want a clean end", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the event stream stayed open after the exit was accepted")
+	}
+	if c, err := net.Dial("tcp", addr); err == nil {
+		c.Close()
+		t.Fatal("the core still takes connections after the exit was accepted")
+	}
+	next := startCore(t, "127.0.0.1:0", state)
+	select {
+	case line := <-next.line:
+		t.Fatalf("the next core didn't wait for the one that exits: %q, stderr %q", line, next.stderr.String())
+	case err := <-old.exited:
+		t.Fatalf("the core ended (%v) with a request in flight", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	fmt.Fprint(conn, pinCall[20:])
+	res, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatalf("the request in flight got no answer: %v", err)
+	}
+	out, _ := io.ReadAll(res.Body)
+	if res.StatusCode != 200 || !strings.Contains(string(out), `"board"`) {
+		t.Fatalf("the request in flight: %s %s", res.Status, out)
+	}
+	old.exits(t, 2*time.Second)
+	served := next.url(t)
+	if served != url {
+		t.Errorf("the next core listens on %s, want the %s of the one before", served, url)
+	}
+	res, err = http.Get(served + "/api/boards")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if out, _ := io.ReadAll(res.Body); !strings.Contains(string(out), `"pins":1`) {
+		t.Errorf("boards of the next core: %s, want the board pinned as the first one exited", out)
+	}
+}
+
+func TestKilledCoreLeavesLockAndPort(t *testing.T) {
+	state := t.TempDir()
+	core := startCore(t, "127.0.0.1:0", state)
+	url := core.url(t)
+	core.kill()
+	started := time.Now()
+	core = startCore(t, "127.0.0.1:0", state)
+	if got := core.url(t); got != url {
+		t.Errorf("the core after a kill listens on %s, want %s again", got, url)
+	}
+	if d := time.Since(started); d > 3*time.Second {
+		t.Errorf("the core after a kill took %s to listen: it waited for a lock nobody holds", d)
+	}
+	core.kill()
+	// another program has the port now
+	held, err := net.Listen("tcp", strings.TrimPrefix(url, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	core = startCore(t, "127.0.0.1:0", state)
+	moved := core.url(t)
+	if moved == url {
+		t.Fatalf("the core listens on %s, which another program holds", moved)
+	}
+	if got := readCore(t, state); got.URL != moved || got.PID != core.cmd.Process.Pid || got.Version != server.BuildVersion() {
+		t.Errorf("core.json holds %+v, want %s, pid %d, version %s", got, moved, core.cmd.Process.Pid, server.BuildVersion())
+	}
+}
+
+// A port given with --listen is the port, whatever core.json names.
+func TestFixedPortIgnoresCoreFile(t *testing.T) {
+	state := t.TempDir()
+	core := startCore(t, "127.0.0.1:0", state)
+	first := core.url(t)
+	core.kill()
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := free.Addr().String()
+	free.Close()
+	core = startCore(t, addr, state)
+	if got := core.url(t); got != "http://"+addr || got == first {
+		t.Errorf("the core listens on %s, want %s", got, addr)
+	}
+}
+
+func TestStopEndsADetachedCore(t *testing.T) {
+	t.Setenv("PINBOARD_TEST_MAIN", "1")
+	state := t.TempDir()
+	line, pid, err := detach(state, []string{"serve", "--listen", "127.0.0.1:0", "--state", state})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := os.FindProcess(pid); err == nil {
+		t.Cleanup(func() { p.Kill() })
+	}
+	url := strings.TrimPrefix(line, "listening ")
+	if got := readCore(t, state); got.URL != url || got.PID != pid || got.Version != server.BuildVersion() {
+		t.Errorf("core.json holds %+v as detach returns, want %s, pid %d, version %s", got, url, pid, server.BuildVersion())
+	}
+	want := fmt.Sprintf("pinboard %s at %s exits (pid %d, state %s)\n", server.BuildVersion(), url, pid, state)
+	if code, out := runCore(t, "stop", "--state", state); code != 0 || out != want {
+		t.Fatalf("stop: exit code %d, %q, want 0 and %q", code, out, want)
+	}
+	logged := func() bool {
+		b, _ := os.ReadFile(filepath.Join(state, "core.log"))
+		return strings.Contains(string(b), "pinboard: exiting on request\n")
+	}
+	for deadline := time.Now().Add(3 * time.Second); !logged(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("core.log has no line about the exit")
+		}
+	}
+	// core.json stays, with no core behind it
+	if code, out := runCore(t, "stop", "--state", state); code != 1 || out != "pinboard: no core serves "+state+"\n" {
+		t.Errorf("stop after the core ended: exit code %d, %q", code, out)
+	}
+	if code, out := runCore(t, "stop", "--state", t.TempDir()); code != 1 || !strings.Contains(out, "pinboard: no core serves ") {
+		t.Errorf("stop of a directory no core served: exit code %d, %q", code, out)
+	}
+}
+
+// What core.json names is asked to exit only when it is the core of that directory.
+func TestStopLeavesOtherHoldersOfThePort(t *testing.T) {
+	for _, name := range []string{"other", "pinboard"} {
+		state := t.TempDir()
+		asked := make(chan string, 4)
+		// another program, and a pinboard that serves another directory
+		other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/health" {
+				asked <- r.Method + " " + r.URL.Path
+			}
+			json.NewEncoder(w).Encode(map[string]string{"name": name, "version": "1.0.0", "state": state + "-other"})
+		}))
+		defer other.Close()
+		if err := writeCoreFile(state, coreFile{other.URL, 1, "1.0.0"}); err != nil {
+			t.Fatal(err)
+		}
+		if code, out := runCore(t, "stop", "--state", state); code != 1 || out != "pinboard: no core serves "+state+"\n" {
+			t.Errorf("stop with %q on the port: exit code %d, %q", name, code, out)
+		}
+		select {
+		case req := <-asked:
+			t.Errorf("stop with %q on the port sent it %s", name, req)
+		default:
+		}
 	}
 }

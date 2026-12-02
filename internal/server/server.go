@@ -3,6 +3,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,15 +31,20 @@ type Server struct {
 	events *hub
 	mux    *http.ServeMux
 	host   string
+	state  string
+	exit   func()
 }
 
 // New wires a store to the HTTP handlers. host is the host the core listens on, a name requests may carry as Host.
-func New(store *pinboard.Store, host string) *Server {
-	s := &Server{store: store, events: newHub(), mux: http.NewServeMux(), host: strings.ToLower(host)}
+// state is the state directory of the store as an absolute path. exit starts the shutdown of the core and returns at
+// once.
+func New(store *pinboard.Store, host, state string, exit func()) *Server {
+	s := &Server{store: store, events: newHub(), mux: http.NewServeMux(), host: strings.ToLower(host), state: state, exit: exit}
 	store.OnChange = s.events.changed
 	m := s.mux
-	// For probes, such as a memo injector asking whether the board is up: answers at once, touches no board
-	m.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	// For probes: says which program holds the port, in which version and on which state; touches no board
+	m.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, s.health()) })
+	m.HandleFunc("POST /api/exit", s.exitCore)
 	m.HandleFunc("GET /api/boards", s.listBoards)
 	m.HandleFunc("GET /api/boards/{board}", s.getBoard)
 	m.HandleFunc("DELETE /api/boards/{board}", s.deleteBoard)
@@ -59,6 +65,48 @@ func New(store *pinboard.Store, host string) *Server {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST JSON-RPC messages here"})
 	})
 	return s
+}
+
+// CloseEvents ends every event stream, open and to come, so a shutdown doesn't wait for them.
+func (s *Server) CloseEvents() { s.events.close() }
+
+type health struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	State   string `json:"state"`
+}
+
+func (s *Server) health() health { return health{"pinboard", BuildVersion(), s.state} }
+
+// exitCore ends the core for a caller on this machine. A body names the version the caller saw, so a core that
+// replaced that one in the meantime stays; no body ends any version.
+func (s *Server) exitCore(w http.ResponseWriter, r *http.Request) {
+	if remote, err := netip.ParseAddrPort(r.RemoteAddr); err != nil || !remote.Addr().Unmap().IsLoopback() {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "exit is for callers on this machine"})
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "body: " + err.Error()})
+		return
+	}
+	if len(bytes.TrimSpace(data)) > 0 {
+		var body struct {
+			Version string `json:"version"`
+		}
+		d := json.NewDecoder(bytes.NewReader(data))
+		d.DisallowUnknownFields()
+		if err := d.Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "body: " + err.Error()})
+			return
+		}
+		if body.Version != BuildVersion() {
+			writeJSON(w, http.StatusConflict, s.health())
+			return
+		}
+	}
+	writeJSON(w, http.StatusAccepted, s.health())
+	s.exit()
 }
 
 // ServeHTTP refuses requests from pages elsewhere: a Host that names another site (DNS rebinding) and an Origin that
@@ -293,6 +341,8 @@ func (s *Server) unflush(w http.ResponseWriter, r *http.Request) {
 type hub struct {
 	mu      sync.Mutex
 	clients map[*client]struct{}
+	closed  chan struct{}
+	once    sync.Once
 }
 
 type client struct {
@@ -301,7 +351,9 @@ type client struct {
 	behind atomic.Bool
 }
 
-func newHub() *hub { return &hub{clients: map[*client]struct{}{}} }
+func newHub() *hub { return &hub{clients: map[*client]struct{}{}, closed: make(chan struct{})} }
+
+func (h *hub) close() { h.once.Do(func() { close(h.closed) }) }
 
 func (h *hub) changed(board string, list bool) {
 	id, _ := json.Marshal(map[string]string{"id": board})
@@ -354,6 +406,8 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request) {
 		var msg string
 		select {
 		case <-r.Context().Done():
+			return
+		case <-h.closed:
 			return
 		case msg = <-c.ch:
 		case <-c.kick:

@@ -2,13 +2,18 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/andsens/pinboard/internal/pinboard"
@@ -20,29 +25,37 @@ const usage = `pinboard - a board where agents pin what needs the user
 
 Usage:
   pinboard serve [--listen <addr>] [--state <dir>] [--detach]
+  pinboard stop [--state <dir>]
+  pinboard --version
   pinboard -h | --help
 
 Options:
-  --listen <addr>  Address to listen on; port 0 is a free port. A port that is
-                   taken is tried again for 5 seconds (a core that is stopping
-                   may still hold it) [default: 127.0.0.1:0].
+  --listen <addr>  Address to listen on. Port 0 is the port the last core of
+                   the state directory had, or a free port when that one is
+                   taken. Another port that is taken is tried again for 5
+                   seconds [default: 127.0.0.1:0].
   --state <dir>    State directory. Without it: %LOCALAPPDATA%\pinboard on
                    Windows, ~/Library/Application Support/pinboard on macOS,
                    elsewhere $XDG_STATE_HOME/pinboard, or
-                   ~/.local/state/pinboard without that variable.
+                   ~/.local/state/pinboard without that variable. One core
+                   serves a directory at a time.
   --detach         Run the core as a process of its own that outlives the
                    caller (a new session; on Windows, no console), with its
                    output appended to core.log in the state directory; exit
                    once it listens, or with the end of the log when it fails.
 
 serve prints "listening <url>" as its first line on stdout, with --detach too.
+stop asks the core of the state directory to exit: it answers the requests it
+has, then ends.
 `
 
-// args is the command line of serve
+// args is the command line
 type args struct {
-	Listen string
-	State  string
-	Detach bool
+	Listen  string
+	State   string
+	Detach  bool
+	Stop    bool
+	Version bool
 }
 
 // parseArgs reads argv (without the program name) by the usage text. help says the caller asked for the usage text;
@@ -56,6 +69,8 @@ func parseArgs(argv []string) (a args, help bool, err error) {
 	a.Listen, _ = opts.String("--listen")
 	a.State, _ = opts.String("--state") // unset without the option
 	a.Detach, _ = opts.Bool("--detach")
+	a.Stop, _ = opts.Bool("stop")
+	a.Version, _ = opts.Bool("--version")
 	return a, false, nil
 }
 
@@ -70,10 +85,26 @@ func main() {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
+	if a.Version {
+		fmt.Println(server.BuildVersion())
+		return
+	}
 	if a.State == "" {
 		if a.State, err = defaultState(); err != nil {
 			log.Fatalf("pinboard: no state directory: %v", err)
 		}
+	}
+	// health reports the directory to callers with another working directory
+	if a.State, err = filepath.Abs(a.State); err != nil {
+		log.Fatalf("pinboard: %v", err)
+	}
+	if a.Stop {
+		msg, err := stop(a.State)
+		if err != nil {
+			log.Fatalf("pinboard: %v", err)
+		}
+		fmt.Println(msg)
+		return
 	}
 	if a.Detach {
 		line, _, err := detach(a.State, []string{"serve", "--listen", a.Listen, "--state", a.State})
@@ -83,12 +114,22 @@ func main() {
 		fmt.Println(line)
 		return
 	}
+	if err := os.MkdirAll(a.State, 0o700); err != nil {
+		log.Fatalf("pinboard: %v", err)
+	}
+	// The lock comes first: the core before this one has written all it will write
+	if err := lockWait(a.State, 5*time.Second); err != nil {
+		log.Fatalf("pinboard: %v", err)
+	}
+	ln, err := listen(a.Listen, a.State)
+	if err != nil {
+		log.Fatalf("pinboard: %v", err)
+	}
 	store, err := pinboard.Open(a.State)
 	if err != nil {
 		log.Fatalf("pinboard: %v", err)
 	}
-	ln, err := listenRetry(a.Listen, 5*time.Second)
-	if err != nil {
+	if err := writeCoreFile(a.State, coreFile{"http://" + ln.Addr().String(), os.Getpid(), server.BuildVersion()}); err != nil {
 		log.Fatalf("pinboard: %v", err)
 	}
 	fmt.Printf("listening http://%s\n", ln.Addr())
@@ -97,7 +138,131 @@ func main() {
 		log.Printf("pinboard: listening on %s, which other machines can reach, and the core asks nobody who they are", ln.Addr())
 	}
 	host, _, _ := net.SplitHostPort(a.Listen)
-	log.Fatal(httpServer(server.New(store, host)).Serve(ln))
+	srv := httpServer(nil)
+	var once sync.Once
+	stopped := make(chan error, 1)
+	// exit closes the listener, then lets the requests in flight finish, for up to exitWait
+	exit := func() {
+		once.Do(func() {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), exitWait)
+				defer cancel()
+				stopped <- srv.Shutdown(ctx)
+			}()
+		})
+	}
+	core := server.New(store, host, a.State, exit)
+	srv.Handler = core
+	// Shutdown waits for every connection with a request, and an event stream never ends by itself
+	srv.RegisterOnShutdown(core.CloseEvents)
+	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+	if err := <-stopped; err != nil {
+		log.Printf("pinboard: exiting on request, with requests still running after %s", exitWait)
+		return
+	}
+	log.Print("pinboard: exiting on request")
+}
+
+// exitWait is how long requests in flight get to finish after POST /api/exit. It is less than the 5 seconds a core
+// that starts waits for the lock.
+const exitWait = 3 * time.Second
+
+// coreFile is core.json in the state directory: where the core that serves the directory listens, or the last one
+// did. The core writes it and never removes it.
+type coreFile struct {
+	URL     string `json:"url"`
+	PID     int    `json:"pid"`
+	Version string `json:"version"`
+}
+
+func readCoreFile(state string) (c coreFile, ok bool) {
+	data, err := os.ReadFile(filepath.Join(state, "core.json"))
+	return c, err == nil && json.Unmarshal(data, &c) == nil && c.URL != ""
+}
+
+func writeCoreFile(state string, c coreFile) error {
+	data, _ := json.Marshal(c)
+	path := filepath.Join(state, "core.json")
+	if err := os.WriteFile(path+".new", append(data, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".new", path)
+}
+
+// probe is the client that asks a core of a core.json: 2 seconds for a holder of the port that says nothing
+var probe = http.Client{Timeout: 2 * time.Second}
+
+// liveCore is the core that serves state by core.json, with the version it reports. A file without a core behind
+// it, another program on the port and a core of another directory all give ok false.
+func liveCore(state string) (c coreFile, ok bool) {
+	if c, ok = readCoreFile(state); !ok {
+		return c, false
+	}
+	res, err := probe.Get(c.URL + "/api/health")
+	if err != nil {
+		return c, false
+	}
+	defer res.Body.Close()
+	var health struct{ Name, Version, State string }
+	if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&health) != nil {
+		return c, false
+	}
+	c.Version = health.Version
+	return c, health.Name == "pinboard" && health.State == state
+}
+
+// lockWait takes the lock of the state directory, which the process then holds until it ends: one core serves a
+// directory. A lock that is taken is tried again for up to wait (a core that exits finishes its requests first),
+// unless the core that holds it answers.
+func lockWait(state string, wait time.Duration) error {
+	deadline := time.Now().Add(wait)
+	for {
+		held, err := lockState(filepath.Join(state, "lock"))
+		if held || err != nil {
+			return err
+		}
+		if c, ok := liveCore(state); ok {
+			return fmt.Errorf("%s is served by the core at %s (pid %d, version %s)", state, c.URL, c.PID, c.Version)
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%s is locked by another core, which doesn't answer", state)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// listen binds addr. With port 0 it tries the port of core.json first, so the URL of a state directory stays the
+// same from one core to the next.
+func listen(addr, state string) (net.Listener, error) {
+	if host, port, _ := net.SplitHostPort(addr); port == "0" {
+		if last, ok := readCoreFile(state); ok {
+			if u, err := url.Parse(last.URL); err == nil && u.Port() != "" {
+				if ln, err := net.Listen("tcp", net.JoinHostPort(host, u.Port())); err == nil {
+					return ln, nil
+				}
+			}
+		}
+	}
+	return listenRetry(addr, 5*time.Second)
+}
+
+// stop asks the core that serves state to exit, whatever its version, and says what it stopped.
+func stop(state string) (string, error) {
+	c, ok := liveCore(state)
+	if !ok {
+		return "", fmt.Errorf("no core serves %s", state)
+	}
+	res, err := probe.Post(c.URL+"/api/exit", "application/json", nil)
+	if err != nil {
+		return "", err
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusAccepted {
+		return "", fmt.Errorf("the core at %s refused to exit: %s", c.URL, res.Status)
+	}
+	return fmt.Sprintf("pinboard %s at %s exits (pid %d, state %s)", c.Version, c.URL, c.PID, state), nil
 }
 
 // headerTimeout is how long a client gets to send its request headers

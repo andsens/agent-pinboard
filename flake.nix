@@ -13,6 +13,8 @@
       ];
       forAll = f: lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
       version = "0.0.0";
+      # what the core reports: below every release, and in commit order among the builds of the flake
+      stamp = "${version}-${self.lastModifiedDate}-${self.shortRev or self.dirtyShortRev or "unknown"}";
     in
     {
       packages = forAll (
@@ -37,6 +39,8 @@
                 ./detach.go
                 ./detach_unix.go
                 ./detach_windows.go
+                ./statelock_unix.go
+                ./statelock_windows.go
                 ./internal
                 # a test keeps the skill of the Claude Code bridge in step with the server instructions
                 ./claude-code/skills/pinboard/SKILL.md
@@ -44,7 +48,7 @@
             };
             # one dependency outside the standard library: docopt
             vendorHash = "sha256-+pMgaHB69itbQ+BDM7/oaJg3HrT1UN+joJL7BO/2vxE=";
-            ldflags = [ "-X github.com/andsens/pinboard/internal/server.version=${version}" ];
+            ldflags = [ "-X github.com/andsens/pinboard/internal/server.version=${stamp}" ];
             meta = {
               description = "A board where agents pin what needs the user";
               mainProgram = "pinboard";

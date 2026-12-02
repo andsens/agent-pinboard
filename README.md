@@ -139,6 +139,8 @@ on macOS or `%LOCALAPPDATA%\pinboard` on Windows. Nothing leaves the machine.
 
 ```
 pinboard serve [--listen <addr>] [--state <dir>] [--detach]
+pinboard stop [--state <dir>]
+pinboard --version
 ```
 
 ## Documentation

@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-// detachWait is how long detach waits for the core's "listening" line: the 5 seconds a taken port is tried again,
-// and a margin.
-const detachWait = 8 * time.Second
+// detachWait is how long detach waits for the core's "listening" line: the 5 seconds a taken lock is tried again,
+// the 5 seconds a taken port is, and a margin.
+const detachWait = 12 * time.Second
 
 // detach starts serve again with args (the command line without --detach) as a process of its own, outliving the
 // caller, with its output appended to core.log in the state directory. It returns the core's "listening" line and

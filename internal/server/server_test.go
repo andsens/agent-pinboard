@@ -24,7 +24,7 @@ func start(t *testing.T) (*httptest.Server, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(New(store, "core.example"))
+	ts := httptest.NewServer(New(store, "core.example", dir, func() {}))
 	t.Cleanup(ts.Close)
 	return ts, dir
 }
@@ -211,9 +211,84 @@ func TestInstructionsNameNoAddress(t *testing.T) {
 }
 
 func TestHealth(t *testing.T) {
-	ts, _ := start(t)
-	if code, out := do(t, "GET", ts.URL+"/api/health", "", ""); code != 204 || out != "" {
-		t.Errorf("GET /api/health: %d %q", code, out)
+	ts, dir := start(t)
+	state, _ := json.Marshal(dir)
+	want := `{"name":"pinboard","version":"` + BuildVersion() + `","state":` + string(state) + "}\n"
+	if code, out := do(t, "GET", ts.URL+"/api/health", "", ""); code != 200 || out != want {
+		t.Errorf("GET /api/health: %d %q, want 200 %q", code, out, want)
+	}
+}
+
+func TestExit(t *testing.T) {
+	store, err := pinboard.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	exits := 0
+	srv := New(store, "", "/state", func() { exits++ })
+	post := func(remote, origin, body string) (int, string) {
+		req := httptest.NewRequest("POST", "http://127.0.0.1/api/exit", strings.NewReader(body))
+		req.RemoteAddr = remote
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec.Code, rec.Body.String()
+	}
+	health := `{"name":"pinboard","version":"` + BuildVersion() + `","state":"/state"}` + "\n"
+	for _, c := range []struct {
+		name, remote, origin, body string
+		code                       int
+		out                        string
+		exits                      int
+	}{
+		{"another version", "127.0.0.1:1", "", `{"version":"` + BuildVersion() + `-older"}`, 409, health, 0},
+		{"a body without a version", "127.0.0.1:1", "", `{}`, 409, health, 0},
+		{"a body that is no JSON", "127.0.0.1:1", "", `now`, 400, "", 0},
+		{"a page elsewhere", "127.0.0.1:1", "http://evil.example", "", 403, "", 0},
+		{"another machine", "192.0.2.7:1", "", "", 403, "", 0},
+		{"another machine by IPv6", "[2001:db8::7]:1", "", "", 403, "", 0},
+		{"the version of the core", "127.0.0.1:1", "", `{"version":"` + BuildVersion() + `"}`, 202, health, 1},
+		{"no body", "[::1]:1", "", "", 202, health, 1},
+		{"no body over mapped IPv4", "[::ffff:127.0.0.1]:1", "", "", 202, health, 1},
+	} {
+		exits = 0
+		code, out := post(c.remote, c.origin, c.body)
+		if code != c.code || c.out != "" && out != c.out || exits != c.exits {
+			t.Errorf("%s: %d %q, %d exits, want %d %q, %d exits", c.name, code, out, exits, c.code, c.out, c.exits)
+		}
+	}
+}
+
+func TestCloseEventsEndsTheStreams(t *testing.T) {
+	store, err := pinboard.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := New(store, "", "", func() {})
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	for _, when := range []string{"open", "opened afterwards"} {
+		res, err := http.Get(ts.URL + "/api/events")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ended := make(chan error, 1)
+		go func() {
+			_, err := io.Copy(io.Discard, res.Body)
+			res.Body.Close()
+			ended <- err
+		}()
+		srv.CloseEvents()
+		select {
+		case err := <-ended:
+			if err != nil {
+				t.Errorf("a stream %s: %v, want a clean end", when, err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("a stream %s stayed open", when)
+		}
 	}
 }
 

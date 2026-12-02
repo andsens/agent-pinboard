@@ -21,8 +21,8 @@ var Versions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
 // version of the build, set with -ldflags -X (the flake does)
 var version string
 
-// buildVersion is version, else the version go build took from the tag or commit of the checkout, else 0.0.0
-func buildVersion() string {
+// BuildVersion is version, else the version go build took from the tag or commit of the checkout, else 0.0.0
+func BuildVersion() string {
 	if version != "" {
 		return version
 	}
@@ -118,7 +118,7 @@ func (s *Server) handle(raw json.RawMessage, agent string) any {
 		return rpcOK(m.ID, map[string]any{
 			"protocolVersion": v,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
-			"serverInfo":      map[string]any{"name": "pinboard", "title": "Pinboard", "version": buildVersion()},
+			"serverInfo":      map[string]any{"name": "pinboard", "title": "Pinboard", "version": BuildVersion()},
 			"instructions":    instructions,
 		})
 	case "ping":

@@ -168,6 +168,10 @@ written under the new name with the next change of its board. A pin stored with 
 know loads as it is: the user can't answer it, `pin_update` refuses it, and the agent can remove it. Files of large answers that a flush or `board_take` saved
 sit in `answers/<board>/` in the state directory (section 4).
 
+One core serves a state directory at a time: a core holds the file `lock` there until its process ends (an advisory
+lock on the file on Linux and macOS, the file opened without sharing on Windows), and writes `core.json` there before
+it prints `listening` (section 6).
+
 Boards stay until one is deleted with `DELETE /api/boards/{board}`; no board offers that now, so it takes a call to the
 API by hand. Deleting a board that way deletes its answer files too.
 
@@ -338,15 +342,31 @@ The server instructions cover:
 ## 6. HTTP API and the board
 
 The core listens on `127.0.0.1` with a port it picks, or the one given with `--listen <addr>` (a port that is taken
-is tried again for 5 seconds, then the core exits naming it), and prints
+is tried again for 5 seconds, then the core exits naming it). With port 0, the default, it takes the port `core.json`
+of the state directory names when that port is free, so a directory keeps its URL from one core to the next, and a free
+port otherwise. It prints
 `listening <url>` as the first line on stdout, so a bridge that starts it can read the URL. Command line:
-`pinboard serve [--listen <addr>] [--state <dir>] [--detach]`, `--state` replacing the state directory of section 3. The usage text is parsed as docopt: a command line it doesn't
+`pinboard serve [--listen <addr>] [--state <dir>] [--detach]`, `--state` replacing the state directory of section 3;
+`pinboard stop [--state <dir>]`, which posts `/api/exit` without a body to the core that serves the directory by
+`core.json`, prints what it stopped and exits 0, or exits 1 with `no core serves <dir>`; `pinboard --version`, which prints the version of the
+build. The usage text is parsed as docopt: a command line it doesn't
 allow exits 2 with the usage text on stderr, `--help` exits 0 with it on stdout.
 `--detach` runs the
 core as a process of its own that outlives the caller (a new session; on Windows, no console and a process group of
 its own), its output appended to `core.log` in the state directory; the caller prints the core's `listening` line and
 exits 0 once the core listens, or exits 1 with the end of the log when the core exits first. A busy port is tried
-again for 5 seconds on Windows too. `GET /` and every other path outside the table below answer `404`.
+again for 5 seconds on Windows too.
+
+A core takes the lock of the state directory (section 3) before it listens and reads the boards. While another
+process holds the lock it tries again for 5 seconds, which a core that exits needs to answer its requests, and
+exits 1 with `pinboard: <dir> is served by the core at <url> (pid <n>, version <version>)` as soon as the core of
+`core.json` answers. `core.json` in the state directory holds
+`{"url": "http://127.0.0.1:<port>", "pid": <n>, "version": "<version of the build>"}` of the core that serves the
+directory or served it last: the core writes it once it listens (a temporary file, renamed) and never removes it.
+A core serves the directory only while `GET <url>/api/health` answers `200` with the name `pinboard` and the directory
+as `state`; a reader gives that request 2 seconds. The `pid` is for messages.
+
+`GET /` and every other path outside the table below answer `404`.
 
 Any request with an `Origin` header other than `http://127.0.0.1`, `http://localhost` or `http://[::1]` (any port)
 is refused with `403`, and so is any request whose `Host` header is a name other than `localhost` or the host given
@@ -356,7 +376,8 @@ cross-site requests). A core that listens on an address other than loopback says
 
 | Method and path | Answer |
 |---|---|
-| `GET /api/health` | `204 No Content` while the core runs; for probes that only ask whether the core is up |
+| `GET /api/health` | `200` with `{"name": "pinboard", "version": "<version of the build>", "state": "<state directory, absolute>"}` while the core runs; for probes that ask whether a core holds the port, which version it is and where the boards are kept |
+| `POST /api/exit` | `{"version": "<version>"}` or no body. `409` with the JSON of `/api/health` when the version is another than that of the core, which runs on. Otherwise `202` with that JSON, and the core exits with code 0: it stops listening at once, ends the event streams, answers the requests it already has for up to 3 seconds and logs one line. Every write that got an answer is in the state directory. `403` unless the caller connects from a loopback address |
 | `GET /api/boards` | `{"boards": [{"id", "owner", "name", "pins", "queued", "unseen", "updatedAt", "answeredAt"}]}`: every board, newest update first; `pins` and `queued` counts; `unseen` the count of pins without a queued answer that are `changed` or `unseen`; `answeredAt` the time of the newest queued answer, left out while none is queued |
 | `GET /api/boards/{board}` | Board JSON; `404` for an unknown board |
 | `DELETE /api/boards/{board}` | deletes the board with the board file and attachments; `204` |
