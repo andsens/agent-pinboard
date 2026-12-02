@@ -75,14 +75,15 @@ that file with the path of a paseo CLI in a copy of the package.
 
 ## Releasing
 
-A release is a tag `v<version>`, with `<version>` the `version` in `claude-desktop/.claude-plugin/plugin.json`:
-set it, commit, then tag that commit and push the tag.
+A release is a tag `v<version>` pushed to GitHub; the tag is the only version, with nothing to bump first.
 
 ```sh
-git tag v0.1.0 && git push origin v0.1.0
+git tag v0.2.0 && git push origin v0.2.0
 ```
 
-The workflow `.github/workflows/release.yml` then checks that the tag matches the version, runs `nix flake check`,
+The workflow `.github/workflows/release.yml` then runs `nix flake check`,
 points the plugin entry of `.claude-plugin/marketplace.json` on main at the tag (a `git-subdir` source with `ref` and
 `sha`, committed by the workflow), and makes a GitHub release with generated notes. Marketplace installs and
-`claude plugin update` see only released versions; until the first release the entry is the folder on main.
+`claude plugin update` see only released versions. `claude-desktop/.claude-plugin/plugin.json` has no `version`, so
+Claude Code takes the commit the marketplace pins as the version (its first 12 characters, shown in `/plugin`), and a
+new release is an update.

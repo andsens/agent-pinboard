@@ -1,5 +1,5 @@
 # A v* tag publishes: the marketplace on main points the Claude Code plugin at the tag, and a GitHub release names it.
-# The tag must equal v + the version in claude-desktop/.claude-plugin/plugin.json.
+# The tag is the only version: plugin.json carries none, so Claude Code takes the pinned commit as the version.
 name: Release
 
 on:
@@ -23,14 +23,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-
-      - name: Tag matches the plugin version
-        run: |
-          version=$(jq -r .version claude-desktop/.claude-plugin/plugin.json)
-          if [ "$TAG" != "v$version" ]; then
-            echo "::error::tag $TAG, but claude-desktop/.claude-plugin/plugin.json has version $version"
-            exit 1
-          fi
 
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
 

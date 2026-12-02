@@ -1,6 +1,5 @@
 {
   "name": "agent-pinboard",
-  "version": "0.1.0",
   "description": "The pinboard in Claude Code: starts the core, gives the session its pinboard tools, delivers queued answers when idle, and opens the board from a band above the prompt",
   "license": "MIT",
   "types": "./types/index.d.ts",
