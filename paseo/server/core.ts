@@ -9,6 +9,11 @@ const START_TIMEOUT_MS = 20_000;
 const DEV_START_TIMEOUT_MS = 300_000;
 /** How much of the stderr of the core an error message carries. */
 const STDERR_TAIL = 2_000;
+/**
+ * The port the core listens on when the Port setting is empty. Fixed, since an agent gets the MCP URL once, when it
+ * opens: the URL has to stay valid across restarts of the core, also with a new state directory.
+ */
+export const DEFAULT_PORT = 48790;
 /** How long a core at the Core URL setting gets to answer the health request. */
 const HEALTH_TIMEOUT_MS = 2_000;
 
@@ -23,8 +28,8 @@ export interface ServeConfig {
    */
   checkout?: string;
   /**
-   * The Port setting. Empty or `0`: a free port, which the core keeps from one start to the next through `core.json`
-   * in the state directory (contract section 6).
+   * The Port setting. Empty: `DEFAULT_PORT`. `0`: a free port, which the core keeps from one start to the next
+   * through `core.json` in the state directory (contract section 6).
    */
   port?: string;
 }
@@ -37,7 +42,7 @@ export function expandHome(path: string): string {
 /** The `--listen` address of a Port setting; throws on a value that is no port. */
 export function listenAddr(port: string | undefined): string {
   const text = port?.trim() ?? "";
-  const n = text === "" ? 0 : /^\d+$/.test(text) ? Number(text) : NaN;
+  const n = text === "" ? DEFAULT_PORT : /^\d+$/.test(text) ? Number(text) : NaN;
   if (!(n >= 0 && n <= 65535)) throw new Error(`Pinboard settings: Port ${JSON.stringify(text)} is no port (0 to 65535)`);
   return `127.0.0.1:${n}`;
 }

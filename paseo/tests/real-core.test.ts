@@ -147,7 +147,7 @@ describe.skipIf(!BIN)("one core per state directory", () => {
     );
 
   it("fails a second core with the holder, and keeps the URL from one core to the next", async () => {
-    const config = { binary: BIN!, state: mkdtempSync(join(tmpdir(), "pinboard-state-")), port: "" };
+    const config = { binary: BIN!, state: mkdtempSync(join(tmpdir(), "pinboard-state-")), port: "0" };
     const one = plugin();
     const two = plugin();
     try {

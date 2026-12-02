@@ -26,9 +26,10 @@ function script(body: string): string {
 }
 
 describe("serve arguments and URLs", () => {
-  it("listens on a free port, and passes --state only when set, also for a checkout", () => {
-    expect(serveArgs({ binary: "", state: "" })).toEqual(["serve", "--listen", "127.0.0.1:0"]);
-    expect(serveArgs({ binary: "", state: " /s " })).toEqual(["serve", "--listen", "127.0.0.1:0", "--state", "/s"]);
+  it("listens on port 48790, and passes --state only when set, also for a checkout", () => {
+    expect(serveArgs({ binary: "", state: "" })).toEqual(["serve", "--listen", "127.0.0.1:48790"]);
+    expect(serveArgs({ binary: "", state: "", port: "0" })).toEqual(["serve", "--listen", "127.0.0.1:0"]);
+    expect(serveArgs({ binary: "", state: " /s " })).toEqual(["serve", "--listen", "127.0.0.1:48790", "--state", "/s"]);
     expect(serveArgs({ binary: "", state: "/s", checkout: "/src/pb", port: "9001" })).toEqual([
       "serve",
       "--listen",
@@ -51,29 +52,29 @@ describe("serve arguments and URLs", () => {
     expect(launch.args[1]).toBe(join(homedir(), "src", "pb"));
   });
   it("reads the Port setting", () => {
-    expect(listenAddr(undefined)).toBe("127.0.0.1:0");
-    expect(listenAddr(" ")).toBe("127.0.0.1:0");
+    expect(listenAddr(undefined)).toBe("127.0.0.1:48790");
+    expect(listenAddr(" ")).toBe("127.0.0.1:48790");
     expect(listenAddr(" 0 ")).toBe("127.0.0.1:0");
     expect(listenAddr("65535")).toBe("127.0.0.1:65535");
     expect(() => listenAddr("65536")).toThrow(/Port "65536" is no port/);
     expect(() => listenAddr("abc")).toThrow(/is no port/);
   });
   it("starts the plugin core from the binary, and a dev core from the checkout", () => {
-    expect(launchOf({ binary: "", state: "" }, "/nix/pb", "/tmp/pb")).toEqual({ command: "/nix/pb", args: ["serve", "--listen", "127.0.0.1:0"], group: false });
+    expect(launchOf({ binary: "", state: "" }, "/nix/pb", "/tmp/pb")).toEqual({ command: "/nix/pb", args: ["serve", "--listen", "127.0.0.1:48790"], group: false });
     expect(launchOf({ binary: "/b/pb", state: "" }, "/nix/pb", "/tmp/pb")).toEqual({
       command: "/b/pb",
-      args: ["serve", "--listen", "127.0.0.1:0"],
+      args: ["serve", "--listen", "127.0.0.1:48790"],
       group: false,
     });
     expect(launchOf({ binary: "/b/pb", state: "", checkout: "/src/pb" }, "/nix/pb", "/tmp/pb")).toEqual({
       command: "/b/pb",
-      args: ["serve", "--listen", "127.0.0.1:0"],
+      args: ["serve", "--listen", "127.0.0.1:48790"],
       cwd: "/src/pb",
       group: true,
     });
     expect(launchOf({ binary: "", state: "", checkout: "/src/pb" }, "/nix/pb", "/tmp/pb")).toEqual({
       command: "nix",
-      args: ["develop", "/src/pb", "--command", "sh", "-c", 'go build -o "$0" . && exec "$0" "$@"', "/tmp/pb", "serve", "--listen", "127.0.0.1:0"],
+      args: ["develop", "/src/pb", "--command", "sh", "-c", 'go build -o "$0" . && exec "$0" "$@"', "/tmp/pb", "serve", "--listen", "127.0.0.1:48790"],
       cwd: "/src/pb",
       group: true,
     });
@@ -161,7 +162,7 @@ describe("CoreServer", () => {
   it("restarts the core when the port changes", async () => {
     const bin = script(`echo "listening http://$3"; exec sleep 30`);
     const core = new CoreServer(spawnIt, terminate);
-    expect(await core.url({ binary: bin, state: "" })).toBe("http://127.0.0.1:0");
+    expect(await core.url({ binary: bin, state: "" })).toBe("http://127.0.0.1:48790");
     expect(await core.url({ binary: bin, state: "", port: "9123" })).toBe("http://127.0.0.1:9123");
     await core.stop();
   });

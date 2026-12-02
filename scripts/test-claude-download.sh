@@ -33,7 +33,9 @@ tag=v0.0.0-e2e http_port=48798
 mkdir -p "$work/releases/$tag" "$work/config"
 cp "$assets"/* "$work/releases/$tag/"
 cp -r claude-code "$work/plugin"
-jq '.version = "0.0.0-e2e"' claude-code/.claude-plugin/plugin.json > "$work/plugin/.claude-plugin/plugin.json"
+# Port 0 as the default of the copy: the test leaves the fixed port of the plugin alone
+jq '.version = "0.0.0-e2e" | .userConfig.port.default = 0' claude-code/.claude-plugin/plugin.json \
+  > "$work/plugin/.claude-plugin/plugin.json"
 python3 -m http.server "$http_port" --bind 127.0.0.1 --directory "$work/releases" > "$work/http.log" 2>&1 &
 http_pid=$!
 sleep 1

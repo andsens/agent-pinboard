@@ -13,6 +13,9 @@ const DOWN_POLLS = 5
 // A pin that left the board stays drawn until the pane has had no press, typing, focus change or scroll for this long
 // (docs/contracts.md section 6).
 const LINGER_MS = 2000
+// The port of the core when the setting Port is unset. Fixed, so whatever was given the URL of the core once finds
+// it there after the next start; one above the port of the Paseo plugin.
+const DEFAULT_PORT = 48791
 const PLUGIN = 'pinboard'
 // The board is named after the session title (docs/contracts.md section 7), read this often; failed name writes
 // wait from NAME_BACKOFF_MIN_MS, doubling up to NAME_BACKOFF_MAX_MS, as the Paseo bridge does.
@@ -57,6 +60,10 @@ const live = {
   oldCoreChecked: false,
   // The setting Binary; empty to find the core (resolveCore)
   binary: '',
+  // The setting Port
+  port: DEFAULT_PORT,
+  // The toast about a binary too old to start was shown.
+  oldBinaryTold: false,
   // The core of the release once found or downloaded, while it is (resolveCore)
   download: undefined as Promise<string | undefined> | undefined,
   // The session whose board the state below belongs to; it changes without a session.start (/clear, a resume).
@@ -143,7 +150,12 @@ async function nameBoard($: EngineInterface, row: BoardRow, now: number) {
   }
 }
 
+// Port 0 is a free port, which the core keeps from one start to the next through core.json.
+const validPort = (port: unknown): port is number =>
+  typeof port === 'number' && Number.isInteger(port) && port >= 0 && port < 65536
+
 function configure(options: PluginOptions) {
+  if (validPort(options.port)) live.port = options.port
   if (typeof options.binary === 'string' && options.binary !== '') live.binary = options.binary
 }
 
@@ -174,13 +186,14 @@ async function resolveCore($: EngineInterface): Promise<string | undefined> {
 }
 
 // The version of the core this plugin would start, for the comparison with the one that runs: the tag of the release
-// when the core comes from it, else what the binary says of itself. Undefined for a binary from before `--version`.
-async function wantedVersion($: EngineInterface): Promise<string | undefined> {
+// when the core comes from it, else what the binary says of itself. Null for a binary from before `--version`,
+// undefined for one that did not run.
+async function wantedVersion($: EngineInterface): Promise<string | null | undefined> {
   const tag = live.binary === '' ? await releaseTag($) : null
   if (tag !== null) return tag
   try {
     const res = await $.process.run([live.binary || 'pinboard', '--version'])
-    return res.exitCode === 0 ? res.stdout : undefined
+    return res.exitCode === 0 ? res.stdout : null
   } catch {
     return undefined
   }
@@ -191,23 +204,39 @@ const liveCore = async ($: EngineInterface): Promise<Core | undefined> => {
   return url === undefined ? undefined : probe($, url, live.state)
 }
 
-// Starts `pinboard serve --detach` on a free port: the core detaches itself (a session of its own; on Windows, no
-// console) and outlives Claude Code, with its output in core.log in its state directory, and the call returns once
-// it listens. Whatever the start says, the probe decides: one that lost the state directory to the start of another
-// session fails, and finds the core of that session.
+// Starts `pinboard serve --detach` on the port of the setting Port: the core detaches itself (a session of its own;
+// on Windows, no console) and outlives Claude Code, with its output in core.log in its state directory, and the call
+// returns once it listens. Whatever the start says, the probe decides: one that lost the state directory to the start
+// of another session fails, and finds the core of that session.
 async function startCore($: EngineInterface): Promise<Core | undefined> {
   const binary = await resolveCore($)
   if (binary === undefined) return undefined
+  // A binary from before `--version` writes no core.json: its core would never be found again, so it is not started.
+  if ((await wantedVersion($)) === null) {
+    if (!live.oldBinaryTold) {
+      $.ui.toast(
+        `Pinboard: ${binary} is older than this plugin needs and is not started. Set Binary in /plugin configure pinboard@pinboard to a newer pinboard, or update the one there`,
+      )
+    }
+    live.oldBinaryTold = true
+    return undefined
+  }
   let failure = ''
   try {
-    const res = await $.process.run([binary, 'serve', '--listen', '127.0.0.1:0', '--state', live.state, '--detach'])
+    const res = await $.process.run([binary, 'serve', '--listen', `127.0.0.1:${live.port}`, '--state', live.state, '--detach'])
     if (res.exitCode !== 0) failure = (res.stderr || res.stdout).trim().slice(-300)
   } catch (err) {
     failure = String(err).slice(0, 200)
   }
   const core = await liveCore($)
   if (core === undefined) {
-    $.ui.toast(`Pinboard: could not start ${binary}: ${failure || `no core answers for ${live.state}; see core.log there`}`)
+    // The words of the core for a taken port (listen in main.go).
+    const taken = /address already in use/.test(failure)
+      ? `another program holds port ${live.port}. Stop it, or set another Port in /plugin configure pinboard@pinboard: `
+      : ''
+    $.ui.toast(
+      `Pinboard: could not start ${binary}: ${taken}${failure || `no core answers for ${live.state}; see core.log there`}`,
+    )
   }
   return core
 }
@@ -1010,6 +1039,9 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     if (await standsDown($)) return next(e)
+    if (options.port !== undefined && !validPort(options.port)) {
+      $.ui.toast(`Pinboard: the setting Port takes a port from 0 to 65535; the core starts on ${DEFAULT_PORT}`)
+    }
     // Without a core, or with one that doesn't answer MCP yet, poll looks again and registers the tools then.
     try {
       if (await ensure($)) await registerTools($).catch(() => {})

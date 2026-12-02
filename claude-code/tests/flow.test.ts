@@ -10,7 +10,9 @@ const FILE = `${STATE}/core.json`
 const A = 'http://127.0.0.1:41001'
 const B = 'http://127.0.0.1:41002'
 const OLD = 'http://127.0.0.1:48790'
-const SERVE = ['pinboard', 'serve', '--listen', '127.0.0.1:0', '--state', STATE, '--detach']
+const serve = (port: number) => ['pinboard', 'serve', '--listen', `127.0.0.1:${port}`, '--state', STATE, '--detach']
+// The arguments only: nothing here binds a port.
+const SERVE = serve(48791)
 
 // A program on a port: a core of a version and state directory, one from before core.json (`old`), one that accepts
 // and never answers (`hangs`), or another program (`name`).
@@ -21,8 +23,8 @@ type World = {
   env: Record<string, string>
   // The version in plugin.json, in a copy from a release.
   release?: string
-  // What `pinboard --version` prints; undefined for a binary from before the flag.
-  binary?: string
+  // What `pinboard --version` prints; undefined for a binary from before the flag, null where there is no binary.
+  binary?: string | null
   // The files of the state directory, by path.
   files: Map<string, string>
   programs: Map<string, Program>
@@ -106,6 +108,7 @@ function engine(on: Parameters<TestBody>[1], w: World) {
   on('process.run', (_, e) => {
     w.runs.push([...e.argv])
     let run: Run = { exitCode: 1, stderr: 'unknown command' }
+    if (w.binary === null) throw new Error(`$.process.run(${e.argv[0]}) failed: ENOENT`)
     if (e.argv[1] === '--version') run = w.binary === undefined ? { exitCode: 1, stderr: 'Usage:' } : { exitCode: 0, stdout: `${w.binary}\n` }
     if (e.argv[1] === 'serve') run = w.serve(w)
     return { value: { stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false, ...run } }
@@ -163,7 +166,7 @@ test('a live core in core.json is used: nothing starts, the tools register and P
   expect(w.toasts).toEqual([])
 })
 
-test('without a core.json a core starts on a free port in the state directory of the plugin', async ($, on) => {
+test('without a core.json a core starts on port 48791 in the state directory of the plugin', async ($, on) => {
   const w = world()
   await start($, on, w)
   expect(serveRuns(w)).toEqual([SERVE])
@@ -186,6 +189,72 @@ for (const [what, program] of [
     expect(w.toasts).toEqual([])
   })
 }
+
+for (const [port, want] of [
+  [41555, 41555],
+  [0, 0],
+] as const) {
+  test(`the setting Port ${port} starts the core on 127.0.0.1:${want}`, { options: { port } }, async ($, on) => {
+    const w = world()
+    await start($, on, w)
+    expect(serveRuns(w)).toEqual([serve(want)])
+    expect(w.toasts).toEqual([])
+  })
+}
+
+for (const port of [70000, -1, 80.5]) {
+  test(`the setting Port ${port} is no port: a toast says so and the core starts on 48791`, { options: { port } }, async ($, on) => {
+    const w = world()
+    await start($, on, w)
+    expect(w.toasts.length).toBe(1)
+    expect(w.toasts[0]).toMatch(/the setting Port takes a port from 0 to 65535.*48791/)
+    expect(serveRuns(w)).toEqual([SERVE])
+  })
+}
+
+test('a live core on another port than the setting Port is used: the setting applies at the next start', { options: { port: 41555 } }, async ($, on) => {
+  const w = running('0.3.0')
+  const clock = await start($, on, w)
+  expect(serveRuns(w)).toEqual([])
+  expect(w.set).toEqual([`PINBOARD_URL=${A}`])
+  expect(w.toasts).toEqual([])
+  w.programs.delete(A)
+  w.serve = serves(B)
+  await seconds(clock, 7)
+  expect(serveRuns(w)).toEqual([serve(41555)])
+})
+
+test('a start on a port another program holds says so, with the port and the setting Port', async ($, on) => {
+  const stderr = 'pinboard: the core exited (exit status 1):\npinboard: 127.0.0.1:48791 is taken by another program (address already in use); stop it or listen elsewhere with --listen\n'
+  const w = world({ serve: () => ({ exitCode: 1, stderr }) })
+  await start($, on, w)
+  expect(w.toasts.length).toBe(1)
+  expect(w.toasts[0]).toMatch(/another program holds port 48791.*Port in \/plugin configure pinboard@pinboard.*address already in use.*--listen$/s)
+})
+
+test('a binary from before --version is not started: one toast names it and the setting Binary', { options: { binary: '/opt/pinboard' } }, async ($, on) => {
+  const w = world({ binary: undefined })
+  const clock = await start($, on, w)
+  expect(serveRuns(w)).toEqual([])
+  expect(w.toasts.length).toBe(1)
+  expect(w.toasts[0]).toMatch(/\/opt\/pinboard is older than this plugin needs.*Binary in \/plugin configure pinboard@pinboard/)
+  await seconds(clock, 70)
+  expect(serveRuns(w)).toEqual([])
+  expect(w.toasts.length).toBe(1)
+  // a newer binary in its place starts
+  w.binary = '0.3.0'
+  await seconds(clock, 35)
+  expect(serveRuns(w).length).toBe(1)
+  expect(w.set).toEqual([`PINBOARD_URL=${A}`])
+})
+
+test('a binary that is not there is reported by the start', async ($, on) => {
+  const w = world({ binary: null })
+  await start($, on, w)
+  expect(w.toasts.length).toBe(1)
+  expect(serveRuns(w).length).toBe(1)
+  expect(w.toasts[0]).toMatch(/could not start pinboard: /)
+})
 
 test('a core.json that is no JSON counts as none', async ($, on) => {
   const w = world({ files: new Map([[FILE, '{"url": "http://127.0.0']]) })

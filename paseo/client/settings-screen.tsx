@@ -47,8 +47,8 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
           {input(
             "port",
             "Port",
-            "The port the core listens on, on 127.0.0.1. Empty or 0: a free port, which the core keeps from one start to the next, so agents keep the MCP address across restarts.",
-            "0",
+            "The port the core listens on, on 127.0.0.1. Empty: 48790, so agents keep the MCP address across restarts. 0: a free port, which the core keeps from one start to the next.",
+            "48790",
           )}
           {input(
             "coreUrl",

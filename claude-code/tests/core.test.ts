@@ -99,7 +99,7 @@ test('a copy from a release downloads the core of its version, checks it and sta
     `${CACHE}/bin/pinboard`,
     'serve',
     '--listen',
-    '127.0.0.1:0',
+    '127.0.0.1:48791',
     '--state',
     STATE,
     '--detach',
