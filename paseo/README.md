@@ -8,7 +8,7 @@ beads-graph plugin.
 | `shared/contracts.ts` | The board label, the MCP server name, the RPCs `core.url`, `pin.draft`, `pin.answer`, `pin.seen` and `pin.attachment`, the subscriptions `boards.watch` and `board.watch`, the settings |
 | `shared/board/` | The board rules shared with the view: a copy of `web/src/types.ts`, `logic.ts` and `pin-ui.ts` made by `npm run sync` |
 | `server/core.ts` | Starting `agent-pinboard serve` once (or a dev core from a checkout), reading its `listening` line, stopping it with the plugin; the base and MCP URLs |
-| `server/checkout.ts`, `server/packaged.ts` | Whether this copy is the dev plugin, and the checkout it was installed from |
+| `server/checkout.ts`, `server/packaged.ts`, `server/bundled.ts` | Whether this copy is the dev plugin and the checkout it was installed from, or a release with the cores beside it and the core for this platform |
 | `server/boards.ts`, `server/sse.ts` | Following `GET /api/boards` and `/api/events` of the core |
 | `server/board-feed.ts` | The board of each agent with an open board panel, fetched when it changes (`board.watch`) |
 | `server/core-api.ts` | The calls the board panel makes through the plugin server: read a board, drafts, answers, seen, images |
@@ -111,6 +111,33 @@ npm run build       # bundles both entries to dist/ as a check of the import rul
 
 Packaging: ship `paseo-plugin.json`, `OVERVIEW.md`, `index.client.tsx`, `index.server.ts`, `client/`, `server/` and
 `shared/` (the `files` of `package.json`); all imports are the host's, so no `node_modules`. Replace
-`server/default-binary.ts` with `export const DEFAULT_BINARY = "<store path>/bin/agent-pinboard";`,
 `server/packaged.ts` with `export const PACKAGED = true;`. `server/default-paseo.ts` may name a paseo CLI to use
-when the Paseo app gives none.
+when the Paseo app gives none. The core comes one of two ways:
+
+- The Nix package replaces `server/default-binary.ts` with
+  `export const DEFAULT_BINARY = "<store path>/bin/agent-pinboard";`.
+- A release (`scripts/bundle-plugins.sh`) puts the view in `web/` and the core for every platform in
+  `cores/<os>-<arch>/agent-pinboard[.exe]`, and replaces `server/bundled.ts` with `export const BUNDLED = true;`.
+
+## Release install
+
+A release tag `release-v<version>` carries this folder as `paseo/`, packaged and with the cores
+(docs/development.md, Releasing), so a Paseo without Nix installs it in one step:
+
+```sh
+paseo plugin install github:andsens/agent-pinboard:paseo --ref release-v0.2.0
+```
+
+Paseo clones the repository, checks out the tag and registers `paseo/` of that checkout as the plugin folder,
+`$PASEO_HOME/plugins/<id>/<uuid>/checkout/paseo`. It compiles the TypeScript itself and runs no `npm install`, as
+the manifest has no `build` commands. Paseo tells a plugin neither the folder nor the ID it runs under, so with the setting Binary
+empty, the plugin looks itself up in the daemon config (`$PASEO_HOME/config.json`, default `~/.paseo`): the enabled
+plugin with the manifest ID `agent-pinboard` that has a core for this platform. It starts that core with
+`--web <folder>/web`, and falls back to `agent-pinboard` on the PATH when there is none.
+
+`paseo plugin update` without `--ref` moves to the default branch, where this folder is the dev plugin without cores;
+update with `paseo plugin update agent-pinboard --ref release-<version>`. A copy from a branch says so on the board
+instead of looking for a checkout.
+
+Git keeps the exec bit of the cores. Git does not set the macOS quarantine flag, and the Go linker signs the
+darwin-arm64 core ad hoc, as macOS on arm requires.

@@ -88,12 +88,14 @@ A release is a tag `v<version>` pushed to GitHub; the tag is the only version, w
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-The workflow `.github/workflows/release.yml` then runs `nix flake check` and `scripts/bundle-claude-plugin.sh`, which
-puts the Claude Code plugin together with the view and a core for Linux, macOS and Windows on x86 and arm
-(`cores/<os>-<arch>/`). It commits that bundle as a commit of its own, outside main and without a parent, tagged
-`release-<tag>`, so the binaries stay out of the history of main. It points the plugin entry of
-`.claude-plugin/marketplace.json` on main at that commit (a `git-subdir` source with `ref` and `sha`, committed by the
-workflow), and makes a GitHub release with generated notes. Old `release-*` tags can be deleted once nothing installs
-them. Marketplace installs and `claude plugin update` see only released versions.
-`claude-desktop/.claude-plugin/plugin.json` has no `version`, so Claude Code takes the commit the marketplace pins as
-the version (its first 12 characters, shown in `/plugin`), and a new release is an update.
+The workflow `.github/workflows/release.yml` then runs `nix flake check` and `scripts/bundle-plugins.sh`, which puts
+the Claude Code plugin (`claude-desktop/`) and the Paseo plugin (`paseo/`) together, each with the view and a core for
+Linux, macOS and Windows on x86 and arm (`cores/<os>-<arch>/`; Git stores the cores once). It commits that bundle as a
+commit of its own, outside main and without a parent, tagged `release-<tag>`, so the binaries stay out of the history
+of main. It points the plugin entry of `.claude-plugin/marketplace.json` on main at that commit (a `git-subdir` source
+with `ref` and `sha`, committed by the workflow), and makes a GitHub release with generated notes. Old `release-*`
+tags can be deleted once nothing installs them. Marketplace installs and `claude plugin update` see only released
+versions. `claude-desktop/.claude-plugin/plugin.json` has no `version`, so Claude Code takes the commit the
+marketplace pins as the version (its first 12 characters, shown in `/plugin`), and a new release is an update. Paseo
+installs from the same tag, `paseo plugin install github:andsens/agent-pinboard:paseo --ref release-<tag>`
+([paseo/README.md](../paseo/README.md), Release install).

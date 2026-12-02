@@ -65,6 +65,17 @@ first pin is up, and every board is at <http://127.0.0.1:48790/>. More in
 
 ### Paseo
 
+Install the plugin from the tag of a release, `release-` followed by the version of the
+[newest release](https://github.com/andsens/agent-pinboard/releases):
+
+```sh
+paseo plugin install github:andsens/agent-pinboard:paseo --ref release-v0.2.0
+```
+
+The release carries the core for Linux, macOS and Windows on x86 and arm, so nothing else needs installing. Update
+with the tag of the newer release, `paseo plugin update agent-pinboard --ref release-<version>`: without `--ref`,
+Paseo updates to the main branch, which has no cores.
+
 With Nix, the flake has the plugin as a package that brings its own core:
 
 ```nix

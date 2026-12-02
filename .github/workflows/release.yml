@@ -1,5 +1,6 @@
-# A v* tag publishes: the Claude Code plugin with a core for every platform goes into a release commit of its own
-# (outside main, tagged release-<tag>), the marketplace on main points at it, and a GitHub release names the tag.
+# A v* tag publishes: the Claude Code plugin and the Paseo plugin, each with a core for every platform, go into a
+# release commit of their own (outside main, tagged release-<tag>), the marketplace on main points at it, and a GitHub
+# release names the tag. Paseo installs from the tag: paseo plugin install github:<repo>:paseo --ref release-<tag>.
 # The tag is the only version: plugin.json carries none, so Claude Code takes the pinned commit as the version.
 name: Release
 
@@ -30,8 +31,8 @@ jobs:
       - name: Flake check
         run: nix flake check -L
 
-      - name: Bundle the plugin with the cores
-        run: nix develop -c scripts/bundle-claude-plugin.sh "$RUNNER_TEMP/bundle"
+      - name: Bundle the plugins with the cores
+        run: nix develop -c scripts/bundle-plugins.sh "$RUNNER_TEMP/bundle"
 
       - name: Release commit
         run: |
@@ -41,7 +42,7 @@ jobs:
           export GIT_INDEX_FILE="$RUNNER_TEMP/bundle.index"
           git --work-tree="$RUNNER_TEMP/bundle" add -A -f .
           tree=$(git write-tree)
-          commit=$(git commit-tree "$tree" -m "Release $TAG: the Claude Code plugin with its cores, from $(git rev-parse --short "$TAG^{commit}")")
+          commit=$(git commit-tree "$tree" -m "Release $TAG: the Claude Code and Paseo plugins with their cores, from $(git rev-parse --short "$TAG^{commit}")")
           git push -q origin "$commit:refs/tags/release-$TAG"
           echo "RELEASE_SHA=$commit" >> "$GITHUB_ENV"
 

@@ -29,6 +29,8 @@ export interface ServeConfig {
   listen?: string;
   /** The Public URL setting: `--public-url`; empty for none. */
   publicUrl?: string;
+  /** `--web`, the built view: set for a core a release bundles, which has the view beside it; else left out. */
+  web?: string;
 }
 
 /** The `--listen` address of a Port setting; throws on a value that is no port. */
@@ -64,11 +66,12 @@ export interface Launch {
 export type Spawn = (launch: Launch) => ChildProcessWithoutNullStreams;
 export type Terminate = (child: ChildProcessWithoutNullStreams) => Promise<void>;
 
-/** The arguments of `agent-pinboard serve` for a configuration (contract section 7). */
+/** The arguments of `agent-pinboard serve` for a configuration (contract section 7). A checkout wins over `web`. */
 export function serveArgs(config: ServeConfig): string[] {
   const state = config.state.trim();
   const checkout = config.checkout?.trim();
   const publicUrl = config.publicUrl?.trim();
+  const web = config.web?.trim();
   return [
     "serve",
     "--listen",
@@ -76,7 +79,7 @@ export function serveArgs(config: ServeConfig): string[] {
     ...extraListenAddrs(config.listen, config.port).flatMap((addr) => ["--listen", addr]),
     ...(publicUrl ? ["--public-url", publicUrl] : []),
     ...(state ? ["--state", state] : []),
-    ...(checkout ? ["--dev", "web"] : []),
+    ...(checkout ? ["--dev", "web"] : web ? ["--web", web] : []),
   ];
 }
 

@@ -61,6 +61,22 @@ describe("serve arguments and URLs", () => {
     expect(publicBase("http://127.0.0.1:48790/", "")).toBe("http://127.0.0.1:48790/");
     expect(publicBase("http://127.0.0.1:48790/", " http://169.254.1.2:48790 ")).toBe("http://169.254.1.2:48790/");
   });
+  it("passes the view of a bundled core with --web, unless a checkout runs", () => {
+    expect(serveArgs({ binary: "/p/cores/linux-amd64/agent-pinboard", state: "", port: "9001", web: "/p/web" })).toEqual([
+      "serve",
+      "--listen",
+      "127.0.0.1:9001",
+      "--web",
+      "/p/web",
+    ]);
+    expect(serveArgs({ binary: "", state: "", port: "9001", web: "/p/web", checkout: "/src/pb" })).toEqual([
+      "serve",
+      "--listen",
+      "127.0.0.1:9001",
+      "--dev",
+      "web",
+    ]);
+  });
   it("reads the Port setting", () => {
     expect(listenAddr(undefined)).toBe("127.0.0.1:48790");
     expect(listenAddr(" ")).toBe("127.0.0.1:48790");

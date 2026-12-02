@@ -12,7 +12,8 @@ import { watchAgents } from "./server/agents";
 import { BoardFeed } from "./server/board-feed";
 import { followBoards } from "./server/boards";
 import { getAttachment, getBoard, markSeen, putAnswer, putDraft } from "./server/core-api";
-import { findCheckout } from "./server/checkout";
+import { type Bundled, findBundle, findCheckout } from "./server/checkout";
+import { BUNDLED } from "./server/bundled";
 import { CoreServer, baseOf, mcpUrl, publicBase } from "./server/core";
 import { DEFAULT_BINARY } from "./server/default-binary";
 import { DEFAULT_PASEO } from "./server/default-paseo";
@@ -86,10 +87,25 @@ export default function contribute(server: PluginServerContext) {
     join(tmpdir(), "agent-pinboard-dev", "agent-pinboard"),
   );
 
+  // A release bundles the core for each platform in the folder of the plugin; the folder stays put until Paseo
+  // installs another version, which reloads the plugin, so the first find holds.
+  let bundled: Bundled | null | undefined;
+  const bundledCore = async () => {
+    if (bundled === undefined) {
+      bundled = await findBundle(undefined, undefined, undefined, executable);
+      if (!bundled) log("no core for this platform in the plugin folder; trying agent-pinboard on PATH");
+    }
+    return bundled;
+  };
+
   // From a checkout, the plugin is the dev plugin: its core is the checkout with serve --dev web (contract section 9).
+  // A packaged plugin starts the Binary setting, else the core bundled with it, else DEFAULT_BINARY.
   const serveConfig = async (values: Awaited<ReturnType<typeof readSettings>>) => {
     const config = { binary: values.binary, state: values.state, port: values.port, listen: values.listen, publicUrl: values.publicUrl };
-    if (PACKAGED) return config;
+    if (PACKAGED) {
+      const core = BUNDLED && !values.binary.trim() ? await bundledCore() : null;
+      return core ? { ...config, binary: core.binary, web: core.web } : config;
+    }
     const checkout = values.checkout.trim() || (await findCheckout());
     return { ...config, checkout };
   };
