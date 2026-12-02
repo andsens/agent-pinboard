@@ -13,7 +13,7 @@ import { BoardFeed } from "./server/board-feed";
 import { followBoards } from "./server/boards";
 import { getAttachment, getBoard, markSeen, putAnswer, putDraft } from "./server/core-api";
 import { findSource } from "./server/checkout";
-import { CoreServer, baseOf, mcpUrl, stopChild } from "./server/core";
+import { CoreServer, baseOf, checkCore, mcpUrl, stopChild } from "./server/core";
 import { DEFAULT_BINARY } from "./server/default-binary";
 import { DEFAULT_PASEO } from "./server/default-paseo";
 import { Delivery, deliverBoard } from "./server/deliver";
@@ -216,7 +216,8 @@ export default function contribute(server: PluginServerContext) {
   const feed = new BoardFeed((base, id) => getBoard(base, id), log);
 
   // The base URL of the core: the Core URL setting, else the core this plugin starts. Whenever it changes, the plugin
-  // follows the boards of the new one.
+  // follows the boards of the new one. A core at the Core URL is checked before it is followed, and never started
+  // or stopped.
   let following: { base: string; stop: () => void } | null = null;
   const coreBase = async (): Promise<string> => {
     const values = await readSettings();
@@ -226,8 +227,10 @@ export default function contribute(server: PluginServerContext) {
       const base = baseOf(await core.url(await serveConfig(values)));
       return follow(base);
     }
+    const base = baseOf(override);
+    if (following?.base !== base) await checkCore(base);
     await core.stop();
-    return follow(baseOf(override));
+    return follow(base);
   };
   const follow = (base: string): string => {
     if (following?.base === base) return base;
@@ -298,14 +301,19 @@ export default function contribute(server: PluginServerContext) {
   });
 
   // Every interactive agent gets the MCP server of the core on every launch, with the agent ID in the URL (contract
-  // section 5). Never stored with the agent. The core keeps its port (the Port setting) across restarts, so the URL an
-  // open agent holds stays valid.
+  // section 5), and the base URL of the core as PINBOARD_URL in its environment. Neither is stored with the agent.
+  // The core keeps its port from one start to the next, so both stay valid for an open agent; when the port did
+  // change, Paseo reopens the agent before its next idle prompt after the plugin starts again.
   server.addHook("agent.open.before", async ({ request }, context) => {
     watch(context.paseo);
     if (request.purpose !== "interactive" || MCP_SERVER in request.mcpServers) return;
     try {
-      const url = mcpUrl(await coreBase(), request.agentId);
-      return { ...request, mcpServers: { ...request.mcpServers, [MCP_SERVER]: { type: "http", url } } };
+      const base = await coreBase();
+      return {
+        ...request,
+        env: { ...request.env, PINBOARD_URL: base.replace(/\/$/, "") },
+        mcpServers: { ...request.mcpServers, [MCP_SERVER]: { type: "http", url: mcpUrl(base, request.agentId) } },
+      };
     } catch (error) {
       log(`no pinboard MCP server for agent ${request.agentId}: ${errorText(error)}`);
       return;

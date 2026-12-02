@@ -124,8 +124,8 @@ export const pinboardSettings = defineSettings({
     /** `--state` for the core. Empty: the default of the core for the system. */
     state: z.string().default(""),
     /**
-     * The port the core listens on, on 127.0.0.1. Empty: 48790, the same for pinboard and pinboard-dev, so
-     * agents keep a working MCP URL across restarts and the switch. `0`: a free port, new on every start.
+     * The port the core listens on, on 127.0.0.1. Empty or `0`: a free port, which the core keeps from one start to
+     * the next, so agents keep a working MCP URL across restarts and the switch between pinboard and pinboard-dev.
      */
     port: z.string().default(""),
     /**

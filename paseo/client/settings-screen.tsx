@@ -47,8 +47,8 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
           {input(
             "port",
             "Port",
-            "The port the core listens on, on 127.0.0.1. Agents keep the MCP address across restarts of the core while it stays the same. Empty: 48790, shared by pinboard and pinboard-dev. 0: a free port, new on every start.",
-            "48790",
+            "The port the core listens on, on 127.0.0.1. Empty or 0: a free port, which the core keeps from one start to the next, so agents keep the MCP address across restarts.",
+            "0",
           )}
           {input(
             "coreUrl",

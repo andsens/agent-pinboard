@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { BoardFeed, type BoardFeedEvent } from "../server/board-feed";
 import { followBoards } from "../server/boards";
 import * as coreApi from "../server/core-api";
-import { CoreServer, baseOf, mcpUrl } from "../server/core";
+import { CoreServer, baseOf, checkCore, mcpUrl } from "../server/core";
 import { deliverBoard } from "../server/deliver";
 import type { BoardSummary } from "../shared/contracts";
 
@@ -134,6 +134,39 @@ describe.skipIf(!BIN)("against the real core", () => {
     } finally {
       stop();
       feed.clear();
+    }
+  });
+});
+
+describe.skipIf(!BIN)("one core per state directory", () => {
+  // stops as terminateProcess of the SDK does: the signal, without waiting for the exit
+  const plugin = () =>
+    new CoreServer(
+      ({ command, args }) => spawn(command, args, { stdio: "pipe" }) as ChildProcessWithoutNullStreams,
+      async (child) => void child.kill("SIGTERM"),
+    );
+
+  it("fails a second core with the holder, and keeps the URL from one core to the next", async () => {
+    const config = { binary: BIN!, state: mkdtempSync(join(tmpdir(), "pinboard-state-")), port: "" };
+    const one = plugin();
+    const two = plugin();
+    try {
+      const url = await one.url(config);
+      await expect(checkCore(baseOf(url))).resolves.toBeUndefined();
+      const error: Error = await two.url(config).then(
+        () => new Error("the second core started"),
+        (e) => e,
+      );
+      expect(error.message).toContain(`${config.state} is served by the core at ${url} (pid `);
+      expect(error.message).toMatch(/Another core serves the state directory/);
+      // the switch between pinboard and pinboard-dev: one plugin stops its core, the other starts one
+      await one.stop();
+      expect(await two.url(config)).toBe(url);
+      await two.stop();
+      expect(await one.url(config)).toBe(url);
+    } finally {
+      await one.stop();
+      await two.stop();
     }
   });
 });

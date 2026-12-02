@@ -9,11 +9,8 @@ const START_TIMEOUT_MS = 20_000;
 const DEV_START_TIMEOUT_MS = 300_000;
 /** How much of the stderr of the core an error message carries. */
 const STDERR_TAIL = 2_000;
-/**
- * The port the core listens on when the Port setting is empty. Fixed, so the MCP URL agents got stays valid across
- * restarts of the core, plugin reloads and the switch between pinboard and pinboard-dev (both use it).
- */
-export const DEFAULT_PORT = 48790;
+/** How long a core at the Core URL setting gets to answer the health request. */
+const HEALTH_TIMEOUT_MS = 2_000;
 
 export interface ServeConfig {
   /** The pinboard binary: a path (a leading `~` is the home directory), or a name on PATH; empty for the default. */
@@ -25,7 +22,10 @@ export interface ServeConfig {
    * empty or left out for the plugin core.
    */
   checkout?: string;
-  /** The Port setting: empty for `DEFAULT_PORT`, `0` for a free port the core picks. */
+  /**
+   * The Port setting. Empty or `0`: a free port, which the core keeps from one start to the next through `core.json`
+   * in the state directory (contract section 6).
+   */
   port?: string;
 }
 
@@ -37,8 +37,7 @@ export function expandHome(path: string): string {
 /** The `--listen` address of a Port setting; throws on a value that is no port. */
 export function listenAddr(port: string | undefined): string {
   const text = port?.trim() ?? "";
-  if (text === "") return `127.0.0.1:${DEFAULT_PORT}`;
-  const n = /^\d+$/.test(text) ? Number(text) : NaN;
+  const n = text === "" ? 0 : /^\d+$/.test(text) ? Number(text) : NaN;
   if (!(n >= 0 && n <= 65535)) throw new Error(`Pinboard settings: Port ${JSON.stringify(text)} is no port (0 to 65535)`);
   return `127.0.0.1:${n}`;
 }
@@ -117,6 +116,20 @@ export function baseOf(url: string): string {
   return u.toString();
 }
 
+/**
+ * Throws unless a pinboard core answers at `base`: `GET api/health` gives 200 with the name `pinboard` (contract
+ * section 6).
+ */
+export async function checkCore(base: string, timeoutMs = HEALTH_TIMEOUT_MS): Promise<void> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), timeoutMs);
+  const health = await fetch(new URL("api/health", base), { signal: abort.signal })
+    .then(async (res) => (res.status === 200 ? ((await res.json()) as { name?: unknown } | null) : null))
+    .catch(() => null)
+    .finally(() => clearTimeout(timer));
+  if (health?.name !== "pinboard") throw new Error(`Core URL ${base} is no pinboard core`);
+}
+
 /** The MCP URL of the core for one agent (contract section 5). */
 export function mcpUrl(base: string, agentId: string): string {
   const url = new URL("mcp", base);
@@ -132,7 +145,8 @@ interface Running {
 
 /**
  * One `pinboard serve` process, started on first use and shared by everything in the plugin. A change of binary,
- * state directory or addresses restarts it; an exit clears it, so the next use starts a new one. `stop` ends it.
+ * state directory or addresses restarts it; an exit clears it, so the next use starts a new one. `stop` ends it and
+ * waits until it is gone: the next core of the state directory needs the lock the old one holds.
  */
 export class CoreServer {
   private running: Running | null = null;
@@ -162,7 +176,9 @@ export class CoreServer {
     const running = this.running;
     this.running = null;
     if (running && running.child.exitCode === null && running.child.signalCode === null) {
+      const gone = new Promise<void>((resolve) => running.child.once("close", () => resolve()));
       await this.terminate(running.child);
+      await gone;
     }
   }
 
@@ -177,10 +193,15 @@ export class CoreServer {
     });
     const failure = (what: string) => {
       const detail = stderr.trim();
-      const taken = /address already in use/i.test(detail)
-        ? ". Another program holds the port: stop it, or set another Port in the Pinboard settings"
-        : "";
-      return new Error(`${launch.command} ${launch.args.join(" ")}: ${what}${detail ? `: ${detail}` : ""}${taken}`);
+      let hint = "";
+      if (/address already in use/i.test(detail)) {
+        hint = ". Another program holds the port: stop it, or set another Port in the Pinboard settings";
+      } else if (/is served by the core at|is locked by another core/.test(detail)) {
+        hint =
+          ". Another core serves the state directory: the plugin is enabled under its other ID as well (pinboard and " +
+          "pinboard-dev), or a core was started by hand. Disable that plugin or stop that core";
+      }
+      return new Error(`${launch.command} ${launch.args.join(" ")}: ${what}${detail ? `: ${detail}` : ""}${hint}`);
     };
 
     const running: Running = {

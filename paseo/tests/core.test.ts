@@ -1,10 +1,12 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { EventEmitter } from "node:events";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { CoreServer, type Launch, baseOf, launchOf, listenAddr, listeningUrl, mcpUrl, serveArgs, stopChild } from "../server/core";
+import { CoreServer, type Launch, baseOf, checkCore, launchOf, listenAddr, listeningUrl, mcpUrl, serveArgs, stopChild } from "../server/core";
 
 const spawnIt = ({ command, args }: Launch) => spawn(command, args, { stdio: "pipe" }) as ChildProcessWithoutNullStreams;
 const terminate = async (child: ChildProcessWithoutNullStreams) => {
@@ -24,9 +26,9 @@ function script(body: string): string {
 }
 
 describe("serve arguments and URLs", () => {
-  it("listens on the fixed port, and passes --state only when set, also for a checkout", () => {
-    expect(serveArgs({ binary: "", state: "" })).toEqual(["serve", "--listen", "127.0.0.1:48790"]);
-    expect(serveArgs({ binary: "", state: " /s " })).toEqual(["serve", "--listen", "127.0.0.1:48790", "--state", "/s"]);
+  it("listens on a free port, and passes --state only when set, also for a checkout", () => {
+    expect(serveArgs({ binary: "", state: "" })).toEqual(["serve", "--listen", "127.0.0.1:0"]);
+    expect(serveArgs({ binary: "", state: " /s " })).toEqual(["serve", "--listen", "127.0.0.1:0", "--state", "/s"]);
     expect(serveArgs({ binary: "", state: "/s", checkout: "/src/pb", port: "9001" })).toEqual([
       "serve",
       "--listen",
@@ -49,29 +51,29 @@ describe("serve arguments and URLs", () => {
     expect(launch.args[1]).toBe(join(homedir(), "src", "pb"));
   });
   it("reads the Port setting", () => {
-    expect(listenAddr(undefined)).toBe("127.0.0.1:48790");
-    expect(listenAddr(" ")).toBe("127.0.0.1:48790");
+    expect(listenAddr(undefined)).toBe("127.0.0.1:0");
+    expect(listenAddr(" ")).toBe("127.0.0.1:0");
     expect(listenAddr(" 0 ")).toBe("127.0.0.1:0");
     expect(listenAddr("65535")).toBe("127.0.0.1:65535");
     expect(() => listenAddr("65536")).toThrow(/Port "65536" is no port/);
     expect(() => listenAddr("abc")).toThrow(/is no port/);
   });
   it("starts the plugin core from the binary, and a dev core from the checkout", () => {
-    expect(launchOf({ binary: "", state: "" }, "/nix/pb", "/tmp/pb")).toEqual({ command: "/nix/pb", args: ["serve", "--listen", "127.0.0.1:48790"], group: false });
+    expect(launchOf({ binary: "", state: "" }, "/nix/pb", "/tmp/pb")).toEqual({ command: "/nix/pb", args: ["serve", "--listen", "127.0.0.1:0"], group: false });
     expect(launchOf({ binary: "/b/pb", state: "" }, "/nix/pb", "/tmp/pb")).toEqual({
       command: "/b/pb",
-      args: ["serve", "--listen", "127.0.0.1:48790"],
+      args: ["serve", "--listen", "127.0.0.1:0"],
       group: false,
     });
     expect(launchOf({ binary: "/b/pb", state: "", checkout: "/src/pb" }, "/nix/pb", "/tmp/pb")).toEqual({
       command: "/b/pb",
-      args: ["serve", "--listen", "127.0.0.1:48790"],
+      args: ["serve", "--listen", "127.0.0.1:0"],
       cwd: "/src/pb",
       group: true,
     });
     expect(launchOf({ binary: "", state: "", checkout: "/src/pb" }, "/nix/pb", "/tmp/pb")).toEqual({
       command: "nix",
-      args: ["develop", "/src/pb", "--command", "sh", "-c", 'go build -o "$0" . && exec "$0" "$@"', "/tmp/pb", "serve", "--listen", "127.0.0.1:48790"],
+      args: ["develop", "/src/pb", "--command", "sh", "-c", 'go build -o "$0" . && exec "$0" "$@"', "/tmp/pb", "serve", "--listen", "127.0.0.1:0"],
       cwd: "/src/pb",
       group: true,
     });
@@ -87,6 +89,33 @@ describe("serve arguments and URLs", () => {
   });
   it("puts the agent in the MCP URL", () => {
     expect(mcpUrl("http://127.0.0.1:41234/", "7e19/x y")).toBe("http://127.0.0.1:41234/mcp?agent=7e19%2Fx+y");
+  });
+});
+
+describe("checkCore", () => {
+  it("takes a pinboard core, and refuses another answer, another status, no answer and nobody listening", async () => {
+    const answers: Record<string, [number, string]> = {
+      "/core/api/health": [200, '{"name":"pinboard","version":"1.2.3","state":"/s"}'],
+      "/other/api/health": [200, '{"name":"other"}'],
+      "/text/api/health": [200, "ok"],
+      "/old/api/health": [204, ""],
+    };
+    const server = createServer((req, res) => {
+      const answer = answers[req.url ?? ""];
+      if (answer) res.writeHead(answer[0]).end(answer[1]); // any other path is never answered
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      await expect(checkCore(`${origin}/core/`)).resolves.toBeUndefined();
+      for (const path of ["other", "text", "old", "silent"]) {
+        await expect(checkCore(`${origin}/${path}/`, 200)).rejects.toThrow(`Core URL ${origin}/${path}/ is no pinboard core`);
+      }
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+    await expect(checkCore(`${origin}/core/`)).rejects.toThrow(/is no pinboard core/);
   });
 });
 
@@ -119,17 +148,32 @@ describe("CoreServer", () => {
     await expect(core.url({ binary: "/nonexistent/pinboard", state: "" })).rejects.toThrow(/ENOENT/);
     await expect(core.url({ binary: script(`exec sleep 30`), state: "" })).rejects.toThrow(/no "listening" line within 300 ms/);
     await expect(
-      core.url({ binary: script(`echo "pinboard: 127.0.0.1:48790 is taken (address already in use)" >&2; exit 1`), state: "" }),
+      core.url({ binary: script(`echo "pinboard: 127.0.0.1:9001 is taken (address already in use)" >&2; exit 1`), state: "" }),
     ).rejects.toThrow(/address already in use.*set another Port in the Pinboard settings/);
+    for (const line of ["/s is served by the core at http://127.0.0.1:9001 (pid 7, version 1.2.3)", "/s is locked by another core, which doesn't answer"]) {
+      await expect(core.url({ binary: script(`echo "pinboard: ${line}" >&2; exit 1`), state: "" })).rejects.toThrow(
+        /\/s is .* Another core serves the state directory: .*pinboard-dev.*started by hand/,
+      );
+    }
     await core.stop();
   });
 
   it("restarts the core when the port changes", async () => {
     const bin = script(`echo "listening http://$3"; exec sleep 30`);
     const core = new CoreServer(spawnIt, terminate);
-    expect(await core.url({ binary: bin, state: "" })).toBe("http://127.0.0.1:48790");
+    expect(await core.url({ binary: bin, state: "" })).toBe("http://127.0.0.1:0");
     expect(await core.url({ binary: bin, state: "", port: "9123" })).toBe("http://127.0.0.1:9123");
     await core.stop();
+  });
+
+  it("stops only once the core is gone, so the next core of the state directory gets the lock", async () => {
+    const bin = script(`echo "listening http://127.0.0.1:4444"; exec sleep 30`);
+    // as terminateProcess of the SDK: the signal, without waiting for the exit
+    const core = new CoreServer(spawnIt, async (child) => void child.kill("SIGTERM"));
+    await core.url({ binary: bin, state: "" });
+    const child = core["running"]!.child;
+    await core.stop();
+    expect(child.signalCode).toBe("SIGTERM");
   });
 
   it("starts a new core after the old one exited", async () => {
