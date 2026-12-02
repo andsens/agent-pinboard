@@ -641,11 +641,18 @@ function options($: EngineInterface, c: Ctx, pin: Pin) {
         const on = picked.has(o.id)
         const mark = pin.multiple ? (on ? '☑ ' : '☐ ') : on ? '● ' : '○ '
         return (
-          <Button key={`${pin.id}-opt-${o.id}`} plain dimColor={!on && (full || !!queued)} onPress={() => press(o.id)}>
-            {mark}
-            {o.label}
-            {o.description ? <Text dimColor> {o.description}</Text> : null}
-          </Button>
+          // The description below the button: a Button keeps its label on one line, so a long one ran off the pane.
+          <Box key={`${pin.id}-opt-${o.id}-row`} flexDirection="column">
+            <Button key={`${pin.id}-opt-${o.id}`} plain dimColor={!on && (full || !!queued)} onPress={() => press(o.id)}>
+              {mark}
+              {o.label}
+            </Button>
+            {o.description ? (
+              <Box paddingLeft={2}>
+                <Text dimColor>{o.description}</Text>
+              </Box>
+            ) : null}
+          </Box>
         )
       })}
     </Box>
@@ -777,15 +784,21 @@ function extras($: EngineInterface, c: Ctx, pin: Pin) {
 function pinCard($: EngineInterface, c: Ctx, pin: Pin) {
   const { Box, Text } = c.el
   return (
-    <Box key={`pin-${pin.id}`} flexDirection="row" gap={1}>
-      <Text color={KIND_COLOR[pin.kind]}>▌</Text>
-      <Box flexDirection="column" flexGrow={1} flexShrink={1} gap="xs">
-        <Box flexDirection="column">{summaryLine($, c, pin)}</Box>
-        {pin.kind === 'decision' || pin.kind === 'question' ? options($, c, pin) : null}
-        {fields($, c, pin)}
-        {extras($, c, pin)}
-        {actions($, c, pin)}
-      </Box>
+    // A card of its own, its border in the colour of the kind: the border tells the kind and keeps it apart from the
+    // next card.
+    <Box
+      key={`pin-${pin.id}`}
+      flexDirection="column"
+      gap="xs"
+      borderStyle="round"
+      borderColor={KIND_COLOR[pin.kind]}
+      paddingX={1}
+    >
+      <Box flexDirection="column">{summaryLine($, c, pin)}</Box>
+      {pin.kind === 'decision' || pin.kind === 'question' ? options($, c, pin) : null}
+      {fields($, c, pin)}
+      {extras($, c, pin)}
+      {actions($, c, pin)}
     </Box>
   )
 }
@@ -810,7 +823,7 @@ function boardPane($: EngineInterface, c: Ctx, data: Board, error: string, place
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
   const clearable = status.filter(p => !p.answer)
   return (
-    <Box flexDirection="column" gap="sm">
+    <Box flexDirection="column" gap="md">
       <Box flexDirection="row" justifyContent="space-between" gap={1}>
         <Box flexDirection="column" flexShrink={1}>
           <Text weight="semibold" wrap="end">
@@ -825,7 +838,7 @@ function boardPane($: EngineInterface, c: Ctx, data: Board, error: string, place
       {main.length === 0 && critical.length === 0 ? <Text dimColor>Nothing waits on you.</Text> : null}
       {main.map(p => pinCard($, c, p))}
       {status.length ? (
-        <Box flexDirection="column" gap="xs">
+        <Box flexDirection="column" gap="sm">
           <Box flexDirection="row" justifyContent="space-between">
             <Text dimColor weight="semibold">
               Status
