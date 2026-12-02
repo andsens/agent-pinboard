@@ -941,14 +941,17 @@ export const register: Register = (on, options) => {
     const url = `${viewBase()}/?board=${view.id}`
 
     return (
-      <Box>
-        <Text>Pinboard</Text>
-        {view.unseen > 0 ? <Text color="warning"> ●</Text> : null}
-        {view.queued > 0 ? <Text dimColor> {view.queued} queued</Text> : null}
-        <Text> </Text>
-        <Button key="open" label="Open" onPress={() => openPane($)} />
-        <Text> </Text>
-        <Button key="browser" label="Browser" dimColor onPress={p => openBoard($, url, p.surface)} />
+      // The buttons on the right, so the counts coming and going never move them.
+      <Box flexDirection="row" justifyContent="space-between" gap={1}>
+        <Box flexDirection="row" flexShrink={1}>
+          <Text>Pinboard</Text>
+          {view.unseen > 0 ? <Text color="warning"> ●</Text> : null}
+          {view.queued > 0 ? <Text dimColor> {view.queued} queued</Text> : null}
+        </Box>
+        <Box flexDirection="row" gap={1} flexShrink={0}>
+          <Button key="open" label="Open" onPress={() => openPane($)} />
+          <Button key="browser" label="Browser" dimColor onPress={p => openBoard($, url, p.surface)} />
+        </Box>
       </Box>
     )
   })
