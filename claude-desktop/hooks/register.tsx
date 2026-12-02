@@ -683,8 +683,8 @@ function fields($: EngineInterface, c: Ctx, pin: Pin) {
     if (pin.answer.output) out.push(<Text dimColor>{`Output: ${size(pin.answer.output.length)}`}</Text>)
     return out
   }
-  // The fields' submit labels are empty: the desktop app draws the label as a button beside the field, and the ✓ on the
-  // card already sends. Enter still submits (the user, 2026-12-02: "Enter submits. Always.").
+  // The fields' submit label is ↵: the desktop app draws it as a button beside the field (an empty one too, as a blank
+  // square), and the ✓ on the card already sends. Enter submits (the user, 2026-12-02: "Enter submits. Always.").
   if (pin.kind === 'task' && pin.paste) {
     if (pin.warning) out.push(<Text color="warning">{pin.warning}</Text>)
     out.push(
@@ -693,7 +693,7 @@ function fields($: EngineInterface, c: Ctx, pin: Pin) {
         label="Output"
         rows={4}
         value={d.output ?? ''}
-        submitLabel=""
+        submitLabel="↵"
         onInput={v => typeInto(pin, 'output', v)}
         onSubmit={v => {
           typeInto(pin, 'output', v)
@@ -709,7 +709,7 @@ function fields($: EngineInterface, c: Ctx, pin: Pin) {
       key={`${pin.id}-text`}
       placeholder={pin.kind === 'critical' ? 'Note (optional)' : 'Reply'}
       value={d.text ?? ''}
-      submitLabel=""
+      submitLabel="↵"
       onInput={v => typeInto(pin, 'text', v)}
       onSubmit={v => {
         typeInto(pin, 'text', v)
