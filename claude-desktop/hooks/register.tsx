@@ -633,7 +633,7 @@ function fields($: EngineInterface, c: Ctx, pin: Pin) {
     out.push(
       <Input
         key={`${pin.id}-output`}
-        label="Output"
+        placeholder="Output"
         rows={4}
         value={d.output ?? ''}
         submitLabel="↵"
