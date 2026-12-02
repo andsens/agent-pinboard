@@ -203,18 +203,31 @@ async function deliver($: EngineInterface, id: string) {
 }
 
 // Opens the board in the desktop app's browser pane. A mod can't draw an http:// link on the desktop surface,
-// so it asks the Claude_Browser server; where that fails the URL goes to the clipboard.
+// so it asks the Claude_Browser server to load the board, then the app's ccd_view server to show the pane: the app
+// brings the pane into view for the model's own preview_start, not for one a plugin makes. Where loading fails, the
+// toast says why and the URL goes to the clipboard, the toast first, since a copy can fail on its own.
 async function openBoard($: EngineInterface, url: string, surface: string) {
   let why: string
   try {
     const res = await $.mcp.call('Claude_Browser', 'preview_start', { url })
-    if (!res.isError) return
+    if (!res.isError) {
+      try {
+        await $.mcp.call('ccd_view', 'show_pane', { pane: 'preview' })
+      } catch {
+        // Loaded but not shown: the Browser pane holds the board once the user opens it.
+      }
+      return
+    }
     why = JSON.stringify(res.content).slice(0, 200)
   } catch (err) {
     why = String(err).slice(0, 200)
   }
-  await $.ui.copy({ text: url, surface: surface as never })
-  $.ui.toast(`Pinboard: browser pane refused (${why}). URL copied: ${url}`)
+  $.ui.toast(`Pinboard: the browser pane refused (${why}). Open ${url} by hand`)
+  try {
+    await $.ui.copy({ text: url, surface: surface as never })
+  } catch {
+    // The toast has the URL.
+  }
 }
 
 export const register: Register = (on, options) => {

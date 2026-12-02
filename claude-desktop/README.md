@@ -30,9 +30,10 @@ What it does:
   session runs no turn and the board has had no answer change for 3 seconds, it flushes the queue and submits the text
   as a prompt, which starts a turn of its own. When the submit fails it unflushes and tries again after 30 seconds.
 - **Band**: above the prompt, while the session owns a board: "Pinboard", a dot while something on the board is
-  unseen, the number of queued answers, and Open, which opens the board in the desktop app's browser pane through the
-  `Claude_Browser` MCP server. A plugin can't draw an `http://` link on the desktop surface or embed the view, hence
-  the browser pane. Where that server refuses, Open copies the URL and says why in a toast.
+  unseen, the number of queued answers, and Open, which loads the board in the desktop app's browser pane through the
+  `Claude_Browser` MCP server and brings the pane into view through the app's `ccd_view` server (the app shows the
+  pane by itself only for the model's own call). A plugin can't draw an `http://` link on the desktop surface or
+  embed the view, hence the browser pane. Where loading fails, Open says why in a toast and copies the URL.
 
 Not done: the board is not named after the session, as section 9 has the Paseo bridge do, since the plugin API gives no
 session title.
