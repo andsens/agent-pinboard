@@ -1,6 +1,8 @@
 {
-  "name": "agent-pinboard",
-  "owner": { "name": "Anders Ingemann" },
+  "name": "pinboard",
+  "owner": {
+    "name": "Anders Ingemann"
+  },
   "plugins": [
     {
       "name": "agent-pinboard",
