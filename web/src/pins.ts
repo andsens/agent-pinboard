@@ -61,9 +61,9 @@ const NO_FIELD = new Set<Pin["kind"]>(["status", "html"]);
 const PRIMARY: Partial<Record<Pin["kind"], Action>> = { decision: "answer", question: "answer", leak: "acknowledge", task: "done", approval: "answer" };
 
 const PLACEHOLDER: Partial<Record<Pin["kind"], string>> = {
-  leak: "Note (optional) · Ctrl+Enter dismisses",
-  approval: "Comment, goes with approve, reject or rephrase · Ctrl+Enter sends it alone",
-  task: "Note, or what you did instead · Ctrl+Enter marks done",
+  leak: "Reply (optional), goes with dismiss",
+  approval: "Comment, goes with approve, reject or rephrase, or alone with reply",
+  task: "Note, or what you did instead",
 };
 
 export function renderPin(pin: Pin, ctx: PinContext): HTMLElement {
@@ -106,10 +106,10 @@ export function renderPin(pin: Pin, ctx: PinContext): HTMLElement {
   if (showField(pin, f as Draft | undefined, ctx)) {
     const placeholder = FIELD_SHOWN.has(pin.kind)
       ? isMulti(pin)
-        ? "Other answer, sent with the ticked options · Ctrl+Enter sends"
+        ? "Other answer, sent with the ticked options"
         : pin.options?.length
-          ? "Other answer · Ctrl+Enter sends"
-          : "Your answer · Ctrl+Enter sends"
+          ? "Other answer"
+          : "Your answer"
       : (PLACEHOLDER[pin.kind] ?? "");
     el.append(field(pin, ctx, "text", f?.text ?? "", placeholder, TEXT_CAP, queued));
   }
@@ -180,13 +180,15 @@ function actionsEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElement
     return row;
   }
   const text = !!d?.text?.trim();
-  // A task has its own reply icon, which opens the field when it is empty, so a note icon beside it would do the same.
-  if (!NO_FIELD.has(pin.kind) && !FIELD_SHOWN.has(pin.kind) && pin.kind !== "task") {
+  // A task and an approval have their own reply icon, which opens the field when it is empty, so a note icon beside it
+  // would do the same (the user, 2026-12-02).
+  if (!NO_FIELD.has(pin.kind) && !FIELD_SHOWN.has(pin.kind) && pin.kind !== "task" && pin.kind !== "approval") {
     const open = showField(pin, d, ctx);
     row.append(
+      // A leak takes no answer of its own: its reply goes with the dismiss (the user, 2026-12-02).
       iconButton(
-        "note",
-        open ? "Close the note" : "Add a note",
+        "reply",
+        open ? "Close the reply" : "Reply (goes with dismiss)",
         () => {
           if (open && text) return focusField(pin, "text");
           toggle(ctx, pin, "note", !open);
@@ -198,25 +200,31 @@ function actionsEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElement
     );
   }
   for (const action of ACTIONS[pin.kind]) {
-    // Decisions and questions answer from their options and field, an html pin from inside its frame. A pin with
-    // `multiple` keeps the icon: it sends the ticked set.
-    if (action === "answer" && pin.kind !== "task" && !isMulti(pin)) continue;
+    // On a decision or question the check sends the typed text (an option click queues at once), or the ticked set on
+    // a pin with `multiple`; on a free-form pin, the value its frame saved (the user, 2026-12-02).
     const why = canSend(pin, action, d);
     const over = why?.includes("over") || why?.startsWith("at most");
-    let label = pin.kind === "task" && action === "answer" ? "Reply instead (sends the note)" : ACTION_LABEL[action];
+    let label =
+      action !== "answer" ? ACTION_LABEL[action] : pin.kind === "task" ? "Reply instead (sends the note)" : pin.kind === "approval" ? "Reply (sends the comment alone)" : ACTION_LABEL[action];
     if (text && action !== "answer" && !NO_FIELD.has(pin.kind)) label += action === "rephrase" ? ", with the text as what is unclear" : ", with the text";
     if (why) label += ` (${why})`;
+    // Ctrl+Enter in the field is a shortcut for this icon, never the only way (the user, 2026-12-02).
+    else if (action === PRIMARY[pin.kind] && !NO_FIELD.has(pin.kind)) label += " · Ctrl+Enter";
     row.append(
       iconButton(
-        action === "answer" && isMulti(pin) ? "check" : ICON[action],
+        action === "answer" && (pin.kind === "decision" || pin.kind === "question" || pin.kind === "html") ? "check" : ICON[action],
         label,
         () => {
           // A missing text opens the field instead of failing; nothing ticked or typed on a pin with `multiple`
           // goes to its field too.
-          if (why) return void (toggle(ctx, pin, "note", true), ctx.rerender(pin), focusField(pin, "text"));
+          // Checked again at the click: a free-form pin saves its value without a redraw.
+          const now = canSend(pin, action, ctx.draft(pin));
+          if (now && pin.kind === "html") return;
+          if (now) return void (toggle(ctx, pin, "note", true), ctx.rerender(pin), focusField(pin, "text"));
           ctx.send(pin, action);
         },
-        { class: `act-${action}`, disabled: over },
+        // A free-form pin has no field to open: its check waits for the frame to save a value.
+        { class: `act-${action}`, disabled: over || (!!why && pin.kind === "html") },
       ),
     );
   }

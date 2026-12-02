@@ -7,7 +7,7 @@ import { listenShared } from "./events";
 import { frameTheme } from "./frame";
 import { icon } from "./icons";
 import { Host } from "./host";
-import { ago, answerFrom, boardTitle, draftEmpty, queuedCount, type Section, sections, shownDraft, waitingCount } from "./logic";
+import { ACTION_LABEL, ago, answerFrom, canSend, boardTitle, draftEmpty, queuedCount, type Section, sections, shownDraft, waitingCount } from "./logic";
 import { type PinContext, renderPin } from "./pins";
 import type { Action, Board, BoardSummary, Draft, Pin, ThemeMode } from "./types";
 
@@ -124,8 +124,13 @@ function editDraft(pin: Pin, change: Partial<Draft>): void {
   local.set(pin.id, d);
   clearTimeout(saveTimers.get(pin.id));
   saveTimers.set(pin.id, setTimeout(() => saveDraft(pin), 400));
-  // The frame of an html pin keeps its own state; re-rendering would reload it.
+  // The frame of an html pin keeps its own state; re-rendering would reload it. Only its check follows the value.
   if (pin.kind !== "html") renderPinInPlace(pin, true);
+  else {
+    const b = rendered.get(pin.id)?.el.querySelector<HTMLButtonElement>(".act-answer");
+    const why = canSend(pin, "answer", d);
+    if (b) (b.disabled = !!why), (b.title = b.ariaLabel = why ? `${ACTION_LABEL.answer} (${why})` : ACTION_LABEL.answer);
+  }
 }
 
 /** Saves the draft of a pin to the core now, when a save is still waiting. */

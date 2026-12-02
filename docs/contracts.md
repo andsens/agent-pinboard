@@ -464,8 +464,20 @@ each scroll on their own. The header has no Go: a queued answer goes to the agen
 Pins are compact, about as dense as a terse numbered list in a chat. A pin shows no kind label, pin ID or session
 name (the board header names the session); the coloured left edge tells the kind. Its first line is the summary, with
 a lead-in before a colon in bold, then the relative age (`now`, `5m`, `3h`, `2d`, then the date), and on the right the
-actions of the kind as small icon buttons with tooltips and accessible names: done, approve, reject, rephrase,
-dismiss, and on a pin with `multiple` send. A leak has one dismiss button (the `acknowledge` action), plus a note button that opens the optional note. A small row below holds links,
+actions of the kind as small icon buttons with tooltips and accessible names, always in this order from left to right:
+the check (send, done or approve), reply, rephrase (a speech bubble with a circular arrow), then dismiss, or reject
+in its place on an approval (the user, 2026-12-02). A leak has one dismiss button (the `acknowledge` action), plus a reply icon that opens the optional note, which goes
+with the dismiss. A free-form pin has the check too: it sends the value the frame last saved, and is disabled until it
+saved one. An approval and a task have a reply icon as well, and no note icon: it sends the
+text alone, and opens the field while it is empty. The user, 2026-12-02, on an approval that had both:
+
+> The send a note and the reply cover the same interaction. Let's just do one. And I'd go with "reply".
+
+On a free-form pin without a send icon:
+
+> Not even a send?
+
+A small row below holds links,
 where a relayed question came from, and toggles for the detail, attachments and earlier wording, all folded. The last
 toggle on that row takes the rest of the line as the click area. In front of the summary sit small markers: the
 badge the agent set on a decision or question (`blocker`, `default`, `later`), reworded, and written
@@ -474,8 +486,14 @@ against an earlier wording. A badge changes nothing about where the pin sits.
 Options are buttons. A click on one queues it as the answer at once, with any typed text; a click on the queued option
 takes it back, a click on another replaces it. Typed text is one more option: a one-line field that grows as the user
 types. Every text field takes the same keys (the user, 2026-12-02): Shift+Enter starts a new line, Enter saves the
-draft and leaves the field, Ctrl+Enter sends the action of the kind. Every icon action carries the typed text too. There is no Send button and no row of buttons
-under a pin.
+draft and leaves the field, Ctrl+Enter sends the action of the kind. Every icon action carries the typed text too. On a
+decision or question the check icon sends the typed text; with nothing typed it moves the focus to the field.
+Ctrl+Enter is only a shortcut: every action it sends has its icon, whose tooltip names the shortcut, and no
+placeholder points at it. There is no row of buttons under a pin. The user, 2026-12-02, on a one-click pin without it:
+
+> A send button was swallowed
+
+> Ctrl+Enter should always just be an alternate interaction. Not primary
 
 On a pin with `multiple` the options are checkboxes, and a tick queues nothing: the ticked set is the draft, saved to
 the core like any draft, so it survives a reload. A check icon in the icon row, with the tooltip

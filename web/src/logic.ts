@@ -8,7 +8,8 @@ export const ACTIONS: Record<Kind, Action[]> = {
   question: ["answer", "rephrase", "dismiss"],
   leak: ["acknowledge"],
   status: ["dismiss"],
-  approval: ["approve", "reject", "answer", "rephrase"],
+  // Reject sits where dismiss sits on the other kinds, at the right end (the user, 2026-12-02).
+  approval: ["approve", "answer", "rephrase", "reject"],
   task: ["done", "answer", "rephrase", "dismiss"],
   html: ["answer", "rephrase", "dismiss"],
 };
