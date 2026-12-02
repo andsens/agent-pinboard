@@ -167,6 +167,16 @@ func TestGuidanceLengths(t *testing.T) {
 	if !strings.Contains(Instructions(""), "go pinboard") {
 		t.Error("instructions should say what to do on \"go pinboard\"")
 	}
+	// The opening states the rule, so an agent with no other context puts its asks on the board.
+	opening := Instructions("")[:600]
+	for _, want := range []string{"Every ask of the user goes on this pinboard, never only in chat", "decisions, approvals, tasks only he can do", "relayed from workers, leaks", "don't repeat the question or its options", "ends with pins instead", "status pin", "Chat keeps explanations and results"} {
+		if !strings.Contains(opening, want) {
+			t.Errorf("the opening of the instructions should say %q", want)
+		}
+	}
+	if !strings.Contains(Description("pin_html"), "base style") {
+		t.Error("pin_html should mention the base style of the frame")
+	}
 	if !strings.Contains(Description("pin_html"), "pinboard.submit") {
 		t.Error("pin_html should hold the callback API")
 	}

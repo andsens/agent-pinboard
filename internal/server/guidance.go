@@ -9,7 +9,9 @@ const (
 	DescriptionMax  = 3840
 )
 
-const instructions = `The pinboard is the place for everything that needs the user: decisions, leaks, approvals, tasks only he can do, questions relayed from workers, and status he should see. It stays in view while other output scrolls past, and he answers each pin right there, in any order. Put an ask on the board instead of only in chat; a chat reply can point at the pin.
+const instructions = `Every ask of the user goes on this pinboard, never only in chat: decisions, approvals, tasks only he can do, questions relayed from workers, leaks. Whoever enabled this server wants it that way. The board stays in view while chat scrolls past, and he answers each pin there, in any order.
+
+In chat, at most one line that points at the pin; don't repeat the question or its options. A turn that would end on questions ends with pins instead. Long work gets a status pin. Chat keeps explanations and results.
 
 One board per session. Your first pin creates the board of your session. A session that takes over from another session claims the board of that session first, with board_claim and the board ID, so the open pins and queued answers come along. board_transfer hands your board to another agent.
 
@@ -90,7 +92,7 @@ Example:
 
 	"pin_html": `Pin your own HTML for an ask the other kinds fit badly: picking a subset of a list, walking findings one by one, naming rounds, comparing images side by side, comments on lines of a draft.
 
-html is one document of at most 64 kB. The view renders it in a sandboxed iframe with scripts only, under the CSP default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'. So: inline every script and style, images only as data: URLs, no eval, no network, no forms, popups, alerts or links that go anywhere (the frame can't navigate). Use the colors of the system (Canvas, CanvasText, ButtonFace) and the frame follows light and dark by itself.
+html is one document of at most 64 kB. The view renders it in a sandboxed iframe with scripts only, under the CSP default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'. So: inline every script and style, images only as data: URLs, no eval, no network, no forms, popups, alerts or links that go anywhere (the frame can't navigate). A base style comes first: the board font, a 4 px margin, Canvas and CanvasText, so plain HTML looks native; your CSS overrides it. Use system colors (Canvas, CanvasText, ButtonFace) and the frame follows light and dark by itself. The frame grows to the height of its content (up to 1,200 px).
 
 The view defines window.pinboard before your HTML:
 - pinboard.draft, pinboard.answer: the saved draft and the queued answer value, or null
@@ -98,14 +100,14 @@ The view defines window.pinboard before your HTML:
 - pinboard.theme: "light" or "dark"; pinboard.on("theme", fn) calls fn(mode) when it changes
 - pinboard.save(value): stores a JSON value of at most 16 kB as the draft; call it as the user works, so a reload keeps it
 - pinboard.submit(value): queues the value as the answer. It counts only from a click or key press of the user in the frame: call it in the handler, never from a timer or on load
-- pinboard.resize(height): asks for that height in CSS pixels, 40 to 1,200
+- pinboard.resize(height): asks for that height in CSS pixels, 40 to 1,200, until the content changes size; rarely needed
 
 Restore the controls from pinboard.answer or pinboard.draft on load. Rephrase and Dismiss sit outside the frame.
 
 The answer reaches you in board_take as value, the JSON you submitted, and in the answers message as a line "Value:" with that JSON compact on the next line, quoted with "> ". board_read only shows queued: true.
 
 Example html:
-<!doctype html><style>body{font:14px system-ui;margin:8px;background:Canvas;color:CanvasText}label{display:block}</style><label><input type=checkbox value=core> core</label><label><input type=checkbox value=view> view</label><button id=s>Send</button><script>const bs=[...document.querySelectorAll('input')];const v=()=>bs.filter(b=>b.checked).map(b=>b.value);for(const b of bs){b.checked=(pinboard.answer||pinboard.draft||[]).includes(b.value);b.onchange=()=>pinboard.save(v());}s.onclick=()=>pinboard.submit(v());pinboard.on('theme',m=>document.body.dataset.theme=m);pinboard.resize(document.body.scrollHeight+16);</script>
+<!doctype html><style>label{display:block}</style><label><input type=checkbox value=core> core</label><label><input type=checkbox value=view> view</label><button id=s>Send</button><script>const bs=[...document.querySelectorAll('input')];const v=()=>bs.filter(b=>b.checked).map(b=>b.value);for(const b of bs){b.checked=(pinboard.answer||pinboard.draft||[]).includes(b.value);b.onchange=()=>pinboard.save(v());}s.onclick=()=>pinboard.submit(v());</script>
 
 the user answers ["view"]; board_take gives "value": ["view"].`,
 

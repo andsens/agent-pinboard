@@ -29,7 +29,15 @@ export interface FrameState {
   draft: unknown;
 }
 
-/** The srcdoc of the frame of an html pin: the CSP first, then the API, then the agent HTML. */
+/**
+ * The base style of a frame: the font of the board, system colors and a small margin, so agent HTML without CSS looks
+ * like the board. It comes before the agent HTML, so any rule there overrides it.
+ */
+export const BASE_STYLE =
+  "html{font:13px/1.4 system-ui,sans-serif}body{margin:4px;background:Canvas;color:CanvasText}" +
+  "button,input,select,textarea{font:inherit}";
+
+/** The srcdoc of the frame of an html pin: the CSP first, then the base style and the API, then the agent HTML. */
 export function frameDocument(pin: Pin, state: FrameState): string {
   const init = scriptJSON({
     draft: state.draft ?? null,
@@ -44,12 +52,14 @@ save(value){post("save",{value})},submit(value){post("submit",{value})},
 resize(height){post("resize",{height})},on(ev,fn){(fns[ev]||(fns[ev]=[])).push(fn)}};
 addEventListener("message",e=>{const m=e.data;if(e.source!==parent||!m||m.source!==${JSON.stringify(PIN_SOURCE)}||m.version!==1)return;
 if(m.type==="theme"&&(m.mode==="light"||m.mode==="dark")){pinboard.theme=m.mode;document.documentElement.style.colorScheme=m.mode;for(const f of fns.theme)f(m.mode)}});
-document.documentElement.style.colorScheme=s.theme;})();`;
+document.documentElement.style.colorScheme=s.theme;
+const fit=()=>post("resize",{height:Math.ceil(document.documentElement.getBoundingClientRect().height)});
+addEventListener("load",()=>{fit();new ResizeObserver(fit).observe(document.documentElement)});})();`;
   // The doctype keeps the frame in standards mode; a doctype in the agent HTML after it is ignored. DNS prefetching,
   // once off, can't be turned on again by the agent HTML.
   return (
     `<!doctype html><meta http-equiv="Content-Security-Policy" content="${CSP}">` +
-    `<meta http-equiv="x-dns-prefetch-control" content="off"><script>${api}</script>${pin.html ?? ""}`
+    `<meta http-equiv="x-dns-prefetch-control" content="off"><style>${BASE_STYLE}</style><script>${api}</script>${pin.html ?? ""}`
   );
 }
 
@@ -124,7 +134,8 @@ function receive(e: MessageEvent): void {
     return;
   }
   if (m.type === "resize") {
-    f.style.height = `${m.height}px`;
+    // The height asked for is that of the document; the frame is border-box, so its border comes on top.
+    f.style.height = `${m.height + f.offsetHeight - f.clientHeight}px`;
   } else if (m.type === "save") {
     reg.on.save(m.value);
   } else {

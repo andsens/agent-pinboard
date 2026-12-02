@@ -262,10 +262,19 @@ The view puts a small script before the agent HTML that defines `window.pinboard
 | `pinboard.theme` | `light` or `dark` |
 | `pinboard.save(value)` | stores `value` as the draft of the pin (a JSON value, at most 16 kB serialized) |
 | `pinboard.submit(value)` | queues `value` as the answer (`action: answer`), same limit; counts only from a click or key press of the user in the frame |
-| `pinboard.resize(height)` | asks the view for that height in CSS pixels, 40 to 1,200; the frame scrolls beyond |
+| `pinboard.resize(height)` | asks the view for that height in CSS pixels, 40 to 1,200, until the content changes next; the frame scrolls beyond |
 | `pinboard.on("theme", fn)` | calls `fn(mode)` when the theme changes |
 
 The frame sets `color-scheme` on its root to the theme, so system colors (`Canvas`, `CanvasText`) follow light and dark.
+
+Before the API script the view puts a base stylesheet, so agent HTML without any CSS looks like the board: the font of
+the board (`13px/1.4 system-ui`) on the root and on form controls, a body margin of 4 pixels, background `Canvas` and
+text `CanvasText`. Agent CSS comes later in the document and overrides any of it.
+
+The frame sizes itself to its content: after `load`, and whenever a `ResizeObserver` on its root sees the root change
+size, the API script sends a `resize` message with the height of the root. The view clamps it like any other
+`resize` and adds the border of the frame. A height the agent asks for with `pinboard.resize` holds until the content
+changes size next.
 
 Under that API, frame and view exchange `postMessage` objects `{"source": "agent-pinboard-pin", "version": 1,
 "type": "…"}`: from the frame `save` (`value`), `submit` (`value`) and `resize` (`height`); from the view `theme`
@@ -279,7 +288,8 @@ Under that API, frame and view exchange `postMessage` objects `{"source": "agent
   (a click or key press in a frame activates its parents too; browsers without `navigator.userActivation` are judged
   by focus alone), and at most once a second per frame. A submit on load, from a timer or forged by another script
   is dropped. `save` needs no gesture: a draft answers nothing;
-- clamps `resize` to 40 to 1,200 pixels and ignores anything that isn't a finite number;
+- clamps `resize` to 40 to 1,200 pixels (the height of the document, the border of the frame comes on top) and ignores
+  anything that isn't a finite number;
 - rebuilds a frame only when the pin itself changes (new revision, answer, rephrase); a draft it saved or a theme
   change doesn't reload it. A rebuilt frame starts from the newest draft.
 
@@ -342,8 +352,11 @@ characters and every description under 3,840, checked by a test.
 
 The server instructions cover:
 
-- What the board is: the place for what needs the user, in view while other output scrolls past. Put asks there
-  instead of only in chat; a chat reply can point at the pin.
+- What the board is: the place for what needs the user, in view while other output scrolls past. Whoever enabled the
+  server wants asks there, so the instructions state it as a rule: every ask of the user (decisions, approvals, tasks
+  only he can do, relayed worker questions, leaks) goes on the board, never only in chat. In chat at most a one-line
+  pointer to the pin, without the question or its options. A turn that would end on questions ends with pins. Long
+  work gets a status pin. Chat keeps explanations and results.
 - One board per session; a session taking over from another claims the board of that session first (`board_claim`).
 - Keep the board clean: retract what went stale or got answered some other way, overwrite a status pin instead of
   adding another on the same subject, never leave an ask that no longer needs the user. Finished status pins may stay.

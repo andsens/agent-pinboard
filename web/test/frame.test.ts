@@ -1,7 +1,7 @@
 // The free-form pin frame (src/frame.ts, contract section 5).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CSP, frameDocument, jsonValue, readFrameMessage, SUBMIT_INTERVAL, submitAllowed, VALUE_BYTES_MAX } from "../src/frame.ts";
+import { BASE_STYLE, CSP, frameDocument, jsonValue, readFrameMessage, SUBMIT_INTERVAL, submitAllowed, VALUE_BYTES_MAX } from "../src/frame.ts";
 import type { Pin } from "../src/types.ts";
 
 const pin: Pin = {
@@ -71,4 +71,20 @@ test("a submit counts only during a gesture of the user in the frame", () => {
   assert.ok(!submitAllowed(false, true, Infinity), "a click elsewhere in the view");
   assert.ok(!submitAllowed(true, false, Infinity), "a timer long after the click");
   assert.ok(!submitAllowed(true, true, SUBMIT_INTERVAL - 1), "a burst of submits");
+});
+
+test("a base style before the agent HTML gives the board font and system colors", () => {
+  const doc = frameDocument(pin, state);
+  const at = doc.indexOf(`<style>${BASE_STYLE}</style>`);
+  assert.ok(at > doc.indexOf("Content-Security-Policy") && at < doc.indexOf("<p>hi</p>"), "after the CSP, before the agent HTML");
+  for (const d of ["font:13px/1.4 system-ui", "background:Canvas", "color:CanvasText", "margin:4px"]) assert.ok(BASE_STYLE.includes(d), d);
+  assert.ok(!/!important/.test(BASE_STYLE), "agent CSS can override it");
+});
+
+test("the frame sizes itself to its content after load and on changes", () => {
+  const doc = frameDocument(pin, state);
+  const api = doc.slice(doc.indexOf("<script>"), doc.indexOf("</script>"));
+  assert.match(api, /addEventListener\("load"/);
+  assert.match(api, /new ResizeObserver\(fit\)\.observe\(document\.documentElement\)/);
+  assert.match(api, /post\("resize",\{height:/, "through the resize message, which the view clamps");
 });
