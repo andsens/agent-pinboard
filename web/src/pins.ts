@@ -14,8 +14,6 @@ export interface PinContext {
   theme: ThemeMode;
   draft(pin: Pin): Draft | undefined;
   editDraft(pin: Pin, change: Partial<Draft>): void;
-  /** Saves a draft still waiting for its save at once. */
-  saveDraft(pin: Pin): void;
   /** Sends `action` with the draft, or with `from` in its place (an option click, a queued answer replaced). */
   send(pin: Pin, action: Action, from?: Draft): void;
   takeBack(pin: Pin): void;
@@ -57,7 +55,7 @@ const FIELD_SHOWN = new Set<Pin["kind"]>(["decision", "question"]);
 /** Kinds without a text field. */
 const NO_FIELD = new Set<Pin["kind"]>(["status", "html"]);
 
-/** The action Ctrl+Enter sends from a text field, where one is clear. */
+/** The action Enter sends from a text field, where one is clear. */
 const PRIMARY: Partial<Record<Pin["kind"], Action>> = { decision: "answer", question: "answer", leak: "acknowledge", task: "done", approval: "answer" };
 
 const PLACEHOLDER: Partial<Record<Pin["kind"], string>> = {
@@ -208,8 +206,8 @@ function actionsEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElement
       action !== "answer" ? ACTION_LABEL[action] : pin.kind === "task" ? "Reply instead (sends the note)" : pin.kind === "approval" ? "Reply (sends the comment alone)" : ACTION_LABEL[action];
     if (text && action !== "answer" && !NO_FIELD.has(pin.kind)) label += action === "rephrase" ? ", with the text as what is unclear" : ", with the text";
     if (why) label += ` (${why})`;
-    // Ctrl+Enter in the field is a shortcut for this icon, never the only way (the user, 2026-12-02).
-    else if (action === PRIMARY[pin.kind] && !NO_FIELD.has(pin.kind)) label += " · Ctrl+Enter";
+    // Enter in the field is a shortcut for this icon, never the only way (the user, 2026-12-02).
+    else if (action === PRIMARY[pin.kind] && !NO_FIELD.has(pin.kind)) label += " · Enter";
     row.append(
       iconButton(
         action === "answer" && (pin.kind === "decision" || pin.kind === "question" || pin.kind === "html") ? "check" : ICON[action],
@@ -342,7 +340,7 @@ function optionsEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElement
 
 /**
  * The options of a pin with `multiple`, as checkboxes. A tick saves the ticked set as the draft and queues nothing;
- * the check icon or Ctrl+Enter in the field sends it. A tick on a queued pin takes the answer back and
+ * the check icon or Enter in the field sends it. A tick on a queued pin takes the answer back and
  * makes the changed set the draft. Past `maxChoices` an unticked option is disabled.
  */
 function checkboxesEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElement {
@@ -390,15 +388,11 @@ function field(pin: Pin, ctx: PinContext, f: "text" | "output", value: string, p
   ta.addEventListener("input", () => ctx.editDraft(pin, { [f]: ta.value }));
   ta.addEventListener("keydown", (e) => {
     const primary = PRIMARY[pin.kind];
-    // The same keys in every field: Shift+Enter a new line, Enter saves and leaves the field, Ctrl+Enter sends.
-    if (e.key === "Enter" && !e.shiftKey) {
+    // The same keys in every field, as in the chat box: Enter or Ctrl+Enter sends, Shift+Enter a new line (the user,
+    // 2026-12-02). Not while an input method is composing, whose Enter picks the text.
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      if (e.ctrlKey || e.metaKey) {
-        if (primary && !canSend(pin, primary, ctx.draft(pin))) ctx.send(pin, primary);
-      } else {
-        ctx.saveDraft(pin);
-        ta.blur();
-      }
+      if (primary && !canSend(pin, primary, ctx.draft(pin))) ctx.send(pin, primary);
     }
     if (e.key === "Escape" && f === "text" && !ta.value && flag(ctx, pin, "note")) {
       toggle(ctx, pin, "note", false);

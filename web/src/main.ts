@@ -85,7 +85,6 @@ const ctx: PinContext = {
     return local.get(pin.id) ?? shownDraft(board?.pins.find((p) => p.id === pin.id) ?? pin);
   },
   editDraft,
-  saveDraft,
   send,
   takeBack: (pin) => act(() => api.deleteAnswer(boardId!, pin.id)),
   redraft: (pin, d) => {

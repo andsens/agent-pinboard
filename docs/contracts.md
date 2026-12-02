@@ -489,10 +489,10 @@ against an earlier wording. A badge changes nothing about where the pin sits.
 
 Options are buttons. A click on one queues it as the answer at once, with any typed text; a click on the queued option
 takes it back, a click on another replaces it. Typed text is one more option: a one-line field that grows as the user
-types. Every text field takes the same keys (the user, 2026-12-02): Shift+Enter starts a new line, Enter saves the
-draft and leaves the field, Ctrl+Enter sends the action of the kind. Every icon action carries the typed text too. On a
+types. Every text field takes the same keys (the user, 2026-12-02): Shift+Enter starts a new line, Enter or
+Ctrl+Enter sends the action of the kind. Every icon action carries the typed text too. On a
 decision or question the check icon sends the typed text; with nothing typed it moves the focus to the field.
-Ctrl+Enter is only a shortcut: every action it sends has its icon, whose tooltip names the shortcut, and no
+Enter is only a shortcut: every action it sends has its icon, whose tooltip names the shortcut, and no
 placeholder points at it. There is no row of buttons under a pin. The user, 2026-12-02, on a one-click pin without it:
 
 > A send button was swallowed
@@ -501,7 +501,7 @@ placeholder points at it. There is no row of buttons under a pin. The user, 2026
 
 On a pin with `multiple` the options are checkboxes, and a tick queues nothing: the ticked set is the draft, saved to
 the core like any draft, so it survives a reload. A check icon in the icon row, with the tooltip
-"Send", queues the ticked set with any typed text; Ctrl+Enter in the text field does the same. With nothing ticked or typed
+"Send", queues the ticked set with any typed text; Enter in the text field does the same. With nothing ticked or typed
 the icon moves the focus to the field. Unticking everything leaves an empty draft. Once `maxChoices` are ticked the
 others are disabled. A queued pin shows its set ticked; a tick on it takes the answer back and makes the changed set
 the draft.

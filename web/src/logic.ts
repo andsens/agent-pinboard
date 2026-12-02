@@ -80,7 +80,7 @@ export function shownDraft(pin: Pin): Draft | undefined {
 
 /**
  * The draft after a tick on option `id` of a pin with `multiple`: the draft with the new picks, without `choices`
- * once nothing is ticked. A tick queues nothing; the check icon or Ctrl+Enter sends the set. Undefined past `maxChoices`.
+ * once nothing is ticked. A tick queues nothing; the check icon or Enter sends the set. Undefined past `maxChoices`.
  */
 export function tickDraft(pin: Pin, d: Draft | undefined, id: string): Draft | undefined {
   const next = togglePick(pin, d, id);
