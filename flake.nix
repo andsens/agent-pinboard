@@ -94,11 +94,39 @@
             # and is no dev plugin: it never runs the core from a checkout
             echo 'export const PACKAGED = true;' > $out/server/packaged.ts
           '';
+          # The Claude Code plugin as a directory to load (CLAUDE_CODE_PLUGIN_DIRS, or --plugin-dir): the files of
+          # claude-desktop/, with the setting Binary defaulting to the core of the same flake
+          claude-plugin =
+            pkgs.runCommand "agent-pinboard-claude-plugin" { nativeBuildInputs = [ pkgs.jq ]; }
+              ''
+                cp -r ${
+                  lib.fileset.toSource {
+                    root = ./claude-desktop;
+                    fileset = lib.fileset.unions [
+                      ./claude-desktop/.claude-plugin/plugin.json
+                      ./claude-desktop/hooks
+                      ./claude-desktop/skills
+                      ./claude-desktop/types
+                      ./claude-desktop/README.md
+                    ];
+                  }
+                } $out
+                chmod -R u+w $out
+                jq '.userConfig.binary.default = "${own.agent-pinboard}/bin/agent-pinboard"' \
+                  $out/.claude-plugin/plugin.json > plugin.json
+                mv plugin.json $out/.claude-plugin/plugin.json
+                cp ${./LICENSE} $out/LICENSE
+              '';
         }
       );
 
       checks = forAll (pkgs: {
-        inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) agent-pinboard view paseo-plugin;
+        inherit (self.packages.${pkgs.stdenv.hostPlatform.system})
+          agent-pinboard
+          view
+          paseo-plugin
+          claude-plugin
+          ;
       });
 
       devShells = forAll (pkgs: {

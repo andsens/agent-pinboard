@@ -1,0 +1,11 @@
+{
+  "name": "agent-pinboard",
+  "owner": { "name": "Anders Ingemann" },
+  "plugins": [
+    {
+      "name": "agent-pinboard",
+      "source": "./claude-desktop",
+      "description": "A board where agents pin what needs the user: starts the core, gives each session its pinboard tools, delivers queued answers when idle"
+    }
+  ]
+}

@@ -37,6 +37,28 @@ What it does:
 Not done: the board is not named after the session, as section 9 has the Paseo bridge do, since the plugin API gives no
 session title.
 
+## Installing
+
+The repository is a plugin marketplace (`.claude-plugin/marketplace.json`). At the prompt of a terminal session:
+
+```
+/plugin install agent-pinboard --marketplace andsens/agent-pinboard
+```
+
+From a shell:
+
+```sh
+claude plugin install agent-pinboard --marketplace andsens/agent-pinboard
+```
+
+In the desktop app, where `/plugin` doesn't run: + next to the prompt box, then Plugins, Add marketplace with
+`andsens/agent-pinboard`, then Add plugin. Installed this way, the plugin needs a core: `agent-pinboard` on the PATH,
+or the setting Binary pointed at one.
+
+With Nix, `packages.<system>.claude-plugin` is the plugin as a directory, with Binary defaulting to the core of the
+same flake. Load it through `CLAUDE_CODE_PLUGIN_DIRS`, in the environment of Claude Code or the `env` block of
+`~/.claude/settings.json`, as in `CLAUDE_CODE_PLUGIN_DIRS = "${inputs.agent-pinboard.packages.${system}.claude-plugin}"`.
+
 ## Developing
 
 Load the folder into a session with `claude --plugin-dir claude-desktop`, or name it in `CLAUDE_CODE_PLUGIN_DIRS`;

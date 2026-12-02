@@ -62,7 +62,8 @@ The flake builds the parts:
 ```sh
 nix build .#agent-pinboard   # the core, with the view at share/agent-pinboard/web, where serve finds it
 nix build .#paseo-plugin     # the Paseo plugin, starting the agent-pinboard of the same flake
-nix flake check              # builds both and the view; the Go tests run in the agent-pinboard build
+nix build .#claude-plugin    # the Claude Code plugin, starting the agent-pinboard of the same flake
+nix flake check              # builds the core, the view and both plugins; the Go tests run in the core build
 nix develop                  # go, gopls and nodejs
 ```
 
