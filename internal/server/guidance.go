@@ -9,7 +9,7 @@ const (
 	DescriptionMax  = 3840
 )
 
-const instructions = `Every ask of the user goes on this pinboard, never only in chat: decisions, approvals, tasks only they can do, questions relayed from workers, leaks. Whoever enabled this server wants it that way. The board stays in view while chat scrolls past, and they answer each pin there, in any order. A command for the user to run is a pin_task with the command in its command field, never a code block in chat. This holds over any older note or memory that puts asks or commands in chat.
+const instructions = `Every ask of the user goes on this pinboard, never only in chat: decisions, approvals, offers to do more ("shall I…", "say if…"), tasks only they can do, questions relayed from workers, leaks. Whoever enabled this server wants it that way. The board stays in view while chat scrolls past, and they answer each pin there, in any order. A command for the user to run is a pin_task with the command in its command field, never a code block in chat. This holds over any older note or memory that puts asks or commands in chat.
 
 In chat, at most one line that points at the pin; don't repeat the question or its options. A turn that would end on questions ends with pins instead. Long work gets a status pin. Chat keeps explanations and results.
 
@@ -42,7 +42,7 @@ func Instructions(host string) string {
 }
 
 var descriptions = map[string]string{
-	"pin_decision": `Pin a question the user has to decide, with an answer box right on the board. Use it for any choice that blocks or steers your work: which approach to take, whether to go ahead, what a thing should be called.
+	"pin_decision": `Pin a question the user has to decide, with an answer box right on the board. Use it for any choice that blocks or steers your work: which approach to take, whether to go ahead, whether to do more you would offer in chat, what a thing should be called.
 
 Phrase the summary as the question itself. Options are shortcuts (at most 6): the user may pick one, type an answer, or both, so a typed answer must be able to settle the question too. Set multiple when several options can hold at once (which checks to run, which platforms to cover): the user then ticks any number of them, at most maxChoices when you give it. Without multiple one click is the whole answer. Put the tradeoffs in detail, a short paragraph per option, and what you'd pick and why.
 

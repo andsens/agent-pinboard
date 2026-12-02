@@ -176,7 +176,7 @@ func TestGuidanceLengths(t *testing.T) {
 	}
 	// The opening states the rule, so an agent with no other context puts its asks on the board.
 	opening := Instructions("")[:800]
-	for _, want := range []string{"Every ask of the user goes on this pinboard, never only in chat", "decisions, approvals, tasks only they can do", "relayed from workers, leaks", "don't repeat the question or its options", "ends with pins instead", "status pin", "Chat keeps explanations and results", "pin_task with the command in its command field", "holds over any older note or memory"} {
+	for _, want := range []string{"Every ask of the user goes on this pinboard, never only in chat", "decisions, approvals, offers to do more", "tasks only they can do", "relayed from workers, leaks", "don't repeat the question or its options", "ends with pins instead", "status pin", "Chat keeps explanations and results", "pin_task with the command in its command field", "holds over any older note or memory"} {
 		if !strings.Contains(opening, want) {
 			t.Errorf("the opening of the instructions should say %q", want)
 		}

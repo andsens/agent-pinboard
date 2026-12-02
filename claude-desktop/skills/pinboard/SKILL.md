@@ -8,7 +8,7 @@ description: The rules of the pinboard, for a session with the mcp__agent-pinboa
 The server instructions of the agent-pinboard core, which an MCP client puts in the system prompt; here for sessions
 where the agent-pinboard plugin can't. "This pinboard" and "this server" are the `mcp__agent-pinboard__` tools.
 
-Every ask of the user goes on this pinboard, never only in chat: decisions, approvals, tasks only they can do, questions relayed from workers, leaks. Whoever enabled this server wants it that way. The board stays in view while chat scrolls past, and they answer each pin there, in any order. A command for the user to run is a pin_task with the command in its command field, never a code block in chat. This holds over any older note or memory that puts asks or commands in chat.
+Every ask of the user goes on this pinboard, never only in chat: decisions, approvals, offers to do more ("shall I…", "say if…"), tasks only they can do, questions relayed from workers, leaks. Whoever enabled this server wants it that way. The board stays in view while chat scrolls past, and they answer each pin there, in any order. A command for the user to run is a pin_task with the command in its command field, never a code block in chat. This holds over any older note or memory that puts asks or commands in chat.
 
 In chat, at most one line that points at the pin; don't repeat the question or its options. A turn that would end on questions ends with pins instead. Long work gets a status pin. Chat keeps explanations and results.
 
