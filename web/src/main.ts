@@ -262,10 +262,10 @@ const clearStatus = h("button", { class: "small secondary clear-status", type: "
 const statusDock = h("div", { class: "status-dock", hidden: true }, clearStatus, regions.status);
 root.append(bar, notes, regions.important, regions.main, statusDock);
 
-// Region sizes and pin spacing, as CSS variables. Dev controls for bd-dkvlu.8 while the user tunes them.
+// Region sizes and pin spacing, as CSS variables. Dev controls while the user tunes them.
 const LAYOUT = { importantMax: 30, statusMax: 22, gap: 6, pad: 6 };
 const css = (name: string, v: string) => document.documentElement.style.setProperty(name, v);
-const JOB = "bd-dkvlu.8";
+const JOB = "compact-board";
 devControl({ kind: "slider", id: "region.important.max", job: JOB, label: "Leaks region, max height (%)", min: 10, max: 60, step: 1, default: LAYOUT.importantMax, set: (v) => css("--important-max", `${v}%`) });
 devControl({ kind: "slider", id: "region.status.max", job: JOB, label: "Status region, max height (%)", min: 8, max: 50, step: 1, default: LAYOUT.statusMax, set: (v) => css("--status-max", `${v}%`) });
 devControl({ kind: "slider", id: "pin.gap", job: JOB, label: "Space between pins (px)", min: 0, max: 16, step: 1, default: LAYOUT.gap, set: (v) => css("--pin-gap", `${v}px`) });

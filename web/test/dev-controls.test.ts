@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { valueOf, valuesText, type SliderControl, type ToggleControl } from "../src/dev-controls.ts";
 
-const slider: SliderControl = { kind: "slider", id: "seen.delay", job: "bd-x.1", label: "delay", min: 0, max: 5000, step: 100, default: 1000, set: () => {} };
-const toggle: ToggleControl = { kind: "toggle", id: "x.on", job: "bd-x.1", label: "on", default: false, set: () => {} };
+const slider: SliderControl = { kind: "slider", id: "seen.delay", job: "bd-1", label: "delay", min: 0, max: 5000, step: 100, default: 1000, set: () => {} };
+const toggle: ToggleControl = { kind: "toggle", id: "x.on", job: "bd-1", label: "on", default: false, set: () => {} };
 
 test("the stored value applies only while the control shows; then the code default", () => {
   assert.equal(valueOf(slider, true, 200), 200);
@@ -20,9 +20,9 @@ test("the stored value applies only while the control shows; then the code defau
 test("the copied values name job, control and value", () => {
   assert.equal(
     valuesText([
-      { id: "seen.delay", job: "bd-x.1", value: 300, default: 1000 },
-      { id: "x.on", job: "bd-x.1", value: false, default: false },
+      { id: "seen.delay", job: "bd-1", value: 300, default: 1000 },
+      { id: "x.on", job: "bd-1", value: false, default: false },
     ]),
-    "bd-x.1 seen.delay = 300\naim-x.1 x.on = false (default)",
+    "bd-1 seen.delay = 300\nbd-1 x.on = false (default)",
   );
 });

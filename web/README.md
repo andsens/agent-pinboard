@@ -61,24 +61,24 @@ Like the core's `serve --dev`, the dev server rebuilds on every change under `sr
 ## Dev controls
 
 In dev mode a box in the lower left holds controls a job put there for the user to tune its parameters live. It is
-taken from beads-graph (bd-fal.78 there) with the same API, starts collapsed and remembers whether it was open. A
+taken from beads-graph with the same API, starts collapsed and remembers whether it was open. A
 job adds a control with one call to `devControl` from `src/dev-controls.ts`, next to the constant it tunes:
 
 ```ts
-devControl({ kind: "slider", id: "seen.delay", job: "bd-dkvlu.9", label: "Seen after (ms)",
+devControl({ kind: "slider", id: "seen.delay", job: "bd-9", label: "Seen after (ms)",
   min: 0, max: 5000, step: 100, default: SEEN_DELAY, set: (v) => (SEEN_DELAY = v) });
 ```
 
 `kind` is `slider`, `number` (both with `min`, `max`, `step`) or `toggle` (a boolean `default`). `set` applies a value
 live; the view redraws after it. Each value persists in localStorage under its `id`; each control has a reset (↺) to
-the default, and Copy values puts every value on the clipboard, one line per control (`bd-dkvlu.9 seen.delay = 600`),
+the default, and Copy values puts every value on the clipboard, one line per control (`bd-9 seen.delay = 600`),
 to paste to the orchestrator.
 
 One difference from beads-graph: the board has no issue graph, so the view can't tell when a job is closed, and every
 registered control shows in dev mode. The rule stays: before a job closes, it writes the settled values into the code
 as defaults and removes its `devControl` calls. The box is for trying values, not a place for settings.
 
-Registered now, by bd-dkvlu.8 while the user tunes the compact board: the height of the leaks region (at most, in %),
+Registered now, while the user tunes the compact board: the height of the leaks region (at most, in %),
 the height of the status region (%), the space between pins and the padding in a pin (px). They set CSS variables
 (`--important-max`, `--status-height`, `--pin-gap`, `--pin-pad`) on the page.
 

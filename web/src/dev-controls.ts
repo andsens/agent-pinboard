@@ -1,5 +1,5 @@
-// The dev controls box, taken from beads-graph (bd-fal.78 there): a job drops sliders, toggles and number fields in
-// here for the user to tune its parameters live, in dev mode only. Each control names its job, a br issue. The board
+// The dev controls box, taken from beads-graph: a job drops sliders, toggles and number fields in
+// here for the user to tune its parameters live, in dev mode only. Each control names its job. The board
 // has no issue graph, so every registered control shows in dev mode; outside dev mode the code default applies. One
 // call to devControl per control; values persist per control in localStorage. Once the user has settled on the values,
 // the job writes them into the code as defaults and removes its devControl calls before it closes.

@@ -14,7 +14,7 @@ describe("parseViewMessage", () => {
     expect(parseViewMessage({ ...msg("ready"), source: "beads-graph" })).toBeNull();
     expect(parseViewMessage({ ...msg("ready"), version: 2 })).toBeNull();
     expect(parseViewMessage(msg("dance"))).toBeNull();
-    // Go is gone (implicit Go, bd-dkvlu.11): a view that still sends it is ignored
+    // Go is gone (implicit Go): a view that still sends it is ignored
     expect(parseViewMessage(msg("go", { board: "b-1" }))).toBeNull();
     expect(parseViewMessage(msg("open-link", { link: { kind: "file" } }))).toBeNull();
     expect(parseViewMessage(null)).toBeNull();
@@ -71,7 +71,7 @@ describe("helpers", () => {
     expect(linkAction({ kind: "commit", target: "nonsense" }, agents)).toEqual({ kind: "none" });
     expect(linkAction({ kind: "url", target: "https://x.org" }, agents)).toEqual({ kind: "external", url: "https://x.org" });
     expect(linkAction({ kind: "url", target: "javascript:alert(1)" }, agents)).toEqual({ kind: "none" });
-    expect(linkAction({ kind: "issue", target: "bd-dkvlu.4" }, agents)).toEqual({ kind: "none" });
+    expect(linkAction({ kind: "issue", target: "bd-12" }, agents)).toEqual({ kind: "none" });
     expect(linkAction({ kind: "file", target: "main.go:3" }, agents)).toEqual({ kind: "none" });
   });
 });

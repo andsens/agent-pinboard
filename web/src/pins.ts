@@ -326,7 +326,7 @@ function optionsEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElement
 
 /**
  * The options of a pin with `multiple`, as checkboxes. A tick saves the ticked set as the draft and queues nothing;
- * the check icon or Ctrl+Enter in the field sends it (bd-dkvlu.16). A tick on a queued pin takes the answer back and
+ * the check icon or Ctrl+Enter in the field sends it. A tick on a queued pin takes the answer back and
  * makes the changed set the draft. Past `maxChoices` an unticked option is disabled.
  */
 function checkboxesEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElement {

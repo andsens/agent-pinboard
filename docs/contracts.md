@@ -3,10 +3,6 @@
 The interfaces between the parts of agent-pinboard. Each part is built and tested against these, and against the
 fixture, without waiting for another part. A change here is a change for every part: say so in the commit message.
 
-Design and background: the br issues bd-dkvlu (Agent pinboard, the plan and the design in the words of the user),
-bd-bnim4.1 (pin kinds found in past sessions) and the decisions bd-7l1q7 (six kinds plus free-form), bd-7w3d3 (boards persist),
-bd-qeaa0 (ships through the Paseo `plugins` option of agent-sandbox) and bd-bnim4.2 (the core is Go).
-
 ## 1. Parts
 
 - **core** (Go, module `github.com/andsens/agent-pinboard`, binary `agent-pinboard`): keeps the boards on disk,
@@ -14,8 +10,7 @@ bd-qeaa0 (ships through the Paseo `plugins` option of agent-sandbox) and bd-bnim
 - **view** (`web/`): the board in the browser. It knows nothing about any harness and talks to a host only through
   `postMessage` (section 7).
 - **host bridge** (`paseo/` for Paseo): starts the core, opens the board from a composer pill, gives agents the MCP
-  server, and sends queued answers to the agent once it is idle (section 9). A Claude Desktop bridge is a later step
-  (bd-bnim4.4).
+  server, and sends queued answers to the agent once it is idle (section 9). A Claude Desktop bridge is a later step.
 - **agents**: pin, update and retract pins, and read answers, through MCP (section 6).
 
 ```
@@ -60,7 +55,7 @@ Kinds and targets:
 
 | `kind` | `target` |
 |---|---|
-| `issue` | a br issue ID (`bd-dkvlu.1`) |
+| `issue` | a br issue ID (`bd-12`) |
 | `commit` | `<owner>/<repo>@<sha>` |
 | `file` | `path` or `path:line` |
 | `message` | the ID of an earlier message in the transcript of the session, as the harness names it |
@@ -88,8 +83,8 @@ the note on what is unclear).
 
 - **decision**: a question with an answer line right there. A click on an option is the whole answer and queues at
   once, with whatever was typed; typed text alone is one more answer. When the agent sets `multiple`, the user ticks
-  any number of options (at most `maxChoices`) and sends them together, with whatever was typed (the user, bd-yjnih).
-  The agent may set a `badge` (bd-ok9cs): `blocker` when its work waits on the answer, `default` when it goes on with
+  any number of options (at most `maxChoices`) and sends them together, with whatever was typed (the user).
+  The agent may set a `badge`: `blocker` when its work waits on the answer, `default` when it goes on with
   a default stated in the pin unless the user overrides it, `later` when it needs the answer before a point the pin
   names. A badge marks the pin and keeps it in its place; `pin_update` with `badge: ""` takes it off.
 - **leak**: something the agent let out that it shouldn't have (a secret in a log, a private detail in a commit).
@@ -150,7 +145,7 @@ error naming the board it owns); an empty board it owns is deleted on a claim.
 to the receiving agent as for a claim. The bridge (section 8) and the API (`PUT /api/boards/{board}/owner`) can do
 both too.
 
-**Persistence** (bd-7w3d3): one file per board, `$XDG_STATE_HOME/agent-pinboard/boards/<board>.json` (default
+**Persistence**: one file per board, `$XDG_STATE_HOME/agent-pinboard/boards/<board>.json` (default
 `~/.local/state/agent-pinboard/boards/`), holding Board JSON. Image attachments sit beside it in `<board>/<pin>.<n>`. The core
 writes atomically: a temporary file beside it, synced, renamed over the old one, the directory synced. It reads every
 board on start, so boards and their queues survive a restart of the core. Files of large answers that a flush or
@@ -161,7 +156,7 @@ files too.
 
 ## 4. Answers and the queue
 
-Every interaction with a pin is queued (bd-dkvlu). Nothing reaches the agent until the bridge sends the queue or the
+Every interaction with a pin is queued. Nothing reaches the agent until the bridge sends the queue or the
 agent takes answers with `board_take`.
 
 **Draft**: what the user typed or picked on a pin and hasn't sent. The view stores it in the core as they type
@@ -176,11 +171,11 @@ flush. `{"revision": 2, "action": "answer", "choice": "a", "text": "…", "outpu
 on the board, shown as queued, until it is sent or the agent takes it.
 
 **Skipping**: a pin without an answer stays as it is through a flush. An unanswered pin is not skipped, it is just
-not answered yet (the user, bd-bnim4.1).
+not answered yet (the user).
 
 **Taking answers**: the queue is every answer on the board, in board order. Answers leave it in two ways:
 
-- the bridge sends it (implicit Go, bd-dkvlu.11): once the owner is idle and the board has had no answer change for
+- the bridge sends it (implicit Go): once the owner is idle and the board has had no answer change for
   3 seconds, the bridge calls `POST /api/boards/{board}/flush`, which takes the queue out (large answers saved to files; see below), and sends the `text`
   of the result to the owner as one message (section 9). While the owner runs, answers wait in the core, and the user
   can take each back until it is sent; what queued up meanwhile goes as one message at the next idle. The quiet delay
@@ -212,7 +207,7 @@ per entry of `choices`), the text quoted
 with `> ` on every line, `Output:` and the output quoted the same way, `Value:` and the compact JSON value quoted,
 and `(answered against revision <n>, now <m>)` when the pin changed after the user wrote it.
 
-**Large answers** (the user, bd-dkvlu.21, bd-dkvlu.22): an answer whose `text`, `output` and `value` (compact JSON)
+**Large answers** (the user): an answer whose `text`, `output` and `value` (compact JSON)
 together come to more than 2,000 characters is large. A flush takes it out like any answer and saves it to its answer
 file (below); the pin leaves the board. The flush text gives it one line in place of its block, for example:
 
@@ -249,7 +244,7 @@ large answers over in full and writes nothing, for agents that can't read that h
 answer in full. The agent may delete answer files whenever it no longer needs them, with a plain `rm`; `board_read`
 lists those still on disk.
 
-**Rephrase** (the user, bd-dkvlu): The user can ask for a clearer wording of a pin, with an optional note. The request
+**Rephrase** (the user): The user can ask for a clearer wording of a pin, with an optional note. The request
 queues like any answer. The agent gets it in the answers message or with `board_take` and calls `pin_update` with the new wording. The pin lands in
 place, keeps the same ID, gets `changed: true`, and keeps the wording before in `previous`. The view highlights it until
 the user has seen it (`POST /api/boards/{board}/pins/{pin}/seen`, sent when the pin was in view while the window had
@@ -264,7 +259,7 @@ Every other update sets it, asked for or not. An update clears `rephrase`, and d
 option is gone. The same goes for each of the `choices`, and for those past a lowered `maxChoices`; an update that
 turns `multiple` on or off drops `choice` or `choices` from the draft.
 
-**Retracting**: the agent removes pins that went stale or that later answers made moot (the user, bd-bnim4.1:
+**Retracting**: the agent removes pins that went stale or that later answers made moot (the user:
 "if the agent sees from the other answers *why* it wasn't answered, then it *could* retract the question") with
 `pin_remove`. A pin with a queued answer can be removed too; the tool result hands over that answer, so nothing
 the user wrote is lost. Drafts on a removed pin are dropped.
@@ -470,7 +465,7 @@ actions of the kind as small icon buttons with tooltips and accessible names: do
 dismiss, and on a pin with `multiple` send. A leak has one dismiss button (the `acknowledge` action), plus a note button that opens the optional note. A small row below holds links,
 where a relayed question came from, and toggles for the detail, attachments and earlier wording, all folded. The last
 toggle on that row takes the rest of the line as the click area. In front of the summary sit small markers: the
-badge the agent set on a decision or question (`blocker`, `default`, `later`; bd-ok9cs), reworded, and written
+badge the agent set on a decision or question (`blocker`, `default`, `later`), reworded, and written
 against an earlier wording. A badge changes nothing about where the pin sits.
 
 Options are buttons. A click on one queues it as the answer at once, with any typed text; a click on the queued option
@@ -480,7 +475,7 @@ draft and leaves the field, Ctrl+Enter sends the action of the kind. Every icon 
 under a pin.
 
 On a pin with `multiple` the options are checkboxes, and a tick queues nothing: the ticked set is the draft, saved to
-the core like any draft, so it survives a reload (bd-dkvlu.16). A check icon in the icon row, with the tooltip
+the core like any draft, so it survives a reload. A check icon in the icon row, with the tooltip
 "Send", queues the ticked set with any typed text; Ctrl+Enter in the text field does the same. With nothing ticked or typed
 the icon moves the focus to the field. Unticking everything leaves an empty draft. Once `maxChoices` are ticked the
 others are disabled. A queued pin shows its set ticked; a tick on it takes the answer back and makes the changed set
@@ -515,7 +510,7 @@ When the view runs in an iframe, it talks to the host with `window.postMessage`.
 ```
 
 Receivers ignore messages with another `source`, a `version` they don't know, and types they don't know. There is no
-Go message any more (bd-dkvlu.11): the bridge sends the queue by itself (section 9), and a host ignores a `go` from
+Go message any more: the bridge sends the queue by itself (section 9), and a host ignores a `go` from
 an older view.
 
 ### Host → view
@@ -543,14 +538,14 @@ messages from its parent.
 
 ## 9. Paseo bridge
 
-The bridge is a Paseo plugin in `paseo/`, shipped through the `plugins` option of agent-sandbox (bd-qeaa0). It
+The bridge is a Paseo plugin in `paseo/`, shipped through the `plugins` option of agent-sandbox. It
 follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.ts`, `server/view-server.ts`).
 
 - **Core**: starts `agent-pinboard serve` on the daemon machine on first use (the binary set in the plugin settings,
   else the one shipped with the plugin through Nix, else `agent-pinboard` on `PATH`), with `--state` when the settings
   name a directory, reads `listening <url>`, and stops it with the plugin. The core listens on a fixed port,
   `--listen 127.0.0.1:8790` by default, the same for the packaged and the dev plugin, so the MCP URL an open agent
-  holds keeps working across restarts of the core, plugin reloads and the switch between the two (bd-dkvlu.14). The
+  holds keeps working across restarts of the core, plugin reloads and the switch between the two. The
   setting Port changes it; `0` lets the core pick a free port on every start. The setting Core URL points the plugin at a
   core that runs elsewhere (`agent-pinboard serve --dev web`) instead: view, API and MCP server all come from there.
 - **Dev plugin**: the same `paseo/` installed from a checkout under another ID (`agent-pinboard-dev`, as
@@ -577,10 +572,10 @@ follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.
 - **Pill**: a composer pill labelled "Pinboard" on every agent that owns a board, without counts (the user: "The
   pinboards don't need numbers, and any extra detail seems to be lost anyways."). While the board has something
   unseen (`unseen` above 0 in the board list: a new pin or a highlighted update) the pin icon of the pill carries a
-  small dot in the accent colour (bd-dkvlu.17). The SDK pill (0.18) has no badge, so the dot is drawn by a component
+  small dot in the accent colour. The SDK pill (0.18) has no badge, so the dot is drawn by a component
   icon (`client/pill-icon.tsx`). A press opens the agent panel `board`, which shows the view for the
   board of that agent; when the agent comes to own another board while the panel is open, the panel sends `board`.
-- **Delivery** (implicit Go, bd-dkvlu.11): the bridge follows the status of every agent (the agent list of the
+- **Delivery** (implicit Go): the bridge follows the status of every agent (the agent list of the
   daemon) and the boards. A board with queued answers goes to its owner when the owner is `idle` and the board has had
   no answer change for 3 seconds: the newest `answeredAt` of the board list, or a change of `queued` (a take-back)
   the bridge saw, whichever is later. It then reads the owner (`GET /api/boards/{board}`; a board without an owner is
@@ -603,7 +598,7 @@ works; correct any of them.
 1. Caps: summary 160 characters, detail 4,000 (markdown), up to 6 options, up to 10 links, up to 5 attachments
    (text 32,000 characters, images 5 MB by file path), html 64 kB, answer text 4,000, pasted output 16,000.
 2. Decisions and relayed questions take one option or typed text or both; several options only when the agent sets
-   `multiple` (the user, bd-yjnih). The free-form pin covers richer picking.
+   `multiple` (the user). The free-form pin covers richer picking.
 3. Attachments only on approvals. Tasks carry a command, decisions options; any pin can link.
 4. One MCP tool per kind (`pin_decision` … `pin_html`), so each schema carries the caps and fields of one kind.
 5. Answered pins stay on the board, shown as queued and revocable, until sent or taken with `board_take`; then they leave. A status pin
@@ -648,10 +643,10 @@ works; correct any of them.
 28. WebRTC in the embedded view stays on: Paseo gives a plugin no way to turn it off for its iframe (no iframe
     attribute or permissions policy covers `RTCPeerConnection`, and the WebRTC policy of Electron is app-wide). Section
     5 lists what that leaves open.
-29. The pill shows no counts (the user, bd-dkvlu.12); the view header has them.
+29. The pill shows no counts (the user); the view header has them.
 30. Closed: decision classes are badges set by the agent (`blocker`, `default`, `later`) that leave pins in their
-    place (the user, bd-ok9cs).
-31. Closed: several options per pin when the agent sets `multiple` (the user, bd-yjnih; built in bd-dkvlu.10).
+    place (the user).
+31. Closed: several options per pin when the agent sets `multiple` (the user).
 32. The quiet delay is a constant of the bridge (3 seconds), measured from `answeredAt` in the board list and from the
     changes of `queued` the bridge sees.
 33. The dev plugin finds its checkout in the daemon config, since Paseo gives a plugin no directory; the Checkout

@@ -101,7 +101,7 @@ pre code { background: none; padding: 0; }
 .marker { font-size: 10px; font-weight: 600; border-radius: 3px; padding: 0 4px; line-height: 15px; }
 .changed-marker { background: var(--changed); color: #000; }
 .behind-marker { color: var(--changed); border: 1px solid var(--changed); line-height: 13px; }
-/* Badges the agent sets on a decision or question (bd-ok9cs). */
+/* Badges the agent sets on a decision or question. */
 .badge-marker { text-transform: uppercase; letter-spacing: 0.03em; font-size: 9.5px; }
 .badge-blocker { background: var(--leak); color: var(--surface); }
 .badge-default { color: var(--muted); border: 1px solid var(--border); line-height: 13px; }

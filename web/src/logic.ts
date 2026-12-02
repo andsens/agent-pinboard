@@ -90,7 +90,7 @@ export function tickDraft(pin: Pin, d: Draft | undefined, id: string): Draft | u
   return out;
 }
 
-/** The badges an agent sets on a decision or question (bd-ok9cs), with their label and tooltip. */
+/** The badges an agent sets on a decision or question, with their label and tooltip. */
 export const BADGES: Record<Badge, { label: string; title: string }> = {
   blocker: { label: "blocker", title: "Blocker: the agent can't go on without this" },
   default: { label: "default", title: "Going with a default: the agent goes ahead as stated; answer to override" },

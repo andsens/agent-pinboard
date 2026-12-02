@@ -51,7 +51,7 @@ badge marks the pin without moving it: blocker when your work waits on the answe
 The answer reaches you in the answers message or with board_take, as the option ID with the option label and any text; with multiple, as choices with their labels. Don't ask the same thing in chat as well.
 
 Example:
-{"summary": "Store boards as one JSON file each, or in one SQLite database?", "options": [{"id": "files", "label": "One file per board", "description": "Atomic writes, readable by hand"}, {"id": "sqlite", "label": "SQLite"}], "detail": "One file per board matches beads-graph. SQLite gives transactions across boards, which nothing needs yet.", "links": [{"kind": "issue", "target": "bd-7w3d3"}]}`,
+{"summary": "Store boards as one JSON file each, or in one SQLite database?", "options": [{"id": "files", "label": "One file per board", "description": "Atomic writes, readable by hand"}, {"id": "sqlite", "label": "SQLite"}], "detail": "One file per board matches beads-graph. SQLite gives transactions across boards, which nothing needs yet.", "links": [{"kind": "issue", "target": "bd-12"}]}`,
 
 	"pin_leak": `Report something you let out that you shouldn't have: a secret printed into a log, a private detail in a commit, a post or an issue, a token in a URL. Pin it as soon as you notice, before you go on.
 

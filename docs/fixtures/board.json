@@ -12,7 +12,7 @@
       "summary": "Where should boards be stored: one JSON file per board, or one SQLite database for all?",
       "detail": "One file per board is easy to read and to back up, and matches beads-graph.\n\nSQLite gives transactions across boards, which nothing needs yet.",
       "links": [
-        { "kind": "issue", "target": "bd-7w3d3", "label": "Boards persist across core restarts" }
+        { "kind": "issue", "target": "bd-12", "label": "Boards persist across core restarts" }
       ],
       "from": { "agent": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55", "name": "Orchestrator" },
       "createdAt": "2026-12-01T19:05:40Z",
@@ -34,7 +34,7 @@
       "id": "p2",
       "kind": "leak",
       "summary": "A worker printed the GitHub token from the environment into its log.",
-      "detail": "Worker `bd-dkvlu.2` ran `env` while debugging the build. The log line holds `GH_TOKEN=ghp_…` in full.\n\nThe log sits in the Paseo agent history; nothing was pushed or posted.",
+      "detail": "Worker `bd-14` ran `env` while debugging the build. The log line holds `GH_TOKEN=ghp_…` in full.\n\nThe log sits in the Paseo agent history; nothing was pushed or posted.",
       "links": [
         { "kind": "transcript", "target": "d41c0a77-58b2-4c0e-8f3a-6b1e2c9d7a10", "label": "Worker transcript" }
       ],

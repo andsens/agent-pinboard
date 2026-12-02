@@ -5,7 +5,7 @@ export type Action = "answer" | "acknowledge" | "dismiss" | "approve" | "reject"
 export type LinkKind = "issue" | "commit" | "file" | "message" | "transcript" | "url";
 export type ThemeMode = "light" | "dark";
 export type Capability = "open-link" | "open-session";
-/** Set by the agent on a decision or question (bd-ok9cs). */
+/** Set by the agent on a decision or question. */
 export type Badge = "blocker" | "default" | "later";
 
 export interface Link {

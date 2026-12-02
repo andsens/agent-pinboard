@@ -17,7 +17,7 @@ export interface PillTarget {
   readonly unseen: boolean;
 }
 
-/** The label and title of a pill: just "Pinboard", without counts (the user, bd-dkvlu.12). */
+/** The label and title of a pill: just "Pinboard", without counts (the user). */
 export function pillText(target: Pick<PillTarget, "board" | "unseen">): { label: string; title: string } {
   return { label: "Pinboard", title: target.unseen ? `Board ${target.board}, something new` : `Board ${target.board}` };
 }

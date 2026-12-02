@@ -112,7 +112,7 @@ export interface DeliveryOptions {
 }
 
 /**
- * Implicit Go (contract sections 4 and 9, bd-dkvlu.11): a board with queued answers goes to its owner as soon as the
+ * Implicit Go (contract sections 4 and 9): a board with queued answers goes to its owner as soon as the
  * owner is idle and the board has been quiet for `QUIET_MS` since its last answer change (the newest answer in
  * `answeredAt`, or a change of the queued count, such as a take-back, seen here). While the owner runs, the answers stay in the core, where the user can take them back; whatever queued
  * up meanwhile goes as one message at the next idle. One send per board at a time. After a send the owner counts as
