@@ -26,7 +26,9 @@ npm run dev        # http://127.0.0.1:8000/ and the stub host at /dev/host.html
 - `src/api.ts`, `src/markdown.ts`, `src/dom.ts`, `src/types.ts`, `src/dev-controls.ts`.
 
 Drafts are saved to the core 400 ms after the last keystroke. A pin is redrawn only when its state changed, and a
-region never moves an element it keeps: a free-form frame would reload its document.
+region never moves an element it keeps: a free-form frame would reload its document. A pin that leaves the board stays
+in place, faded and inert (`.taken`), until the page has been still for 2 s (`TAKEN_LINGER` in `src/main.ts`); any
+pointer, key, scroll or focus event starts the count again.
 
 ## Layout
 

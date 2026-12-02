@@ -489,8 +489,20 @@ The user, 2026-12-02, after a pin went out with two of the ticks they meant to m
 > woops. Options need a check button. Otherwise they can disappear mid-interaction
 
 A queued answer stays on the pin, shown as queued (the pin dimmed, the chosen option marked, a line with what is queued),
-with a take-back icon, until it is delivered or the agent takes it. The view then drops the pin on the next
-`event: board` like any other change. Editing a draft makes it current: the view saves it with the
+with a take-back icon, until it is delivered or the agent takes it. A pin that leaves the board (delivered, taken or
+removed) stays where it was, faded and inert, until the page has had no pointer movement, click, key, scroll or focus
+change for 2 seconds; then every pin waiting to go goes at once. Pins below never move under the pointer, so a click
+meant for one pin can't land on the next (the user, 2026-12-02):
+
+> When you want to retract an answer and click, but the card is move off the queue the instant you click, you instead dismiss whichever card is further down.
+> There's also the issue of things jumping around when things are moved off.
+> We can fix both by not letting taken cards collapse immediately, instead there is a countdown that is reset when there is interaction. I'd say 5s.
+
+After trying it, the same day:
+
+> OK. 5s feels long. Do 2s instead.
+
+Editing a draft makes it current: the view saves it with the
 revision of the pin as shown, so the mark "written against an earlier wording" stays only on a draft the user hasn't
 touched since the update.
 

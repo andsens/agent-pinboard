@@ -10,6 +10,8 @@ const PATHS = {
   reply: ["M9 17l-5-5 5-5", "M20 18v-2a4 4 0 0 0-4-4H4"],
   undo: ["M9 14.5L4 9.5l5-5", "M4 9.5h10.5a5.5 5.5 0 0 1 0 11H12"],
   copy: ["M9 9h11v11H9z", "M15 9V4H4v11h5"],
+  // lucide check-check: delivered, over a pin that left the queue
+  sent: ["M18 6L7 17l-5-5", "M22 10l-7.5 7.5L13 16"],
 } as const;
 
 export type Icon = keyof typeof PATHS;

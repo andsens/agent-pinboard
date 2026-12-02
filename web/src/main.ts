@@ -5,6 +5,7 @@ import { h, time } from "./dom";
 import { devControl, mountDevControls, updateDevControls } from "./dev-controls";
 import { listenShared } from "./events";
 import { frameTheme } from "./frame";
+import { icon } from "./icons";
 import { Host } from "./host";
 import { ago, answerFrom, boardTitle, draftEmpty, queuedCount, type Section, sections, shownDraft, waitingCount } from "./logic";
 import { type PinContext, renderPin } from "./pins";
@@ -27,6 +28,25 @@ const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const ui = new Map<string, Set<string>>();
 /** The rendered element of each pin and the state it was rendered from. */
 const rendered = new Map<string, { el: HTMLElement; sig: string; report: boolean }>();
+/**
+ * Pins that left the board (taken or removed), kept in place, faded and inert, until the page has seen no
+ * interaction for TAKEN_LINGER ms. Removing them at once moved the pins below under the pointer, so a click meant for
+ * one landed on the next (the user, 2026-12-02).
+ */
+const ghosts = new Map<string, HTMLElement>();
+const TAKEN_LINGER = 2000;
+let ghostTimer: ReturnType<typeof setTimeout> | undefined;
+function holdGhosts(): void {
+  if (!ghosts.size) return;
+  clearTimeout(ghostTimer);
+  ghostTimer = setTimeout(dropGhosts, TAKEN_LINGER);
+}
+function dropGhosts(): void {
+  clearTimeout(ghostTimer);
+  for (const el of ghosts.values()) el.remove();
+  ghosts.clear();
+}
+for (const type of ["pointerdown", "pointermove", "keydown", "wheel", "focusin"]) addEventListener(type, holdGhosts, { capture: true, passive: true });
 
 /** A pin the view reports seen: changed, or new (section 4). */
 const toReport = (pin: Pin): boolean => !!(pin.changed || pin.unseen);
@@ -272,12 +292,24 @@ devControl({ kind: "slider", id: "region.status.max", job: JOB, label: "Status r
 devControl({ kind: "slider", id: "pin.gap", job: JOB, label: "Space between pins (px)", min: 0, max: 16, step: 1, default: LAYOUT.gap, set: (v) => css("--pin-gap", `${v}px`) });
 devControl({ kind: "slider", id: "pin.pad", job: JOB, label: "Padding in a pin (px)", min: 2, max: 14, step: 1, default: LAYOUT.pad, set: (v) => css("--pin-pad", `${v}px`) });
 
-/** Places the pins of one region in order, moving no element it keeps in place. */
+/**
+ * Places the pins of one region in order, moving no element it keeps in place. A ghost stays right after the pin it
+ * followed before.
+ */
 function place(region: HTMLElement, pins: Pin[]): void {
   // renderPinInPlace may swap an element, so the place is worked out after it.
+  const els = pins.map((p) => renderPinInPlace(p));
+  const after = new Map<string | null, HTMLElement[]>();
+  let anchor: string | null = null;
+  for (const child of region.children) {
+    const id = (child as HTMLElement).dataset.pin ?? null;
+    if (id && ghosts.get(id) === child) after.set(anchor, [...(after.get(anchor) ?? []), child as HTMLElement]);
+    else anchor = id;
+  }
+  const order = [...(after.get(null) ?? [])];
+  pins.forEach((p, i) => order.push(els[i]!, ...(after.get(p.id) ?? [])));
   let prev: ChildNode | null = null;
-  for (const pin of pins) {
-    const el = renderPinInPlace(pin);
+  for (const el of order) {
     const at: ChildNode | null = prev ? prev.nextSibling : region.firstChild;
     if (el !== at) region.insertBefore(el, at);
     prev = el;
@@ -303,12 +335,31 @@ function render(all = false): void {
   notes.replaceChildren(...msgs);
   root.classList.toggle("listing", !onBoard);
   const pins = onBoard ? board!.pins : [];
+  for (const [id, el] of [...ghosts]) {
+    // Back on the board: it gets a fresh element.
+    if (pins.some((p) => p.id === id)) (el.remove(), ghosts.delete(id));
+  }
+  let left = false;
   for (const id of [...rendered.keys()]) {
     if (!pins.some((p) => p.id === id)) {
-      rendered.get(id)!.el.remove();
+      const { el } = rendered.get(id)!;
       rendered.delete(id);
+      observer.unobserve(el);
+      clearTimeout(seenTimers.get(id));
+      seenTimers.delete(id);
+      if (!onBoard || !el.isConnected) {
+        el.remove();
+        continue;
+      }
+      el.classList.add("taken");
+      el.inert = true;
+      el.append(h("div", { class: "taken-mark", role: "img", "aria-label": "Out of the queue" }, icon("sent")));
+      ghosts.set(id, el);
+      left = true;
     }
   }
+  // Only a pin leaving starts the count again; a redraw from an agent update is no interaction.
+  if (left) holdGhosts();
   const s = sections(pins);
   place(regions.important, s.important);
   place(regions.main, s.main);
@@ -355,6 +406,7 @@ function openBoard(id: string | null): void {
   boardId = id;
   board = null;
   missing = false;
+  dropGhosts();
   local.clear();
   rendered.clear();
   ui.clear();
