@@ -23,5 +23,6 @@
       "github.com",
       "*.githubusercontent.com"
     ]
-  }
+  },
+  "version": "0.2.0"
 }
