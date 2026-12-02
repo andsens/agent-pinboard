@@ -1,7 +1,7 @@
 // Against a real `agent-pinboard serve`, when PINBOARD_BIN names the binary (go build -o /tmp/agent-pinboard . in the
 // repo root); skipped otherwise.
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -66,10 +66,10 @@ describe.skipIf(!BIN)("against the real core", () => {
       expect(sent[0]![0]).toBe("agent-1");
       expect(sent[0]![1]).toMatch(/^Pinboard answers \(1\), board b-[0-9a-z]{6}:\n\np1 decision "Ship it\?": answer\n> yes\n/);
       expect((await getBoard(board)).pins.map((p) => p.id)).toEqual([p2]);
-      await vi.waitFor(() => expect(seen.at(-1)).toEqual([{ id: board, owner: "agent-1", pins: 1, queued: 0, pending: 0, unseen: 1 }]));
+      await vi.waitFor(() => expect(seen.at(-1)).toEqual([{ id: board, owner: "agent-1", pins: 1, queued: 0, unseen: 1 }]));
       // the view reports the new pin seen: nothing unseen left
       expect((await fetch(new URL(`api/boards/${board}/pins/${p2}/seen`, base), { method: "POST" })).status).toBe(204);
-      await vi.waitFor(() => expect(seen.at(-1)).toEqual([{ id: board, owner: "agent-1", pins: 1, queued: 0, pending: 0 }]));
+      await vi.waitFor(() => expect(seen.at(-1)).toEqual([{ id: board, owner: "agent-1", pins: 1, queued: 0 }]));
 
       // a transfer, as the label mirror makes it
       const moved = await fetch(new URL(`api/boards/${board}/owner`, base), {
@@ -84,24 +84,24 @@ describe.skipIf(!BIN)("against the real core", () => {
     }
   });
 
-  it("announces a large answer once and leaves it queued", async () => {
+  it("delivers a large answer as a file and puts it back in full after a failed send", async () => {
     const seen: BoardSummary[][] = [];
     const stop = followBoards(base, (b) => seen.push(b), () => {}, fetch, 20);
     try {
       const { board, pin: p1 } = await pin("agent-3", "Why?");
       expect((await answer(board, p1, "because ".repeat(300))).status).toBe(204);
-      await vi.waitFor(() => expect(seen.at(-1)?.find((b) => b.id === board)).toMatchObject({ queued: 1, pending: 1 }));
+      await vi.waitFor(() => expect(seen.at(-1)?.find((b) => b.id === board)).toMatchObject({ queued: 1 }));
 
       const failed = await deliverBoard(base, board, async () => Promise.reject(new Error("agent closed")));
       expect(failed.message).toBe("Sending to the agent failed: agent closed; 1 answers are back in the queue");
 
       const sent: string[] = [];
       expect(await deliverBoard(base, board, async (_, text) => void sent.push(text))).toEqual({ ok: true, count: 1, message: "" });
-      expect(sent[0]).toBe(
-        `Pinboard answers (1), board ${board}:\n\n${p1} decision "Why?": answer, 2.4 kB of text; take it with board_take (pins: ["${p1}"]), which saves it to a file\n`,
-      );
-      await vi.waitFor(() => expect(seen.at(-1)?.find((b) => b.id === board)).toMatchObject({ queued: 1, pending: 0 }));
-      expect(await deliverBoard(base, board, async () => {})).toEqual({ ok: true, count: 0, message: "Nothing was queued." });
+      const line = new RegExp(`^Pinboard answers \\(1\\), board ${board}:\\n\\n${p1} decision "Why\\?": answer, 2\\.4 kB of text in (/.*/answers/${board}/${p1}-r1\\.txt)\\n$`);
+      expect(sent[0]).toMatch(line);
+      const file = line.exec(sent[0]!)![1]!;
+      expect(readFileSync(file, "utf8")).toBe(`Text:\n${"because ".repeat(300)}\n`);
+      await vi.waitFor(() => expect(seen.at(-1)?.find((b) => b.id === board)).toMatchObject({ queued: 0, pins: 0 }));
     } finally {
       stop();
     }

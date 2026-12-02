@@ -20,7 +20,7 @@ import (
 type Store struct {
 	mu  sync.Mutex
 	dir string
-	// answers holds the files of large answers board_take saved, one directory per board
+	// answers holds the files of large answers a flush or board_take saved, one directory per board
 	answers string
 	boards  map[string]*Board
 	// stash holds, per board, the pins with answers as they were before the latest flush that took any, so unflush
@@ -237,9 +237,6 @@ func (s *Store) List() []Summary {
 			}
 			if p.Answer != nil {
 				sum.Queued++
-				if !p.Answer.Announced {
-					sum.Pending++
-				}
 				if at := p.Answer.At; at != nil && (sum.AnsweredAt == nil || at.After(*sum.AnsweredAt)) {
 					sum.AnsweredAt = at
 				}
@@ -571,38 +568,31 @@ func (s *Store) takeLocked(b *Board, pick func(*Pin) bool, limit int, stash bool
 
 func all(*Pin) bool { return true }
 
-// Flush takes the queue out of a board for Go. Large answers stay queued: each comes in announced once, for the
-// flush text to name, and the agent takes it with board_take.
-func (s *Store) Flush(board string) (text string, answers []AnswerOut, announced []AnswerOut, err error) {
+// Flush takes the queue out of a board for Go. Each large answer is saved to a file, and the flush text names it in
+// one line with its path and size.
+func (s *Store) Flush(board string) (text string, answers []AnswerOut, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b, err := s.board(board)
 	if err != nil {
-		return "", nil, nil, err
+		return "", nil, err
 	}
-	answers = s.takeLocked(b, func(p *Pin) bool { return !Large(answerOut(p)) }, 0, true)
-	for _, p := range b.Pins {
-		if p.Answer != nil && !p.Answer.Announced {
-			announced = append(announced, answerOut(p))
-			p.Answer.Announced = true
+	answers = s.takeLocked(b, all, 0, true)
+	if len(answers) == 0 {
+		return "", []AnswerOut{}, nil
+	}
+	for i := range answers {
+		if Large(answers[i]) {
+			s.saveAnswer(b.ID, &answers[i])
 		}
 	}
-	if answers == nil {
-		answers = []AnswerOut{}
-	}
-	if announced == nil {
-		announced = []AnswerOut{}
-	}
-	if len(answers) == 0 && len(announced) == 0 {
-		return "", answers, announced, nil
-	}
-	return FlushText(b.ID, answers, announced), answers, announced, s.changed(b, false)
+	return FlushText(b.ID, answers), answers, s.changed(b, false)
 }
 
 // Unflush puts answers back after a failed send, for pins without a newer answer. Pins the flush took off the board
-// come back in their place from the stash of that flush. announced names the pins whose large answers the flush
-// announced: they count as not announced again.
-func (s *Store) Unflush(board string, answers []AnswerOut, announced []string) (int, error) {
+// come back in their place from the stash of that flush, and the files the flush saved for large answers among them
+// are deleted.
+func (s *Store) Unflush(board string, answers []AnswerOut) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b, err := s.board(board)
@@ -611,12 +601,6 @@ func (s *Store) Unflush(board string, answers []AnswerOut, announced []string) (
 	}
 	stash := s.stash[b.ID]
 	n := 0
-	for _, id := range announced {
-		if _, p := findPin(b, id); p != nil && p.Answer != nil && p.Answer.Announced {
-			p.Answer.Announced = false
-			n++
-		}
-	}
 	for _, a := range answers {
 		st := stash[a.Pin]
 		_, p := findPin(b, a.Pin)
@@ -624,6 +608,7 @@ func (s *Store) Unflush(board string, answers []AnswerOut, announced []string) (
 		case p == nil && st != nil:
 			pos := sort.Search(len(b.Pins), func(i int) bool { return pinNumber(b.Pins[i].ID) > pinNumber(st.ID) })
 			b.Pins = append(b.Pins[:pos], append([]*Pin{st}, b.Pins[pos:]...)...)
+			s.dropAnswerFile(b.ID, a)
 		case p == nil || p.Answer != nil:
 			continue
 		case st != nil && st.Answer != nil:
@@ -631,6 +616,10 @@ func (s *Store) Unflush(board string, answers []AnswerOut, announced []string) (
 			if st.Answer.Action == "rephrase" {
 				p.Rephrase = st.Rephrase
 			}
+			s.dropAnswerFile(b.ID, a)
+		case a.File != "":
+			// the fields are in the file only: without the stash the answer can't come back whole
+			continue
 		default:
 			r := &Reply{Revision: a.Revision, Action: a.Action, Choice: a.Choice, Choices: a.Choices, Text: a.Text, Output: a.Output, Value: a.Value}
 			if validateReply(p, r, true) != nil {
@@ -748,7 +737,7 @@ func (s *Store) PutDraft(board, pin string, r Reply) error {
 	if err != nil {
 		return err
 	}
-	r.At, r.Announced = nil, false
+	r.At = nil
 	if err := validateReply(p, &r, false); err != nil {
 		return err
 	}
@@ -799,7 +788,7 @@ func (s *Store) PutAnswer(board, pin string, r Reply) error {
 		return err
 	}
 	now := s.Now()
-	r.At, r.Announced = &now, false
+	r.At = &now
 	p.Answer = &r
 	p.Draft = nil
 	p.Changed = false

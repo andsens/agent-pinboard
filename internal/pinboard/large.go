@@ -14,7 +14,7 @@ import (
 )
 
 // LargeAnswer is the size in characters of text, output and value (compact JSON) together above which an answer is
-// large (contracts section 4): the answers message announces it in one line, and board_take saves it to a file.
+// large (contracts section 4): a flush or board_take saves it to a file, and the answers message names it in one line.
 const LargeAnswer = 2000
 
 // HeadLines is how many lines of the file of a large answer board_take hands over in head
@@ -81,14 +81,18 @@ func head(text string) string {
 	return h
 }
 
+// answerPath is the file of the answer of a pin at a revision
+func (s *Store) answerPath(board, pin string, revision int) string {
+	return filepath.Join(s.answers, board, fmt.Sprintf("%s-r%d.txt", pin, revision))
+}
+
 // saveAnswer writes a large answer to <state>/answers/<board>/<pin>-r<revision>.txt and puts the path, the size and
 // the first lines in place of text, output and value. When the write fails the answer keeps its fields, so nothing
 // is lost.
 func (s *Store) saveAnswer(board string, a *AnswerOut) {
 	content := answerFile(*a)
-	dir := filepath.Join(s.answers, board)
-	path := filepath.Join(dir, fmt.Sprintf("%s-r%d.txt", a.Pin, a.Revision))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	path := s.answerPath(board, a.Pin, a.Revision)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		log.Printf("agent-pinboard: saving the answer of %s: %v", a.Pin, err)
 		return
 	}
@@ -96,8 +100,37 @@ func (s *Store) saveAnswer(board string, a *AnswerOut) {
 		log.Printf("agent-pinboard: saving the answer of %s: %v", a.Pin, err)
 		return
 	}
-	a.File, a.Size, a.Head = path, len(content), head(content)
+	a.File, a.Size, a.Head, a.holds = path, len(content), head(content), holds(*a)
 	a.Text, a.Output, a.Value = "", "", nil
+}
+
+// dropAnswerFile deletes the file a flush saved for an answer it gave out, after a failed send put the answer back
+func (s *Store) dropAnswerFile(board string, a AnswerOut) {
+	if a.File == "" || a.File != s.answerPath(board, a.Pin, a.Revision) {
+		return
+	}
+	if err := os.Remove(a.File); err != nil && !os.IsNotExist(err) {
+		log.Printf("agent-pinboard: deleting the answer file of %s: %v", a.Pin, err)
+	}
+}
+
+// holds names the fields an answer has: "text", "output and value"
+func holds(a AnswerOut) string {
+	var fields []string
+	if a.Text != "" {
+		fields = append(fields, "text")
+	}
+	if a.Output != "" {
+		fields = append(fields, "output")
+	}
+	if a.Value != nil {
+		fields = append(fields, "value")
+	}
+	what := strings.Join(fields, ", ")
+	if i := strings.LastIndex(what, ", "); i >= 0 {
+		what = what[:i] + " and " + what[i+2:]
+	}
+	return what
 }
 
 // sizeText gives a size in bytes as "640 B" or "12.4 kB"
@@ -106,27 +139,6 @@ func sizeText(n int) string {
 		return fmt.Sprintf("%d B", n)
 	}
 	return fmt.Sprintf("%.1f kB", float64(n)/1000)
-}
-
-// notice is the line of the answers message that announces a large answer
-func notice(b *strings.Builder, a AnswerOut) {
-	var fields []string
-	size := 0
-	if a.Text != "" {
-		fields, size = append(fields, "text"), size+len(a.Text)
-	}
-	if a.Output != "" {
-		fields, size = append(fields, "output"), size+len(a.Output)
-	}
-	if v := compactValue(a.Value); v != "" {
-		fields, size = append(fields, "value"), size+len(v)
-	}
-	what := strings.Join(fields, ", ")
-	if i := strings.LastIndex(what, ", "); i >= 0 {
-		what = what[:i] + " and " + what[i+2:]
-	}
-	pins, _ := json.Marshal([]string{a.Pin})
-	fmt.Fprintf(b, ": %s, %s of %s; take it with board_take (pins: %s), which saves it to a file\n", a.Action, sizeText(size), what, pins)
 }
 
 // AnswerFile is a file of a large answer, as board_read lists it

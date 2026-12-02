@@ -23,7 +23,7 @@ Keep the board clean:
 
 Answers are queued. Once you are idle, the host sends you what is queued as one message; while you work, answers wait and the user can take them back. Meanwhile board_read shows the board and which pins have a queued answer without taking anything, and board_take takes the answers you pick: each answer you take is handed over once and the pin leaves the board, so act on it. When the user types "go pinboard" in the chat, call board_take for every queued answer. Read the board before asking again. An unanswered pin means the user hasn't got to it yet; he may answer it later, so don't read silence as a refusal.
 
-An answer over 2,000 characters comes in the answers message as one line with its size, and stays queued until you take it. board_take saves it to a file and hands over the path and the first lines, so you can grep it instead of reading it all. Delete those files with rm whenever you no longer need them; board_read lists the ones left.
+An answer over 2,000 characters is saved to a file: the answers message gives it as one line with the path and size, and board_take hands over the path and the first lines. Grep the file instead of reading it all. Delete those files with rm whenever you no longer need them; board_read lists the ones left.
 
 A rephrase answer asks for clearer wording, with an optional note: call pin_update on the same pin with the new wording. The pin stays in place and the view highlights the change; whatever the user half typed is kept.
 
@@ -127,13 +127,13 @@ A pin with a queued answer can be removed too: the answer comes back in answers,
 
 Leaks can't be removed: a leak among the pins refuses the whole call. Only the user removes a leak, by acknowledging it.`,
 
-	"board_read": `Read your board without changing anything: board, name, every pin (id, kind, summary, revision, and queued, draft or rephrase where they apply) and queued, the number of answers waiting. files lists the answer files board_take saved for large answers that are still on disk (pin, revision, path, size); delete them whenever you like. the user may answer pins at any time; queued: true shows which ones have an answer. Take the answers with board_take.
+	"board_read": `Read your board without changing anything: board, name, every pin (id, kind, summary, revision, and queued, draft or rephrase where they apply) and queued, the number of answers waiting. files lists the files of large answers that are still on disk (pin, revision, path, size); delete them whenever you like. the user may answer pins at any time; queued: true shows which ones have an answer. Take the answers with board_take.
 
 Call it before asking the user again about anything on the board, and when you resume work. Without a board, board is null.`,
 
 	"board_take": `Take queued answers off your board. Without arguments it takes every answer; pins takes those of the listed pins, count at most that many, in board order (both together: at most count of the listed pins). Each answer comes once, in answers: pin, kind, summary, action, revision (of the answer), pinRevision, and choice with the option label (choices with labels for a pin with multiple), text, output, value and source where they apply. left counts the answers still queued; missing lists given pins without a queued answer.
 
-A large answer (text, output and value over 2,000 characters together) comes as file, size and head in place of text, output and value: the path of a plain text file on the host of the core, with sections "Text:", "Output:" and "Value:" (indented JSON), its size in bytes, and its first lines. Read or grep the file as you need it. With inline: true large answers come in full, for an agent that can't read files of that host. The answers message names each large answer once, in one line with its size, and leaves it queued until you take it. You may delete answer files with rm whenever you no longer need them.
+A large answer (text, output and value over 2,000 characters together) comes as file, size and head in place of text, output and value: the path of a plain text file on the host of the core, with sections "Text:", "Output:" and "Value:" (indented JSON), its size in bytes, and its first lines. Read or grep the file as you need it. With inline: true large answers come in full, for an agent that can't read files of that host. The answers message saves large answers to files the same way and gives each as one line with its path and size. You may delete answer files with rm whenever you no longer need them.
 
 What you take is gone from the queue for good: act on each answer. Pins answered with answer, approve, reject, done, acknowledge or dismiss leave the board. A rephrase stays, with rephrase set, until you update the pin with pin_update. revision below pinRevision means the user answered an earlier wording.
 

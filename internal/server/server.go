@@ -209,27 +209,22 @@ func (s *Server) attachment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) flush(w http.ResponseWriter, r *http.Request) {
-	text, answers, announced, err := s.store.Flush(r.PathValue("board"))
+	text, answers, err := s.store.Flush(r.PathValue("board"))
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	ids := []string{}
-	for _, a := range announced {
-		ids = append(ids, a.Pin)
-	}
-	writeJSON(w, 200, map[string]any{"text": text, "answers": answers, "announced": ids})
+	writeJSON(w, 200, map[string]any{"text": text, "answers": answers})
 }
 
 func (s *Server) unflush(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Answers   []pinboard.AnswerOut `json:"answers"`
-		Announced []string             `json:"announced"`
+		Answers []pinboard.AnswerOut `json:"answers"`
 	}
 	if !readJSON(w, r, &body) {
 		return
 	}
-	n, err := s.store.Unflush(r.PathValue("board"), body.Answers, body.Announced)
+	n, err := s.store.Unflush(r.PathValue("board"), body.Answers)
 	if err != nil {
 		fail(w, err)
 		return

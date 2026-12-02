@@ -52,20 +52,19 @@ describe("deliverBoard", () => {
       count: 0,
       message: "Sending to the agent failed: agent a1 is closed; 2 answers are back in the queue",
     });
-    expect(unflushed).toEqual({ answers: FLUSHED.answers, announced: [] });
+    expect(unflushed).toEqual({ answers: FLUSHED.answers });
     expect(calls.at(-1)).toBe("POST /api/boards/b-1/unflush");
   });
 
-  it("sends a message with only announcements of large answers, and puts them back when the send fails", async () => {
-    const announcing = {
-      text: 'Pinboard answers (1), board b-1:\n\np16 task "Run": done, 12.4 kB of output; take it with board_take (pins: ["p16"]), which saves it to a file\n',
-      answers: [],
-      announced: ["p16"],
+  it("sends the line of a large answer the core saved to a file, and hands it back with the file when the send fails", async () => {
+    const saved = {
+      text: 'Pinboard answers (1), board b-1:\n\np16 task "Run": done, 12.4 kB of output in /state/answers/b-1/p16-r1.txt\n',
+      answers: [{ pin: "p16", action: "done", revision: 1, file: "/state/answers/b-1/p16-r1.txt", size: 12400, head: "Output:\n…" }],
     };
     let unflushed: unknown;
     const { impl } = fakeFetch({
       "GET /api/boards/b-1": () => json({ id: "b-1", owner: "a1" }),
-      "POST /api/boards/b-1/flush": () => json(announcing),
+      "POST /api/boards/b-1/flush": () => json(saved),
       "POST /api/boards/b-1/unflush": (body) => {
         unflushed = JSON.parse(body!);
         return json({ restored: 1 });
@@ -73,9 +72,9 @@ describe("deliverBoard", () => {
     });
     const send = vi.fn(async () => {});
     expect(await deliverBoard(BASE, "b-1", send, undefined, impl)).toEqual({ ok: true, count: 1, message: "" });
-    expect(send).toHaveBeenCalledWith("a1", announcing.text);
+    expect(send).toHaveBeenCalledWith("a1", saved.text);
     await deliverBoard(BASE, "b-1", async () => Promise.reject(new Error("closed")), undefined, impl);
-    expect(unflushed).toEqual({ answers: [], announced: ["p16"] });
+    expect(unflushed).toEqual({ answers: saved.answers });
   });
 
   it("says so when putting them back fails too", async () => {
@@ -175,19 +174,6 @@ describe("Delivery", () => {
     vi.useRealTimers();
   });
 
-  it("leaves a board alone whose queue holds only announced large answers", async () => {
-    const { delivery, sends } = setup();
-    delivery.replaceAgents([{ id: "a1", status: "idle" }]);
-    delivery.setBoards([{ ...b(1, -9_000), pending: 0 }]);
-    await settle(10_000);
-    expect(sends).toEqual([]);
-    delivery.setBoards([{ ...b(1, 0), pending: 1 }]);
-    await settle(3_100);
-    expect(sends).toEqual(["b-1"]);
-    delivery.stop();
-    vi.useRealTimers();
-  });
-
   it("holds the queue while the owner runs and sends it at the next idle", async () => {
     const { delivery, sends } = setup();
     delivery.replaceAgents([{ id: "a1", status: "running" }]);
@@ -264,14 +250,14 @@ describe("boards", () => {
     expect(
       parseBoards({
         boards: [
-          { id: "b-1", owner: "a1", name: "x", pins: 3, queued: 1, pending: 0, unseen: 2, updatedAt: "…" },
+          { id: "b-1", owner: "a1", name: "x", pins: 3, queued: 1, unseen: 2, updatedAt: "…" },
           { id: "b-2", owner: "", pins: 0, queued: 0, unseen: 0 },
           { owner: "a3" },
           null,
         ],
       }),
     ).toEqual([
-      { id: "b-1", owner: "a1", name: "x", pins: 3, queued: 1, pending: 0, unseen: 2 },
+      { id: "b-1", owner: "a1", name: "x", pins: 3, queued: 1, unseen: 2 },
       { id: "b-2", pins: 0, queued: 0 },
     ]);
     expect(parseBoards({})).toEqual([]);

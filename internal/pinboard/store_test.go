@@ -96,7 +96,7 @@ func TestQueueAndFlush(t *testing.T) {
 		t.Fatalf("list: %+v", l)
 	}
 
-	text, answers, _, err := s.Flush(board)
+	text, answers, err := s.Flush(board)
 	ok(t, err)
 	if len(answers) != 2 || answers[0].Pin != p1 || answers[0].Label != "A" || answers[1].Pin != p3 {
 		t.Fatalf("answers: %+v", answers)
@@ -114,7 +114,7 @@ func TestQueueAndFlush(t *testing.T) {
 	if b.FlushedAt == nil {
 		t.Fatal("flush time not recorded")
 	}
-	text, answers, _, err = s.Flush(board)
+	text, answers, err = s.Flush(board)
 	ok(t, err)
 	if text != "" || len(answers) != 0 {
 		t.Fatalf("second flush should be empty: %q %v", text, answers)
@@ -163,10 +163,10 @@ func TestReadAndTake(t *testing.T) {
 		t.Fatal("an answer is taken once")
 	}
 	// Go after an agent take: nothing the agent took can come back
-	if _, answers, _, _ := s.Flush(board); len(answers) != 0 {
+	if _, answers, _ := s.Flush(board); len(answers) != 0 {
 		t.Fatal("queue should be empty")
 	}
-	if n := must(s.Unflush(board, []AnswerOut{{Pin: p3, Action: "answer", Choice: "a", Revision: 1}}, nil)); n != 0 {
+	if n := must(s.Unflush(board, []AnswerOut{{Pin: p3, Action: "answer", Choice: "a", Revision: 1}})); n != 0 {
 		t.Fatal("no requeuing of what an agent took")
 	}
 }
@@ -178,7 +178,7 @@ func TestFlushTextMarksStaleAndSource(t *testing.T) {
 	}, {
 		Pin: "p7", Kind: KindHTML, Summary: "Pick", Action: "answer", Revision: 1, PinRevision: 1,
 		Value: json.RawMessage(`[ "x" ]`),
-	}}, nil)
+	}})
 	for _, want := range []string{
 		`p6 question "Keep?" (relayed from w1, Worker): answer`,
 		"> Keep,\n> but grey\n(answered against revision 1, now 2)\n",
@@ -194,7 +194,7 @@ func TestRephraseWithDraft(t *testing.T) {
 	s, _ := open(t)
 	board, p := pin(t, s, me, KindDecision, decision("Unclear question"))
 	ok(t, s.PutAnswer(board, p, Reply{Action: "rephrase", Text: "What would v1 lose?"}))
-	_, answers, _, err := s.Flush(board)
+	_, answers, err := s.Flush(board)
 	ok(t, err)
 	if len(answers) != 1 || answers[0].Action != "rephrase" || answers[0].Text != "What would v1 lose?" {
 		t.Fatalf("answers: %+v", answers)
@@ -240,7 +240,7 @@ func TestQueuedAnswerSurvivesUpdate(t *testing.T) {
 	if !stale {
 		t.Fatal("queued answer under an update is stale")
 	}
-	text, _, _, err := s.Flush(board)
+	text, _, err := s.Flush(board)
 	ok(t, err)
 	if !strings.Contains(text, "(answered against revision 1, now 2)") {
 		t.Fatalf("flush text:\n%s", text)
@@ -277,7 +277,7 @@ func TestLeakRules(t *testing.T) {
 	refused(t, s.PutAnswer(board, leak, Reply{Action: "dismiss"}), "acknowledge")
 
 	ok(t, s.PutAnswer(board, leak, Reply{Action: "acknowledge", Text: "rotated"}))
-	_, _, _, err = s.Flush(board)
+	_, _, err = s.Flush(board)
 	ok(t, err)
 	if got := pinIDs(must(s.Get(board))); len(got) != 1 || got[0] != other {
 		t.Fatalf("acknowledged leak should leave: %v", got)
@@ -382,7 +382,7 @@ func TestPersistenceAcrossRestart(t *testing.T) {
 	if p3 != "p3" {
 		t.Fatalf("pin counter lost: %s", p3)
 	}
-	text, _, _, err := s2.Flush(board)
+	text, _, err := s2.Flush(board)
 	ok(t, err)
 	if !strings.Contains(text, "Option: A") {
 		t.Fatalf("queue lost: %q", text)
@@ -401,9 +401,9 @@ func TestUnflush(t *testing.T) {
 	_, p3 := pin(t, s, me, KindDecision, decision("Three"))
 	ok(t, s.PutAnswer(board, p1, Reply{Action: "answer", Choice: "a"}))
 	ok(t, s.PutAnswer(board, p2, Reply{Action: "rephrase", Text: "clearer"}))
-	_, answers, _, err := s.Flush(board)
+	_, answers, err := s.Flush(board)
 	ok(t, err)
-	n := must(s.Unflush(board, answers, nil))
+	n := must(s.Unflush(board, answers))
 	if n != 2 {
 		t.Fatalf("restored %d", n)
 	}
@@ -414,7 +414,7 @@ func TestUnflush(t *testing.T) {
 	if b.Pins[0].Answer == nil || b.Pins[1].Answer == nil || b.Pins[1].Rephrase != nil {
 		t.Fatalf("answers should be queued again: %+v %+v", b.Pins[0], b.Pins[1])
 	}
-	if n := must(s.Unflush(board, answers, nil)); n != 0 {
+	if n := must(s.Unflush(board, answers)); n != 0 {
 		t.Fatal("a pin with an answer keeps it")
 	}
 }
@@ -478,7 +478,7 @@ func TestImageAttachment(t *testing.T) {
 	refused(t, err, "PNG, JPEG, WebP or GIF")
 
 	ok(t, s.PutAnswer(board, p, Reply{Action: "approve"}))
-	_, _, _, err = s.Flush(board)
+	_, _, err = s.Flush(board)
 	ok(t, err)
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal("image should stay while the flush can be undone")
@@ -514,7 +514,7 @@ func TestMultipleChoices(t *testing.T) {
 	}
 
 	ok(t, s.PutAnswer(board, multi, Reply{Action: "answer", Choices: []string{"a", "b"}, Text: "and lint"}))
-	text, answers, _, err := s.Flush(board)
+	text, answers, err := s.Flush(board)
 	ok(t, err)
 	if len(answers) != 1 || len(answers[0].Labels) != 2 || answers[0].Labels[1] != "B" || answers[0].Choices[0] != "a" {
 		t.Fatalf("answers: %+v", answers)
@@ -630,7 +630,7 @@ func TestLargeThreshold(t *testing.T) {
 	}
 }
 
-func TestLargeAnswerAnnouncedOnce(t *testing.T) {
+func TestLargeAnswerSavedAtFlush(t *testing.T) {
 	s, dir := open(t)
 	board, p1 := pin(t, s, me, KindTask, Content{Summary: "Run the tests", Command: "go test", Paste: true})
 	_, p2 := pin(t, s, me, KindDecision, decision("Small"))
@@ -638,76 +638,59 @@ func TestLargeAnswerAnnouncedOnce(t *testing.T) {
 	ok(t, s.PutAnswer(board, p1, Reply{Action: "done", Output: big}))
 	ok(t, s.PutAnswer(board, p2, Reply{Action: "answer", Choice: "a"}))
 
-	text, answers, announced, err := s.Flush(board)
+	text, answers, err := s.Flush(board)
 	ok(t, err)
-	if len(answers) != 1 || answers[0].Pin != p2 || len(announced) != 1 || announced[0].Pin != p1 {
-		t.Fatalf("answers %+v, announced %+v", answers, announced)
+	path := filepath.Join(dir, "answers", board, "p1-r1.txt")
+	data, err := os.ReadFile(path)
+	ok(t, err)
+	if string(data) != "Output:\n"+big {
+		t.Fatalf("file:\n%s", data)
+	}
+	if len(answers) != 2 || answers[0].File != path || answers[0].Output != "" || answers[0].Size != len(data) {
+		t.Fatalf("answers %+v", answers)
 	}
 	want := "Pinboard answers (2), board " + board + ":\n\n" +
-		`p1 task "Run the tests": done, 3.0 kB of output; take it with board_take (pins: ["p1"]), which saves it to a file` + "\n\n" +
+		`p1 task "Run the tests": done, 3.0 kB of output in ` + path + "\n\n" +
 		"p2 decision \"Small\": answer\nOption: A\n"
 	if text != want {
 		t.Fatalf("flush text:\n%s\nwant:\n%s", text, want)
 	}
-	if l := s.List(); l[0].Queued != 1 || l[0].Pending != 0 {
-		t.Fatalf("the announced answer stays queued, with nothing pending: %+v", l)
-	}
-	if text, answers, announced, _ = s.Flush(board); text != "" || len(answers)+len(announced) != 0 {
-		t.Fatalf("announced once: %q", text)
-	}
-
-	// a failed send puts the announcement back
-	_, p3 := pin(t, s, me, KindDecision, decision("Long answer"))
-	ok(t, s.PutAnswer(board, p3, Reply{Action: "answer", Text: strings.Repeat("why ", 600)}))
-	text, _, announced, _ = s.Flush(board)
-	if len(announced) != 1 || !strings.Contains(text, `p3 decision "Long answer": answer, 2.4 kB of text;`) {
-		t.Fatalf("flush text: %s", text)
-	}
-	if n := must(s.Unflush(board, nil, []string{p3})); n != 1 || s.List()[0].Pending != 1 {
-		t.Fatalf("unflush of an announcement: %d", n)
-	}
-	if _, _, announced, _ = s.Flush(board); len(announced) != 1 {
-		t.Fatal("announced again after unflush")
-	}
-
-	// taken back, the answer is retracted; queued again, it is announced again
-	ok(t, s.DeleteAnswer(board, p1))
-	if l := s.List(); l[0].Queued != 1 {
-		t.Fatalf("taken back: %+v", l)
-	}
-	ok(t, s.PutAnswer(board, p1, Reply{Action: "done", Output: big + "more\n", Announced: true}))
-	if _, _, announced, _ = s.Flush(board); len(announced) != 1 || announced[0].Pin != p1 {
-		t.Fatalf("a changed answer is announced again: %+v", announced)
-	}
-
-	// board_take saves it to a file and hands over path, size and head
-	tk := must(s.Take(me, []string{p1}, 0, false))
-	a := tk.Answers[0]
-	path := filepath.Join(dir, "answers", board, "p1-r1.txt")
-	data, err := os.ReadFile(path)
-	ok(t, err)
-	if a.File != path || a.Output != "" || a.Size != len(data) || a.Head != "Output:\n"+strings.Repeat("line of output\n", 7)[:len("line of output\n")*7-1] {
-		t.Fatalf("take: %+v", a)
-	}
-	if string(data) != "Output:\n"+big+"more\n" {
-		t.Fatalf("file:\n%s", data)
+	if l := s.List(); l[0].Queued != 0 || l[0].Pins != 0 {
+		t.Fatalf("a delivered large answer leaves the board: %+v", l)
 	}
 	r := must(s.Read(me))
 	if len(r.Files) != 1 || r.Files[0] != (AnswerFile{Pin: p1, Revision: 1, Path: path, Size: int64(len(data))}) {
 		t.Fatalf("read files: %+v", r.Files)
 	}
-	ok(t, os.Remove(path))
-	if r = must(s.Read(me)); r.Files != nil {
-		t.Fatalf("board_read lists only files on disk: %+v", r.Files)
-	}
 
-	// inline hands it over in full and writes nothing
-	tk = must(s.Take(me, []string{p3}, 0, true))
-	if tk.Answers[0].File != "" || len(tk.Answers[0].Text) != 2400 {
-		t.Fatalf("inline: %+v", tk.Answers[0])
+	// a failed send puts the answer back in full and deletes the file
+	if n := must(s.Unflush(board, answers)); n != 2 {
+		t.Fatalf("unflush: %d", n)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("the file stays after unflush: %v", err)
+	}
+	tk := must(s.Take(me, []string{p1}, 0, true))
+	if len(tk.Answers) != 1 || tk.Answers[0].Output != big || tk.Answers[0].File != "" {
+		t.Fatalf("put back in full: %+v", tk.Answers)
 	}
 	if r = must(s.Read(me)); r.Files != nil {
 		t.Fatalf("inline writes no file: %+v", r.Files)
+	}
+
+	// board_take saves a large answer it takes to a file and hands over path, size and head
+	_, p3 := pin(t, s, me, KindDecision, decision("Long answer"))
+	ok(t, s.PutAnswer(board, p3, Reply{Action: "answer", Text: strings.Repeat("line of text\n", 200)}))
+	a := must(s.Take(me, []string{p3}, 0, false)).Answers[0]
+	path = filepath.Join(dir, "answers", board, p3+"-r1.txt")
+	data, err = os.ReadFile(path)
+	ok(t, err)
+	if a.File != path || a.Text != "" || a.Size != len(data) || a.Head != "Text:\n"+strings.Repeat("line of text\n", 7)[:len("line of text\n")*7-1] {
+		t.Fatalf("take: %+v", a)
+	}
+	ok(t, os.Remove(path))
+	if r = must(s.Read(me)); r.Files != nil {
+		t.Fatalf("board_read lists only files on disk: %+v", r.Files)
 	}
 }
 

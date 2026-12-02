@@ -25,8 +25,9 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 /**
  * Sends the queue of a board to its owner (contract sections 4 and 9): reads the owner, takes the queue out with
- * `POST /api/boards/{board}/flush` and sends the flush text as one message; large answers stay queued and the text
- * announces them. When the send fails, the answers and announcements go back with `POST /api/boards/{board}/unflush`. A board without an owner, or whose owner `ready` turns down (it started a
+ * `POST /api/boards/{board}/flush` and sends the flush text as one message; the core saves large answers to files and
+ * the text names each in one line with its path. When the send fails, the answers go back with
+ * `POST /api/boards/{board}/unflush`. A board without an owner, or whose owner `ready` turns down (it started a
  * turn in the meantime), is not flushed. Never throws: what came of it is in the result.
  */
 export async function deliverBoard(
@@ -52,19 +53,16 @@ export async function deliverBoard(
 
   let text: string;
   let answers: unknown[];
-  let announced: unknown[];
   try {
     const res = await fetchImpl(path("/flush"), { method: "POST", headers: json, body: "{}" });
     if (!res.ok) throw new Error(`flush: ${res.status} ${await errorOf(res)}`);
-    const body = (await res.json()) as { text?: unknown; answers?: unknown; announced?: unknown };
+    const body = (await res.json()) as { text?: unknown; answers?: unknown };
     text = typeof body.text === "string" ? body.text : "";
     answers = Array.isArray(body.answers) ? body.answers : [];
-    announced = Array.isArray(body.announced) ? body.announced : [];
   } catch (error) {
     return { ok: false, count: 0, message: message(error) };
   }
-  // a message with only announcements of large answers goes out too
-  const count = answers.length + announced.length;
+  const count = answers.length;
   if (count === 0 || !text) return { ok: true, count: 0, message: "Nothing was queued." };
 
   try {
@@ -76,7 +74,7 @@ export async function deliverBoard(
       const res = await fetchImpl(path("/unflush"), {
         method: "POST",
         headers: json,
-        body: JSON.stringify({ answers, announced }),
+        body: JSON.stringify({ answers }),
       });
       if (!res.ok) throw new Error(`${res.status} ${await errorOf(res)}`);
       const restored = ((await res.json()) as { restored?: unknown }).restored;
@@ -215,8 +213,7 @@ export class Delivery {
   private check(): void {
     if (this.stopped) return;
     for (const b of this.boards) {
-      // announced large answers stay queued until the agent takes them: only pending ones need a send
-      if (!b.owner || (b.pending ?? b.queued) === 0) continue;
+      if (!b.owner || b.queued === 0) continue;
       if (this.inFlight.has(b.id) || this.failed.has(b.id) || !this.ready(b.owner)) continue;
       const wait = this.quietUntil(b) - this.now();
       if (wait > 0) {

@@ -5,19 +5,18 @@ import (
 	"strings"
 )
 
-// FlushText is the message the bridge sends the agent with the queued answers (contracts section 4): the answers in
-// full, then one line for each large answer it announces
-func FlushText(board string, answers, announced []AnswerOut) string {
+// FlushText is the message the bridge sends the agent with the queued answers (contracts section 4): each answer in
+// full, or for a large answer saved to a file one line with its path and size
+func FlushText(board string, answers []AnswerOut) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Pinboard answers (%d), board %s:\n", len(answers)+len(announced), board)
-	for _, a := range announced {
-		b.WriteString("\n")
-		lead(&b, a)
-		notice(&b, a)
-	}
+	fmt.Fprintf(&b, "Pinboard answers (%d), board %s:\n", len(answers), board)
 	for _, a := range answers {
 		b.WriteString("\n")
 		lead(&b, a)
+		if a.File != "" {
+			fmt.Fprintf(&b, ": %s, %s of %s in %s\n", a.Action, sizeText(a.Size), a.holds, a.File)
+			continue
+		}
 		fmt.Fprintf(&b, ": %s\n", a.Action)
 		if a.Choice != "" {
 			label := a.Label

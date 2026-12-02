@@ -300,23 +300,30 @@ func TestMCPEndToEnd(t *testing.T) {
 	}
 	do(t, "POST", ts.URL+"/api/boards/"+board+"/flush", "", "")
 
-	// a large answer: announced by the flush, put back by unflush, saved to a file by board_take unless inline
+	// a large answer: saved to a file by the flush, put back in full by unflush, saved by board_take unless inline
 	out, _ = tool(t, ts, "ag", "pin_task", map[string]any{"summary": "Run the tests", "command": "go test", "paste": true})
 	pin = out["pin"].(string)
 	big, _ := json.Marshal(map[string]any{"action": "done", "output": strings.Repeat("x", 2001)})
 	do(t, "PUT", ts.URL+"/api/boards/"+board+"/pins/"+pin+"/answer", "", string(big))
 	var large struct {
-		Text      string            `json:"text"`
-		Answers   []json.RawMessage `json:"answers"`
-		Announced []string          `json:"announced"`
+		Text    string `json:"text"`
+		Answers []struct {
+			File string `json:"file"`
+		} `json:"answers"`
 	}
 	_, body = do(t, "POST", ts.URL+"/api/boards/"+board+"/flush", "", "")
 	json.Unmarshal([]byte(body), &large)
-	if len(large.Answers) != 0 || len(large.Announced) != 1 || large.Announced[0] != pin || !strings.Contains(large.Text, "2.0 kB of output; take it with board_take") {
+	if len(large.Answers) != 1 || large.Answers[0].File == "" || !strings.Contains(large.Text, "2.0 kB of output in "+large.Answers[0].File) {
 		t.Fatalf("flush of a large answer: %s", body)
 	}
-	if _, body = do(t, "POST", ts.URL+"/api/boards/"+board+"/unflush", "", `{"answers":[],"announced":["`+pin+`"]}`); body != "{\"restored\":1}\n" {
-		t.Fatalf("unflush of an announcement: %s", body)
+	var raw map[string]json.RawMessage
+	json.Unmarshal([]byte(body), &raw)
+	unflush, _ = json.Marshal(map[string]any{"answers": raw["answers"]})
+	if _, body = do(t, "POST", ts.URL+"/api/boards/"+board+"/unflush", "", string(unflush)); body != "{\"restored\":1}\n" {
+		t.Fatalf("unflush of a large answer: %s", body)
+	}
+	if _, err := os.Stat(large.Answers[0].File); !os.IsNotExist(err) {
+		t.Fatalf("the file stays after unflush: %v", err)
 	}
 	out, _ = tool(t, ts, "ag", "board_take", map[string]any{"inline": true})
 	if a := out["answers"].([]any)[0].(map[string]any); len(a["output"].(string)) != 2001 || a["file"] != nil {
