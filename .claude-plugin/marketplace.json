@@ -6,7 +6,13 @@
   "plugins": [
     {
       "name": "agent-pinboard",
-      "source": "./claude-desktop",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/andsens/agent-pinboard",
+        "path": "claude-desktop",
+        "ref": "v0.1.0",
+        "sha": "259c9e49950d458fc47a0c7f3c56df8059972859"
+      },
       "description": "A board where agents pin what needs the user: starts the core, gives each session its pinboard tools, delivers queued answers when idle"
     }
   ]
