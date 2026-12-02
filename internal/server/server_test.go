@@ -373,3 +373,21 @@ func TestViewNoCache(t *testing.T) {
 		t.Fatalf("Cache-Control = %q, want no-cache", got)
 	}
 }
+
+// index.html points at the files of the build with their modification time, so an older cached copy is skipped.
+func TestIndexVersionsAssets(t *testing.T) {
+	store, err := pinboard.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	web := t.TempDir()
+	os.WriteFile(web+"/index.html", []byte(`<link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script>`), 0o644)
+	os.WriteFile(web+"/app.js", []byte("x"), 0o644)
+	os.WriteFile(web+"/style.css", []byte("x"), 0o644)
+	ts := httptest.NewServer(New(store, web))
+	t.Cleanup(ts.Close)
+	_, body := do(t, "GET", ts.URL+"/", "", "")
+	if !strings.Contains(body, `src="app.js?v=`) || !strings.Contains(body, `href="style.css?v=`) {
+		t.Fatalf("index.html without versioned assets: %s", body)
+	}
+}

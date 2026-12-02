@@ -10,6 +10,8 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -248,7 +250,34 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request) {
 	// The view changes under the same file names on every build (dev mode rebuilds it in place), so the browser
 	// revalidates each file instead of keeping a copy it guesses is still fresh from Last-Modified.
 	w.Header().Set("Cache-Control", "no-cache")
+	if r.URL.Path == "/" || r.URL.Path == "/index.html" {
+		s.index(w, r)
+		return
+	}
 	http.FileServer(http.Dir(s.web)).ServeHTTP(w, r)
+}
+
+// assetRef matches the references of index.html to the files of the build.
+var assetRef = regexp.MustCompile(`(src|href)="(app\.js|style\.css)"`)
+
+// index serves index.html with each reference to app.js and style.css carrying the modification time of that file,
+// so a browser that still holds an older copy under the plain name (from before no-cache) fetches the new one.
+func (s *Server) index(w http.ResponseWriter, r *http.Request) {
+	page, err := os.ReadFile(filepath.Join(s.web, "index.html"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	page = assetRef.ReplaceAllFunc(page, func(m []byte) []byte {
+		sub := assetRef.FindSubmatch(m)
+		info, err := os.Stat(filepath.Join(s.web, string(sub[2])))
+		if err != nil {
+			return m
+		}
+		return []byte(fmt.Sprintf(`%s="%s?v=%d"`, sub[1], sub[2], info.ModTime().UnixNano()))
+	})
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write(page)
 }
 
 // hub fans board changes out to the clients of GET /api/events
