@@ -7,9 +7,10 @@
 - **shared board rules** (`shared/board/`): what each pin kind lets the user do, what counts as queued, and the labels
   a board shows, as TypeScript without a UI. The Paseo plugin keeps a copy in `paseo/shared/board/` (`npm run sync`
   in `paseo/`), and a test there fails while the copy is behind.
-- **Paseo bridge** (`paseo/`): starts the core, opens the board from a composer pill and sends the queued answers to
+- **Paseo bridge** (`paseo/`): starts a core of its own, opens the board from a composer pill and sends the queued answers to
   the agent once it is idle.
-- **Claude Code bridge** (`claude-code/`): the same for Claude Code sessions, as a plugin: starts the core, gives
+- **Claude Code bridge** (`claude-code/`): the same for Claude Code sessions, as a plugin: starts a core of its own, in `claude-code/` of the
+  state directory, gives
   each session the pinboard tools under its own session ID, sends the queued answers once the session is idle, and
   draws the board in a pane beside the chat, opened from a band above the prompt.
 
@@ -20,9 +21,12 @@ The interfaces between them are in [contracts.md](contracts.md), with a fixture 
 
 ```sh
 go build -o pinboard .
-./pinboard serve        # prints: listening http://127.0.0.1:<port>
+./pinboard serve --state "$(mktemp -d)"   # prints: listening http://127.0.0.1:<port>
 go test ./... && go vet ./...
 ```
+
+One core serves a state directory at a time, so a bare `./pinboard serve` fails while the core of the Paseo plugin
+runs: it would take the same default state directory. `./pinboard stop --state <dir>` ends a core.
 
 ## Paseo bridge
 
@@ -41,7 +45,12 @@ One hooks module in `claude-code/` (details in [claude-code/README.md](../claude
 ```sh
 claude --plugin-dir claude-code
 claude plugin validate claude-code
+claude plugin test claude-code
 ```
+
+From a checkout the plugin starts `pinboard` from the PATH, or the binary of the setting Binary. Point Binary at
+the core built from the same checkout: the plugin finds its core through `core.json` and `GET /api/health`, which a
+core of 0.2.x lacks, and it doesn't start a binary that knows no `--version`.
 
 ## Nix
 

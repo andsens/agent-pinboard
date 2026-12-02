@@ -12,16 +12,28 @@ The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, it
 | `hooks/core.ts` | Finds the core, and downloads the core of a release into the cache |
 | `types/index.d.ts` | The plugin state the band and the pane read: the board of the session, what the pane unfolded |
 | `tests/pane.test.tsx` | The pane against a mocked core: `claude plugin test claude-code` |
-| `tests/bridge.test.ts` | Delivery, the session ID, the system-prompt section and the setting Port against a mocked engine, in the same run |
+| `tests/bridge.test.ts` | Delivery, the session ID and the system-prompt section against a mocked engine, in the same run |
 | `tests/core.test.ts` | Finding and downloading the core against a mocked engine, in the same run |
+| `tests/flow.test.ts` | How the plugin comes by its core (`core.json`, the probe, a start, the setting Port, a replace, standing down inside Paseo), in the same run |
 | `skills/pinboard/SKILL.md` | The server instructions as a skill, verbatim (`internal/server/server_test.go` checks), for sessions without the system-prompt section |
 
 What it does:
 
-- **Core**: at session start, when nothing answers on `127.0.0.1:48790` (setting Port, from 1 to 65535: `0`, a free
-  port in the Paseo bridge, is refused with a toast and 48790 used), it starts `pinboard serve
-  --listen 127.0.0.1:<port> --detach`. The core detaches itself (a session of its own; on Windows, no console), so it
-  outlives the session and other sessions share it, with its output in `core.log` in its state directory. The binary is
+- **Core**: the plugin has a core of its own, apart from the core of the Paseo plugin, in the state directory
+  `claude-code` inside that of pinboard (State, below). At session start it reads `core.json` there and asks the core
+  that file names for `GET /api/health`, with 2 seconds to answer. A core that answers for that directory is used.
+  When none does, the plugin starts `pinboard serve --listen 127.0.0.1:<port> --state <dir> --detach`, on port 48791
+  unless the setting Port names another; `0` is a free port, where the core takes the port of the last core first,
+  and a value that is no port from 0 to 65535 gets a toast and 48791. A core that runs keeps its port: a changed
+  setting applies the next time a core starts. When another program holds the port, the core doesn't start and a
+  toast says so, naming the port and the setting. The core detaches itself (a session of its own; on Windows, no
+  console), so it outlives the session and the other Claude Code sessions use it too, with its output in `core.log`
+  in its state directory. A core strictly older than the one the plugin would start is asked to exit
+  (`POST /api/exit`) and replaced, at most every 30 seconds; a core of the same or a newer version, or of a version
+  that can't be compared, is used as it is. The versions compare as semver: that of the running core from its health
+  answer, the wanted one the release of the plugin, or what `<binary> --version` prints with Binary set or in a
+  checkout. `PINBOARD_URL` in the environment of the session names the core in use to scripts
+  (`docs/contracts.md`, section 6). The binary is
   the setting Binary when set (the Nix package sets it to its own core). Else, in a copy from a release, which has
   the version in `.claude-plugin/plugin.json`, the core of that release (`v<version>`): on first start the plugin
   fetches `SHA256SUMS` and `pinboard-<os>-<arch>.tar.gz` from the GitHub release, checks the sum, unpacks the
@@ -29,7 +41,11 @@ What it does:
   `$XDG_CACHE_HOME/pinboard/cores/<tag>/<os>-<arch>/bin/pinboard[.exe]` (`~/.cache` without it, `~/Library/Caches`
   on macOS, `%LOCALAPPDATA%` on Windows), the cache the Paseo plugin uses too; later starts take it from there. A
   failed download says why in a toast, with the setting Binary as the way out, and the next start tries again. Else,
-  in a checkout, which has no version, `pinboard` on the PATH; a checkout never downloads. A core that stops answering for 5 seconds is started again, at most every 30 seconds.
+  in a checkout, which has no version, `pinboard` on the PATH; a checkout never downloads. A core that stops answering for 5 seconds is looked for again through `core.json`, and started again when none answers, at most every 30 seconds.
+- **Inside Paseo**: in a session that is a Paseo agent with a board from the Paseo plugin, the plugin stands down: no
+  core, no tools, no delivery, no `/pinboard-pane` and no system-prompt section. It takes that from the environment at
+  session start: `PASEO_AGENT_ID` is set, and `PINBOARD_URL` is set to another URL than the one in the `core.json`
+  of this plugin. A Paseo agent without `PINBOARD_URL` gets its board from this plugin.
 - **Tools**: in place of an MCP server entry, the plugin reads `initialize` and `tools/list` from
   `<core>/mcp?agent=<session ID>` and registers each tool as `mcp__pinboard__<tool>`, answering the calls by
   forwarding them to the core with the same address, with only the properties of the input schema of the tool (the
@@ -122,26 +138,45 @@ For main as it is, or to work on the plugin. Clone the repository and name its `
 git clone https://github.com/andsens/pinboard
 ```
 
-A checkout downloads no core: the plugin starts `pinboard` from the PATH, or the one the setting Binary names. Build it
+A checkout downloads no core: the plugin starts `pinboard` from the PATH, or the one the setting Binary names, which
+has to be a core of this version or later: one of 0.2.x, which knows no `--version` and writes no `core.json`, is
+not started, and a toast says so once. Build it
 with `nix build .#pinboard` in the checkout, or with `go build` (`CGO_ENABLED=0` on NixOS). A session in a terminal
 reloads the module after every save; the desktop app's sessions do so with `CLAUDE_CODE_PLUGIN_DIR_WATCH=1` set the same
 way as `CLAUDE_CODE_PLUGIN_DIRS`.
 
 ## Stopping and uninstalling
 
-The core keeps running after the last session ends. It has no stop command and writes no PID file, so stop it by
-name: `pkill -x pinboard` on Linux and macOS, `taskkill /IM pinboard.exe /F` on Windows. That also stops a core the
-Paseo plugin started. Nothing is lost: boards and queued answers are on disk, and the next core reads them. While a
+The core keeps running after the last session ends. Stop it with `pinboard stop --state <state directory>`, with
+the state directory below: the core answers the requests it has and exits. A marketplace install has no `pinboard`
+on the PATH; its binary is in the cache, `pinboard/cores/<tag>/<os>-<arch>/bin/pinboard[.exe]` in the cache directory
+named under Core above. Without a binary, end the process whose `pid` is in `core.json` of the state directory.
+Nothing is lost: boards and queued answers are on disk, and the next core reads them. While a
 session with the plugin is open, the plugin starts the core again within 30 seconds, so close those sessions or
 uninstall first.
+
+### Updating from 0.2.x
+
+Up to 0.2.x both plugins shared one core on port 48790, with the boards of both in the state directory of pinboard.
+The core of this plugin now listens on 48791.
+The boards of Claude Code sessions stay there and are not moved, so a session starts without its earlier board and
+the pins on it. To keep the old boards, copy `boards/` of the state directory of pinboard into
+`claude-code/boards/` while no core runs.
+
+A core of 0.2.x that still runs is not replaced, and has no stop command: stop it by name, with `pkill -x pinboard`
+on Linux and macOS or `taskkill /IM pinboard.exe /F` on Windows, which stops every core, those of this version too. While it runs it also holds
+the port of the Paseo plugin. The plugin says so once in a toast, when it starts its first core and finds the old one on port 48790.
+
+### Uninstalling
 
 To uninstall, run `claude plugin uninstall pinboard@pinboard`, then `claude plugin marketplace remove pinboard` to
 drop the marketplace, and stop the core. These files stay until deleted by hand:
 
-- **State**: `$XDG_STATE_HOME/pinboard`, or `~/.local/state/pinboard` without that variable;
-  `~/Library/Application Support/pinboard` on macOS and `%LOCALAPPDATA%\pinboard` on Windows. It holds `boards/` (one JSON file per board, image attachments
-  in a folder per board), `answers/` (large answers saved as files) and `core.log`, the output of the core, which
-  only grows.
+- **State**: `$XDG_STATE_HOME/pinboard/claude-code`, or `~/.local/state/pinboard/claude-code` without that variable;
+  `~/Library/Application Support/pinboard/claude-code` on macOS and `%LOCALAPPDATA%\pinboard\claude-code` on Windows. It holds `boards/` (one JSON file per board, image attachments
+  in a folder per board), `answers/` (large answers saved as files), `core.json` (the address, process ID and version
+  of the core), `lock` and `core.log`, the output of the core, which only grows. The folder above it is the state
+  directory of the core of the Paseo plugin.
 - **Cached cores**: `pinboard/cores/` in the cache directory named under Core above, one folder per release. The
   Paseo plugin uses the same cache.
 

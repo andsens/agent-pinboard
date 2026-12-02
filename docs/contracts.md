@@ -7,7 +7,8 @@ fixture, without waiting for another part. A change here is a change for every p
 
 - **core** (Go, module `github.com/andsens/pinboard`, binary `pinboard`): keeps the boards on disk,
   serves an HTTP API, and serves the MCP server agents pin through. It serves no page of its own.
-- **host bridge** (`paseo/` for Paseo, `claude-code/` for Claude Code): starts the core, draws the board natively
+- **host bridge** (`paseo/` for Paseo, `claude-code/` for Claude Code): starts a core of its own, with a state
+  directory of its own (section 3), draws the board natively
   (the Paseo board panel, the Claude Code pane), gives agents the MCP server, and sends queued answers to the agent
   once it is idle (section 7).
 - **shared board rules** (`shared/board/`): what each kind lets the user do, what counts as queued, and the labels a
@@ -170,7 +171,10 @@ sit in `answers/<board>/` in the state directory (section 4).
 
 One core serves a state directory at a time: a core holds the file `lock` there until its process ends (an advisory
 lock on the file on Linux and macOS, the file opened without sharing on Windows), and writes `core.json` there before
-it prints `listening` (section 6).
+it prints `listening` (section 6). The Paseo bridge keeps its core in the state directory above. The Claude Code
+bridge keeps its core in the subdirectory `claude-code` there, a state directory of its own with its own `boards/`,
+`answers/`, `lock`, `core.json` and `core.log`; a core reads no folder of its directory but `boards/` and `answers/`,
+so neither core sees the boards of the other.
 
 Boards stay until one is deleted with `DELETE /api/boards/{board}`; no board offers that now, so it takes a call to the
 API by hand. Deleting a board that way deletes its answer files too.
@@ -234,7 +238,8 @@ p16 task "Run the tests": done, 12.4 kB of output in ~/.local/state/pinboard/ans
 
 that is `<pin id> <kind> "<summary>"` (with the relayed note as above), then `: <action>, <size> of <fields> in
 <path>`. The size is that of the file (`640 B`, `12.4 kB`), the fields those of `text` and `output` the answer
-has (`text and output`). The answers of the flush carry `file`, `size` and `head` in place of `text` and `output`. When the write fails the answer goes in full.
+has (`text and output`). The path lies in the state directory of the core that serves the board, so for a session
+of Claude Code under `…/pinboard/claude-code/answers/`. The answers of the flush carry `file`, `size` and `head` in place of `text` and `output`. When the write fails the answer goes in full.
 
 When the send fails, `unflush` puts the answer back from the pins the flush kept, in full, and deletes its file.
 
@@ -348,7 +353,7 @@ port otherwise. It prints
 `listening <url>` as the first line on stdout, so a bridge that starts it can read the URL. Command line:
 `pinboard serve [--listen <addr>] [--state <dir>] [--detach]`, `--state` replacing the state directory of section 3;
 `pinboard stop [--state <dir>]`, which posts `/api/exit` without a body to the core that serves the directory by
-`core.json`, prints what it stopped and exits 0, or exits 1 with `no core serves <dir>`; `pinboard --version`, which prints the version of the
+`core.json`, prints what it stopped and exits 0, or exits 1 with `pinboard: no core serves <dir>`; `pinboard --version`, which prints the version of the
 build. The usage text is parsed as docopt: a command line it doesn't
 allow exits 2 with the usage text on stderr, `--help` exits 0 with it on stdout.
 `--detach` runs the
@@ -360,11 +365,23 @@ again for 5 seconds on Windows too.
 A core takes the lock of the state directory (section 3) before it listens and reads the boards. While another
 process holds the lock it tries again for 5 seconds, which a core that exits needs to answer its requests, and
 exits 1 with `pinboard: <dir> is served by the core at <url> (pid <n>, version <version>)` as soon as the core of
-`core.json` answers. `core.json` in the state directory holds
+`core.json` answers, or after the 5 seconds with `pinboard: <dir> is locked by another core, which doesn't answer`.
+`core.json` in the state directory holds
 `{"url": "http://127.0.0.1:<port>", "pid": <n>, "version": "<version of the build>"}` of the core that serves the
 directory or served it last: the core writes it once it listens (a temporary file, renamed) and never removes it.
 A core serves the directory only while `GET <url>/api/health` answers `200` with the name `pinboard` and the directory
 as `state`; a reader gives that request 2 seconds. The `pid` is for messages.
+
+A session that has its board from a bridge carries `PINBOARD_URL` in its environment, set by that bridge: the base
+URL of the core without a trailing slash, `http://127.0.0.1:<port>` for a core the bridge started.
+`GET $PINBOARD_URL/api/health` answers `200` with `{"name": "pinboard", …}` while that core runs, so a script takes
+the session to have a board when the variable is set and that request succeeds. A process the session starts inherits
+the variable. The port is the default of the host (48790 for Paseo, 48791 for Claude Code) unless the settings of
+the plugin name another, so a script reads the variable and assumes no port. When the URL changes, the bridge sets
+the variable anew: the Claude Code bridge at session start and whenever it finds its core at another URL, for the
+commands started after that (a session managed by an organisation may refuse the variable); the Paseo bridge when an
+agent opens, and after the plugin started again Paseo reopens each session whose value changed, before its next idle
+prompt.
 
 `GET /` and every other path outside the table below answer `404`.
 
@@ -461,21 +478,27 @@ The bridge is a Paseo plugin in `paseo/`.
 
 - **Core**: starts `pinboard serve` on the daemon machine on first use (the binary set in the plugin settings,
   else the one shipped with the plugin through Nix, else `pinboard` on `PATH`), with `--state` when the settings
-  name a directory, reads `listening <url>`, and stops it with the plugin. The core listens on a fixed port,
-  `--listen 127.0.0.1:48790` by default, the same for the packaged and the dev plugin, so the MCP URL an open agent
-  holds keeps working across restarts of the core, plugin reloads and the switch between the two. The
-  setting Port changes it; `0` lets the core pick a free port on every start. The core listens on loopback only.
+  name a directory, reads `listening <url>`, and stops it with the plugin, waiting until its process is gone. The
+  core listens on a fixed port, `--listen 127.0.0.1:48790` by default, the same for the packaged and the dev plugin,
+  so the MCP URL an open agent holds keeps working across restarts of the core, plugin reloads and the switch between
+  the two. The setting Port changes it; `0` is a free port, where the core takes the port of `core.json` first
+  (section 6). The core listens on loopback only. When another program holds the port, the core doesn't start and the
+  error says so; a start that fails on the lock of the state directory (section 6) says that another core serves it.
   The setting Core URL points the plugin at a core that runs elsewhere (a `pinboard serve` started by hand) instead:
-  API and MCP server both come from there.
+  API and MCP server both come from there, and the plugin neither starts nor stops it. Before the plugin follows such
+  a core, `GET <Core URL>/api/health` has 2 seconds to answer `200` with the name `pinboard`; else every use fails
+  with `Core URL <url> is no pinboard core`.
 - **Dev plugin**: the same `paseo/` installed from a checkout under another ID (`pinboard-dev`), with the packaged
   plugin switched off. Paseo tells a plugin neither its
   directory nor its ID, so the plugin knows it runs from a checkout because `server/packaged.ts` says so (the Nix
   package replaces that file), and finds the checkout in the daemon config (`$PASEO_HOME/config.json`): the one enabled
   directory plugin whose manifest ID is `pinboard` and whose parent holds the Go module of the core. The setting
   Checkout names it instead. The dev core runs in the checkout with `serve`, on the same state directory: the Binary setting when set, else the core built from the checkout
-  inside `nix develop`. A reload of the plugin restarts it, with the Go code as it is then.
+  inside `nix develop`. A reload of the plugin restarts it, with the Go code as it is then. One state directory
+  takes one core (section 3), so with both plugins enabled the core of the second fails to start.
 - **MCP**: in `agent.open.before` adds the MCP server `pinboard` at `<core>/mcp?agent=<agent ID>` to every
-  interactive agent on every launch, never stored with the agent.
+  interactive agent on every launch, and `PINBOARD_URL` (section 6) to its environment, neither stored with the
+  agent.
 - **Boards**: the plugin server follows `GET /api/boards` and refetches it after `event: board` and `event: boards`.
   Pills and panels go by the owners in that list, so they work whether or not a label could be written.
 - **Ownership label**: mirrors the owner of each board as the agent label `pinboard.board` with the board ID,

@@ -36,12 +36,21 @@ Everything else, such as a file path or an issue ID, goes to the clipboard with 
 call that opens a file of the host. The pill icon carries a dot while the board has a new pin or an update the user
 hasn't seen. The settings screen sits under Settings > Plugins.
 
-The plugin server starts the core on the first RPC, subscription or agent launch, on `127.0.0.1:48790` (setting
-Port; `0` for a free port on every start). Every interactive agent gets the MCP server `pinboard` at
-`<core>/mcp?agent=<agent ID>` in `agent.open.before`. The port stays the same across restarts of the core, plugin
+The plugin server starts a core of its own on the first RPC, subscription or agent launch, on `127.0.0.1:48790`
+(setting Port; `0` for a free port, where the core takes the port named in `core.json` of its state directory
+first, the one of the core before it). Every interactive agent gets the MCP server `pinboard` at
+`<core>/mcp?agent=<agent ID>` in `agent.open.before`, and the base URL of the core as `PINBOARD_URL` in its
+environment, for scripts (`docs/contracts.md`, section 6). The port stays the same across restarts of the core, plugin
 reloads and the switch to the dev plugin and back, so that URL keeps working in open agents. When another program
 holds the port, the core waits 5 seconds for it, then fails with an error naming the port, shown on the board and in
 `paseo plugin logs`.
+
+One core serves a state directory at a time. A start that finds another core on the directory fails with
+`<dir> is served by the core at <url> (pid <n>, version <version>)` and the hint "Another core serves the state
+directory: the plugin is enabled under its other ID as well (pinboard and pinboard-dev), or a core was started by
+hand. Disable that plugin or stop that core", on the board and in `paseo plugin logs`.
+`pinboard stop [--state <dir>]` stops a core started by hand. The core
+of the Claude Code plugin is not in the way: it has a state directory of its own, `claude-code/` inside this one.
 
 The pills and the panel go by the owners in the board list of the core; the label is a mirror, written with
 `paseo agent update <agent> --label pinboard.board=<board>` because the plugin SDK (0.18) can't write labels.
@@ -90,7 +99,9 @@ The first start may take a few minutes while `nix develop` fetches Go; `paseo pl
 shows how it goes.
 
 A core started by hand works too: run `./pinboard serve` in the repo root and put the URL it prints in the setting
-Core URL. The plugin then starts no core. Write the URL with an IP address or `localhost`: the core refuses a request
+Core URL. The plugin then starts no core, and follows that one once its `GET /api/health` answers as a pinboard core;
+else the board shows `Core URL <url> is no pinboard core`. While the core of the plugin still runs, the one started
+by hand needs a `--state` of its own, since one core serves a state directory. Write the URL with an IP address or `localhost`: the core refuses a request
 under any other host name, unless that name is the host of its `--listen`.
 
 ```sh
@@ -137,7 +148,8 @@ board. A checkout never downloads anything, even when a Git install is enabled b
 publishing anything: make a bare clone with a commit that sets `VERSION` on a branch `stable` as its `HEAD`, serve the
 output of `scripts/bundle-plugins.sh <out>` under `/<version>/` with `python3 -m http.server`, start
 a separate daemon with `PINBOARD_RELEASES_URL=http://127.0.0.1:<port> XDG_CACHE_HOME=<dir> paseo daemon run
---home <home>` (with `daemon.listen` and the Port setting of the plugin in `<home>` set apart from the daemon in use),
+--home <home>` (with `daemon.listen` and the State and Port settings of the plugin in `<home>` set apart from the daemon in use,
+since one core serves a state directory),
 then `paseo plugin install --home <home> file://<clone>:paseo` and start an agent.
 
 Node fetches the archive, so macOS sets no quarantine flag on the core, and the Go linker signs the darwin-arm64 core
