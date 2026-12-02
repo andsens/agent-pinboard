@@ -65,25 +65,41 @@ first pin is up, and every board is at <http://127.0.0.1:48790/>. More in
 
 ### Paseo
 
-Install the plugin from GitHub:
+Requires Paseo 0.18.0 or later. In a terminal on the machine that runs the Paseo daemon:
 
 ```sh
 paseo plugin install github:andsens/pinboard:paseo
 ```
 
-Paseo installs the newest release, from the default branch `stable`. On its first start the plugin downloads the core
-of that release for Linux, macOS or Windows on x86 or arm, so nothing else needs installing. `paseo plugin update`
-moves to the next release, and the plugin downloads its core.
+That installs the latest release. When the plugin first starts, it downloads the core for your platform (Linux, macOS
+or Windows, x86 or arm) and checks it against the checksums of the release, so there is nothing else to install.
+Restart open agents so they pick up the pinboard tools.
 
-With Nix, the flake has the plugin as a package that brings its own core:
+To update, run `paseo plugin update pinboard`. The plugin downloads the core of the new release on its next start.
+
+Using it:
+
+- Give an agent something that needs a choice. Once its first pin is up, a **Pinboard** pill appears above the
+  composer and opens the board in a panel beside the agent. The pill shows a dot while something on the board is new.
+- The panel works in every Paseo client: desktop, browser, iOS and Android.
+- Every board is also in the browser at <http://127.0.0.1:48790/> on the machine that runs the daemon.
+- Settings are under Settings > Plugins > Pinboard.
+
+When the daemon runs in a sandbox with its own network, the browser on the host can't reach `127.0.0.1` inside it.
+Grant the host access to port 48790 of the sandbox, then set Extra addresses to the sandbox address and Public URL to
+`http://<sandbox address>:48790/` (details in [paseo/README.md](paseo/README.md)).
+
+With Nix, take the plugin from the flake instead. It brings its own core and downloads nothing:
 
 ```nix
+# flake inputs
+pinboard.url = "github:andsens/pinboard";
+# Paseo plugins
 plugins.pinboard = inputs.pinboard.packages.${system}.paseo-plugin;
 ```
 
-Every agent then gets the pinboard tools, and a session that owns a board has a Pinboard pill above its composer
-that opens the board in a panel beside the agent. Requires Paseo 0.18.0 or later. Installing from a checkout and the
-settings are in [paseo/README.md](paseo/README.md).
+To work on the plugin itself, install it from a checkout as `pinboard-dev`: see Dev plugin in
+[paseo/README.md](paseo/README.md).
 
 ### Any MCP client
 
