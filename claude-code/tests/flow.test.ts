@@ -404,30 +404,30 @@ test('a core that died is started again after 5 failed polls, and not twice with
   expect(serveRuns(w).length).toBe(2)
 })
 
-test('a session of a Paseo agent that has a board from Paseo stands down', async ($, on) => {
-  const w = running('0.3.0', { env: { XDG_STATE_HOME: '/state', HOME: '/home/u', PASEO_AGENT_ID: 'agent-1', PINBOARD_URL: 'http://127.0.0.1:40500' } })
-  const clock = await start($, on, w)
-  await seconds(clock, 60)
-  expect(w.reqs).toEqual([])
-  expect(w.runs).toEqual([])
-  expect(w.tools).toEqual([])
-  expect(w.commands).toEqual([])
-  expect(w.set).toEqual([])
-  expect(w.toasts).toEqual([])
-})
+for (const [what, env] of [
+  ['without a PINBOARD_URL', {}],
+  ['with a PINBOARD_URL', { PINBOARD_URL: 'http://127.0.0.1:40500' }],
+  ['with the URL of the core.json as PINBOARD_URL', { PINBOARD_URL: A }],
+] as const) {
+  test(`a session of a Paseo agent ${what} stands down`, async ($, on) => {
+    const w = running('0.3.0', { env: { XDG_STATE_HOME: '/state', HOME: '/home/u', PASEO_AGENT_ID: 'agent-1', ...env } })
+    const clock = await start($, on, w)
+    await seconds(clock, 60)
+    expect(w.reqs).toEqual([])
+    expect(w.runs).toEqual([])
+    expect(w.tools).toEqual([])
+    expect(w.commands).toEqual([])
+    expect(w.set).toEqual([])
+    expect(w.toasts).toEqual([])
+  })
+}
 
-test('a session of a Paseo agent without a board from Paseo gets its board here', async ($, on) => {
-  const w = running('0.3.0', { env: { XDG_STATE_HOME: '/state', HOME: '/home/u', PASEO_AGENT_ID: 'agent-1' } })
-  await start($, on, w)
-  expect(w.tools).toEqual(['pin_0_3_0'])
-  expect(w.set).toEqual([`PINBOARD_URL=${A}`])
-})
-
-test('a PINBOARD_URL this plugin set itself, before a reload, is no board from Paseo', async ($, on) => {
-  const w = running('0.3.0', { env: { XDG_STATE_HOME: '/state', HOME: '/home/u', PASEO_AGENT_ID: 'agent-1', PINBOARD_URL: A } })
+test('a session outside Paseo that inherits a PINBOARD_URL gets its board here', async ($, on) => {
+  const w = running('0.3.0', { env: { XDG_STATE_HOME: '/state', HOME: '/home/u', PINBOARD_URL: 'http://127.0.0.1:40500' } })
   await start($, on, w)
   expect(w.tools).toEqual(['pin_0_3_0'])
   expect(w.commands).toEqual(['pinboard-pane'])
+  expect(w.set).toEqual([`PINBOARD_URL=${A}`])
 })
 
 test('a core from before core.json on port 48790 is pointed out once, with the command that stops it', async ($, on) => {

@@ -1021,24 +1021,12 @@ function boardPane($: EngineInterface, c: Ctx, data: Board, error: string, place
   )
 }
 
-// Inside a Paseo agent that has a board from the Paseo plugin, which says so with PINBOARD_URL, this plugin does
-// nothing: no core, tools, poll, command or prompt section. A PINBOARD_URL that names the core of this plugin is its
-// own, from before a reload.
-async function standsDown($: EngineInterface): Promise<boolean> {
-  const url = await $.env.get('PINBOARD_URL')
-  if (!(await $.env.get('PASEO_AGENT_ID')) || !url) return false
-  try {
-    return url !== (await coreUrl($, await stateHome($, (await $.session.machine()).sysname)))
-  } catch {
-    return true
-  }
-}
-
 export const register: Register = (on, options) => {
   configure(options)
 
   on('session.start', async ($, e, next) => {
-    if (await standsDown($)) return next(e)
+    // A session that Paseo runs has its board from the Paseo plugin: no core, tools, poll, command or prompt section.
+    if (await $.env.get('PASEO_AGENT_ID')) return next(e)
     if (options.port !== undefined && !validPort(options.port)) {
       $.ui.toast(`Pinboard: the setting Port takes a port from 0 to 65535; the core starts on ${DEFAULT_PORT}`)
     }

@@ -42,10 +42,10 @@ What it does:
   on macOS, `%LOCALAPPDATA%` on Windows), the cache the Paseo plugin uses too; later starts take it from there. A
   failed download says why in a toast, with the setting Binary as the way out, and the next start tries again. Else,
   in a checkout, which has no version, `pinboard` on the PATH; a checkout never downloads. A core that stops answering for 5 seconds is looked for again through `core.json`, and started again when none answers, at most every 30 seconds.
-- **Inside Paseo**: in a session that is a Paseo agent with a board from the Paseo plugin, the plugin stands down: no
-  core, no tools, no delivery, no `/pinboard-pane` and no system-prompt section. It takes that from the environment at
-  session start: `PASEO_AGENT_ID` is set, and `PINBOARD_URL` is set to another URL than the one in the `core.json`
-  of this plugin. A Paseo agent without `PINBOARD_URL` gets its board from this plugin.
+- **Inside Paseo**: in a session that Paseo runs, the plugin stands down: no core, no tools, no delivery, no
+  `/pinboard-pane` and no system-prompt section. It takes that from `PASEO_AGENT_ID` in the environment at session
+  start, whatever `PINBOARD_URL` says. Such a session gets its board from the Paseo plugin, and has no board when the
+  Paseo plugin is not installed.
 - **Tools**: in place of an MCP server entry, the plugin reads `initialize` and `tools/list` from
   `<core>/mcp?agent=<session ID>` and registers each tool as `mcp__pinboard__<tool>`, answering the calls by
   forwarding them to the core with the same address, with only the properties of the input schema of the tool (the

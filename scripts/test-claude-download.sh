@@ -42,7 +42,7 @@ sleep 1
 
 binary=$work/cache/pinboard/cores/$tag/linux-amd64/bin/pinboard
 start() {
-  (cd "$work" && env -u CLAUDE_CODE_PLUGIN_DIRS -u PINBOARD_URL CLAUDE_CONFIG_DIR="$work/config" \
+  (cd "$work" && env -u CLAUDE_CODE_PLUGIN_DIRS -u PINBOARD_URL -u PASEO_AGENT_ID CLAUDE_CONFIG_DIR="$work/config" \
     XDG_CACHE_HOME="$work/cache" XDG_STATE_HOME="$work/state" PINBOARD_RELEASES_URL="http://127.0.0.1:$http_port" \
     timeout 120 claude -p hi --plugin-dir "$work/plugin" --debug-file "$work/debug.log" > /dev/null 2>&1) || true
 }
