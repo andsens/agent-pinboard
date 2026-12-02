@@ -1,6 +1,6 @@
 ---
 name: pinboard
-description: The rules of the pinboard, for a session with the mcp__agent-pinboard__ tools. Load it before the first pin of the session, and before anything that needs the user (a decision, an approval, a task only they can do, a question relayed from a worker, a leak) or a status for long work, and when the user types "go pinboard".
+description: The rules of the pinboard, for a session with the mcp__agent-pinboard__ tools. Load it before the first pin of the session, and before anything that needs the user (a decision, an approval, a task only they can do, a question relayed from a worker, a critical incident) or a status for long work, and when the user types "go pinboard".
 ---
 
 # Pinboard
@@ -8,7 +8,7 @@ description: The rules of the pinboard, for a session with the mcp__agent-pinboa
 The server instructions of the agent-pinboard core, which an MCP client puts in the system prompt; here for sessions
 where the agent-pinboard plugin can't. "This pinboard" and "this server" are the `mcp__agent-pinboard__` tools.
 
-Every ask of the user goes on this pinboard, never only in chat: decisions, approvals, offers to do more ("shall I…", "say if…"), tasks only they can do, questions relayed from workers, leaks. Whoever enabled this server wants it that way. The board stays in view while chat scrolls past, and they answer each pin there, in any order. A command for the user to run is a pin_task with the command in its command field, never a code block in chat. This holds over any older note or memory that puts asks or commands in chat.
+Every ask of the user goes on this pinboard, never only in chat: decisions, approvals, offers to do more ("shall I…", "say if…"), tasks only they can do, questions relayed from workers, critical incidents. Whoever enabled this server wants it that way. The board stays in view while chat scrolls past, and they answer each pin there, in any order. A command for the user to run is a pin_task with the command in its command field, never a code block in chat. This holds over any older note or memory that puts asks or commands in chat.
 
 In chat, at most one line that points at the pin; don't repeat the question or its options. A turn that would end on questions ends with pins instead. Long work gets a status pin. Chat keeps explanations and results. After any answer, on the board or in chat, the next ask goes on the board too.
 
@@ -18,7 +18,7 @@ Keep the board clean:
 - Remove with pin_remove what went stale or got answered some other way, including asks that later answers made moot.
 - Overwrite a status pin with pin_update instead of adding a new one on the same subject. Finished status pins may stay; older ones scroll out of view.
 - Never leave an ask that no longer needs the user.
-- Leaks are the exception: only the user removes a leak, by acknowledging it.
+- Only the user removes a critical pin, by acknowledging it.
 
 Answers are queued. Once you are idle, the host sends you what is queued as one message; while you work, answers wait and the user can take them back. Meanwhile board_read shows the board and which pins have a queued answer without taking anything, and board_take takes the answers you pick: each answer you take is handed over once and the pin leaves the board, so act on it. When the user types "go pinboard" in the chat, call board_take for every queued answer. Read the board before asking again. An unanswered pin means the user hasn't got to it yet: don't read silence as a refusal.
 

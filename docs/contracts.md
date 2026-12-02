@@ -34,7 +34,7 @@ update keeps a pin where it is.
 | Field | Type | Meaning |
 |---|---|---|
 | `id` | string | `p` and a number the board counts up from 1; never reused on that board |
-| `kind` | string | `decision`, `leak`, `status`, `approval`, `task`, `question` or `html` |
+| `kind` | string | `decision`, `critical`, `status`, `approval`, `task`, `question` or `html` |
 | `summary` | string | what the pin is about, plain text on one line, at most 160 characters |
 | `detail` | string | optional; markdown, at most 4,000 characters; the view shows it folded and expands it on a click |
 | `links` | list | optional, at most 10; see below |
@@ -70,7 +70,7 @@ open links; without that it shows the target as text with a copy button.
 | Kind | Kind fields | The user can |
 |---|---|---|
 | `decision` | `options`: optional, at most 6, each `id` (at most 20), `label` (at most 60), optional `description` (at most 160); `multiple`: `true` to let the user pick several options (needs at least 2); `maxChoices`: optional with `multiple`, from 2 to the number of options; `badge`: optional, `blocker`, `default` or `later` (below) | `answer` with one option (with `multiple`: any number of them, at most `maxChoices`), typed text, or both; `rephrase`; `dismiss` |
-| `leak` | none: what leaked goes in `summary` and `detail` | `acknowledge`, with optional text |
+| `critical` | none: what happened goes in `summary` and `detail` | `acknowledge`, with optional text |
 | `status` | none | `dismiss` |
 | `approval` | `attachments`: at most 5 (below) | `approve` or `reject`, each with optional text; `answer` with text only, neither approve nor reject, for the agent to read (the user, 2026-12-02); `rephrase`. Reject takes the place of dismiss (the user, 2026-12-02) |
 | `task` | `command`: optional, at most 2,000 characters, shown with a copy button; `paste`: `true` to show a box for pasting output back; `warning`: optional, at most 160, shown beside the paste box (for example, check the output for private data) | `done`, with optional pasted `output` (at most 16,000) and text; `answer` with text only (can't do it, did something else); `rephrase`; `dismiss` |
@@ -87,7 +87,10 @@ the note on what is unclear).
   The agent may set a `badge`: `blocker` when its work waits on the answer, `default` when it goes on with
   a default stated in the pin unless the user overrides it, `later` when it needs the answer before a point the pin
   names. A badge marks the pin and keeps it in its place; `pin_update` with `badge: ""` takes it off.
-- **leak**: something the agent let out that it shouldn't have (a secret in a log, a private detail in a commit).
+- **critical**: something the agent did that can't be quietly fixed and the user must know about now: a secret or
+  private detail let out (a token in a log, a private detail in a commit), data lost beyond repair (an `rm`, a force
+  push, a dropped table, a file overwritten without a copy), or an outward action taken by mistake (a post, a mail, a
+  push to the wrong place). The kind was called `leak` before (Persistence, section 3).
   Free-form with expandable detail. It stays until the user acknowledges it; agents can't remove it (section 4).
 - **status**: an update that the agent overwrites in place with `pin_update` (a test run, a worker reporting in).
   Finished status pins may stay: the view lists them newest update first in a section of their own, where older ones
@@ -151,8 +154,9 @@ both too.
 **Persistence**: one file per board, `$XDG_STATE_HOME/agent-pinboard/boards/<board>.json` (default
 `~/.local/state/agent-pinboard/boards/`), holding Board JSON. Image attachments sit beside it in `<board>/<pin>.<n>`. The core
 writes atomically: a temporary file beside it, synced, renamed over the old one, the directory synced. It reads every
-board on start, so boards and their queues survive a restart of the core. Files of large answers that a flush or
-`board_take` saved sit in `$XDG_STATE_HOME/agent-pinboard/answers/<board>/` (section 4).
+board on start, so boards and their queues survive a restart of the core. A pin stored with the kind `leak`, the old
+name of `critical`, loads as `critical` and is written under the new name with the next change of its board. Files
+of large answers that a flush or `board_take` saved sit in `$XDG_STATE_HOME/agent-pinboard/answers/<board>/` (section 4).
 
 Boards stay until the user deletes one in the view (`DELETE /api/boards/{board}`). Deleting a board deletes its answer
 files too.
@@ -267,7 +271,8 @@ turns `multiple` on or off drops `choice` or `choices` from the draft.
 `pin_remove`. A pin with a queued answer can be removed too; the tool result hands over that answer, so nothing
 the user wrote is lost. Drafts on a removed pin are dropped.
 
-**Leaks**: only the user removes a leak, by acknowledging it. `pin_remove` and `pin_update` on a leak are tool errors.
+**Critical pins**: only the user removes a critical pin, by acknowledging it. `pin_remove` and `pin_update` on a
+critical pin are tool errors.
 
 ## 5. Free-form pins
 
@@ -358,7 +363,7 @@ of the caller by it. A call without `?agent=` is a tool error for every tool.
 The caps of section 2 are in the tool input schemas (`maxLength`, `maxItems`), so the client refuses a long text
 before it reaches the core; the core checks them again and answers a breach as a tool error naming the field and the
 cap. Answers come as `structuredContent` and as the same JSON in a text block. Mistakes of the agent (an unknown pin,
-a field the kind doesn't take, a cap, a leak to remove) are tool results with `isError: true` and change nothing;
+a field the kind doesn't take, a cap, a critical pin to remove) are tool results with `isError: true` and change nothing;
 unknown tools and methods are JSON-RPC errors.
 
 ### Tools
@@ -369,7 +374,7 @@ Every pin tool takes the common fields `summary` (required), `detail`, `links` a
 | Tool | Arguments | Answer |
 |---|---|---|
 | `pin_decision` | common; `options`, `multiple`, `maxChoices`, `badge` | `board`, `pin` (the new pin ID) |
-| `pin_leak` | common | as above |
+| `pin_critical` | common | as above |
 | `pin_status` | common | as above |
 | `pin_approval` | common; `attachments` | as above |
 | `pin_task` | common; `command`, `paste`, `warning` | as above |
@@ -392,7 +397,7 @@ The server instructions cover:
 
 - What the board is: the place for what needs the user, in view while other output scrolls past. Whoever enabled the
   server wants asks there, so the instructions state it as a rule: every ask of the user (decisions, approvals, tasks
-  only they can do, relayed worker questions, leaks) goes on the board, never only in chat. In chat at most a one-line
+  only they can do, relayed worker questions, critical incidents) goes on the board, never only in chat. In chat at most a one-line
   pointer to the pin, without the question or its options. A turn that would end on questions ends with pins. Long
   work gets a status pin. Chat keeps explanations and results.
 - One board per session; a session taking over from another claims the board of that session first (`board_claim`).
@@ -467,7 +472,7 @@ writes of the writer itself. Error answers carry `{"error": "<message>"}`.
 The board fills its panel: a header with the board name and the counts (waiting, queued), then three regions that
 each scroll on their own. The header has no Go: a queued answer goes to the agent when it is idle (section 4).
 
-- Important, at the top, without a heading: the leaks. It takes no space while there are none and at most part of the
+- Important, at the top, without a heading: the critical pins. It takes no space while there are none and at most part of the
   panel while there are.
 - The middle region, most of the space: decisions, questions, approvals, tasks and free-form pins, in board order.
 - Status, at the bottom: status pins, newest update first, so older ones scroll out of view. It stays on the board,
@@ -479,7 +484,7 @@ name (the board header names the session); the coloured left edge tells the kind
 a lead-in before a colon in bold, then the relative age (`now`, `5m`, `3h`, `2d`, then the date), and on the right the
 actions of the kind as small icon buttons with tooltips and accessible names, always in this order from left to right:
 the check (send, done or approve), reply, rephrase (a speech bubble with a circular arrow), then dismiss, or reject
-in its place on an approval (the user, 2026-12-02). A leak has one dismiss button (the `acknowledge` action), plus a reply icon that opens the optional note, which goes
+in its place on an approval (the user, 2026-12-02). A critical pin has one dismiss button (the `acknowledge` action), plus a reply icon that opens the optional note, which goes
 with the dismiss. A free-form pin has the check too: it sends the value the frame last saved, and is disabled until it
 saved one. An approval and a task have a reply icon as well, and no note icon: it sends the
 text alone, and opens the field while it is empty. The user, 2026-12-02, on an approval that had both:
@@ -652,7 +657,7 @@ follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.
   back; `seen` reports the pin seen too), `pin.seen` and `pin.attachment` (an image as its content type and base64)
   call the matching API of section 7. The board looks and acts as the view does (section 7), with the rules of the
   view: `web/src/types.ts`, `logic.ts` and `pin-ui.ts`, of which the plugin keeps a generated copy in
-  `paseo/shared/board/` (Paseo compiles only files inside the plugin). The leaks region folds on a press of its
+  `paseo/shared/board/` (Paseo compiles only files inside the plugin). The critical region folds on a press of its
   heading. Enter sends from a field only where a client has a keyboard with Shift (Paseo on desktop and in a browser);
   on a phone the icons send. The HTML of a free-form pin shows in a frame of the pin page (section 7) where the client
   reaches the core (`GET /api/health` answers): Paseo on desktop or in a browser on the daemon host. Elsewhere the pin

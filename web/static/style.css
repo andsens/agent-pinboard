@@ -9,7 +9,7 @@
   --queued: #16a34a;
   --changed: #f59e0b;
   --changed-bg: rgba(245, 158, 11, 0.12);
-  --leak: #dc2626;
+  --critical: #dc2626;
   --add: rgba(22, 163, 74, 0.14);
   --del: rgba(220, 38, 38, 0.14);
   --code-bg: rgba(30, 35, 45, 0.06);
@@ -27,7 +27,7 @@
   --queued: #4ade80;
   --changed: #fbbf24;
   --changed-bg: rgba(251, 191, 36, 0.1);
-  --leak: #f87171;
+  --critical: #f87171;
   --add: rgba(74, 222, 128, 0.14);
   --del: rgba(248, 113, 113, 0.16);
   --code-bg: rgba(230, 235, 245, 0.07);
@@ -66,7 +66,7 @@ pre code { background: none; padding: 0; }
 .notes { flex: none; }
 .notes:empty { display: none; }
 #app.listing .notes { flex: 1; overflow-y: auto; padding-top: 8px; }
-.error { background: var(--del); border: 1px solid var(--leak); border-radius: 6px; padding: 6px 10px; margin-top: 6px; }
+.error { background: var(--del); border: 1px solid var(--critical); border-radius: 6px; padding: 6px 10px; margin-top: 6px; }
 .empty { color: var(--muted); text-align: center; padding: 20px 0; margin: 0; }
 .note { color: var(--muted); font-size: 0.923rem; margin: 4px 0 0; }
 .note.behind, .note.warning { color: var(--changed); }
@@ -76,7 +76,7 @@ pre code { background: none; padding: 0; }
 .boards li a { font-weight: 600; }
 .boards li .meta { color: var(--muted); flex: 1; }
 
-/* Regions. Important: the leaks, only while there are any. Main: the rest, most of the space. Status: the bottom, also only as tall as it needs. */
+/* Regions. Important: the critical pins, only while there are any. Main: the rest, most of the space. Status: the bottom, also only as tall as it needs. */
 .region { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: var(--pin-gap, 6px); padding: var(--pin-gap, 6px) 2px; }
 .region[hidden] { display: none; }
 .region-important { flex: 0 1 auto; max-height: var(--important-max, 30%); border-bottom: 1px solid var(--border); }
@@ -105,7 +105,7 @@ pre code { background: none; padding: 0; }
 .behind-marker { color: var(--changed); border: 1px solid var(--changed); line-height: 1rem; }
 /* Badges the agent sets on a decision or question. */
 .badge-marker { text-transform: uppercase; letter-spacing: 0.03em; font-size: 0.731rem; }
-.badge-blocker { background: var(--leak); color: var(--surface); }
+.badge-blocker { background: var(--critical); color: var(--surface); }
 .badge-default { color: var(--muted); border: 1px solid var(--border); line-height: 1rem; }
 .badge-later { color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); line-height: 1rem; }
 
@@ -124,7 +124,7 @@ pre code { background: none; padding: 0; }
 .icon-btn[aria-pressed="true"] { color: var(--accent); }
 .icon-btn.act-approve:hover:not(:disabled), .icon-btn.act-done:hover:not(:disabled),
 :is(.kind-decision, .kind-question, .kind-html) .icon-btn.act-answer:hover:not(:disabled) { color: var(--queued); }
-.icon-btn.act-reject:hover:not(:disabled), .icon-btn.act-dismiss:hover:not(:disabled), .kind-leak .icon-btn.act-acknowledge:hover { color: var(--leak); }
+.icon-btn.act-reject:hover:not(:disabled), .icon-btn.act-dismiss:hover:not(:disabled), .kind-critical .icon-btn.act-acknowledge:hover { color: var(--critical); }
 .icon-btn.act-rephrase:hover:not(:disabled) { color: var(--changed); }
 :is(.kind-task, .kind-approval) .icon-btn.act-answer:hover:not(:disabled), .icon-btn.note-btn:hover, .icon-btn.note-btn[aria-pressed="true"] { color: var(--accent); }
 .icon-btn.take-back { color: var(--queued); }
@@ -150,7 +150,7 @@ pre code { background: none; padding: 0; }
 
 .kind-decision { border-left-color: var(--accent); }
 .kind-question { border-left-color: #8b5cf6; }
-.kind-leak { border-left-color: var(--leak); background: linear-gradient(var(--del), var(--del)), var(--surface); }
+.kind-critical { border-left-color: var(--critical); background: linear-gradient(var(--del), var(--del)), var(--surface); }
 .kind-approval { border-left-color: #0891b2; }
 .kind-task { border-left-color: #ea580c; }
 .kind-html { border-left-color: #64748b; }

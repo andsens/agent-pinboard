@@ -1,7 +1,7 @@
 // Generated from web/src by `npm run sync` (scripts/sync-board.mjs). Edit web/src, not this copy.
 // Board JSON and its parts, docs/contracts.md sections 2 to 4.
 
-export type Kind = "decision" | "leak" | "status" | "approval" | "task" | "question" | "html";
+export type Kind = "decision" | "critical" | "status" | "approval" | "task" | "question" | "html";
 export type Action = "answer" | "acknowledge" | "dismiss" | "approve" | "reject" | "done" | "rephrase";
 export type LinkKind = "issue" | "commit" | "file" | "message" | "transcript" | "url";
 export type ThemeMode = "light" | "dark";

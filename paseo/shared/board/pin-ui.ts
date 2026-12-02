@@ -28,13 +28,13 @@ export const NO_FIELD: ReadonlySet<Kind> = new Set<Kind>(["status", "html"]);
 export const PRIMARY: Partial<Record<Kind, Action>> = {
   decision: "answer",
   question: "answer",
-  leak: "acknowledge",
+  critical: "acknowledge",
   task: "done",
   approval: "answer",
 };
 
 const PLACEHOLDER: Partial<Record<Kind, string>> = {
-  leak: "Reply (optional), goes with dismiss",
+  critical: "Reply (optional), goes with dismiss",
   approval: "Comment, goes with approve, reject or rephrase, or alone with reply",
   task: "Note, or what you did instead",
 };
@@ -63,14 +63,15 @@ export type IconEntry =
   | { kind: "queued"; label: string; title: string }
   /** Takes the queued answer back. */
   | { kind: "take-back"; icon: "undo"; label: string }
-  /** Opens or closes the reply of a leak, which goes with the dismiss. */
+  /** Opens or closes the reply of a critical pin, which goes with the dismiss. */
   | { kind: "note"; icon: "reply"; label: string; pressed: boolean }
   /** An action of the kind; `disabled` while it can't be sent, `why` says what is missing. */
   | { kind: "action"; action: Action; icon: ActionIcon; label: string; disabled: boolean; why: string | null };
 
 /**
  * The icon row of a pin (section 7): on a queued pin what was queued and the take-back icon; else the reply of a
- * leak, then the actions of the kind in their order. Every action carries the typed text, and its label says so.
+ * critical pin, then the actions of the kind in their order. Every action carries the typed text, and its label says
+ * so.
  * `shortcut` is how the primary action is sent from the field (" · Enter" where Enter sends), or "" where none.
  */
 export function iconRow(pin: Pin, d: Draft | undefined, noteOpen: boolean, shortcut = " · Enter"): IconEntry[] {
@@ -87,7 +88,7 @@ export function iconRow(pin: Pin, d: Draft | undefined, noteOpen: boolean, short
   // would do the same (the user, 2026-12-02).
   if (!NO_FIELD.has(pin.kind) && !FIELD_SHOWN.has(pin.kind) && pin.kind !== "task" && pin.kind !== "approval") {
     const open = showField(pin, d, noteOpen);
-    // A leak takes no answer of its own: its reply goes with the dismiss (the user, 2026-12-02).
+    // A critical pin takes no answer of its own: its reply goes with the dismiss (the user, 2026-12-02).
     row.push({ kind: "note", icon: "reply", label: open ? "Close the reply" : "Reply (goes with dismiss)", pressed: open });
   }
   for (const action of ACTIONS[pin.kind]) {

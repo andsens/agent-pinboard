@@ -3,7 +3,7 @@ export type BoardView = { id: string; unseen: number; queued: number } | null
 
 // Board JSON and its parts, docs/contracts.md sections 2 to 4, as far as the pane draws them.
 
-export type Kind = 'decision' | 'leak' | 'status' | 'approval' | 'task' | 'question' | 'html'
+export type Kind = 'decision' | 'critical' | 'status' | 'approval' | 'task' | 'question' | 'html'
 export type Action = 'answer' | 'acknowledge' | 'dismiss' | 'approve' | 'reject' | 'done' | 'rephrase'
 export type Badge = 'blocker' | 'default' | 'later'
 

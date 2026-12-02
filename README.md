@@ -1,8 +1,8 @@
 # agent-pinboard
 
 A board beside the chat where coding agents pin what they need from you: decisions, approvals, commands to run,
-leaks, and the status of long work. You answer the pins in any order, and the agent gets the answers the next time
-it is idle.
+critical incidents, and the status of long work. You answer the pins in any order, and the agent gets the answers
+the next time it is idle.
 
 It runs on your machine as one small binary, with plugins for [Claude Code](#claude-code) and [Paseo](#paseo), and
 an MCP server for [any other agent](#any-mcp-client).
@@ -35,11 +35,11 @@ they arrive together as one message. The chat is left with explanations and resu
 | **Approval** | A change to sign off, with diffs, text or images attached | Approve, reject, or comment |
 | **Task** | Something only you can do, with a command to copy | Mark it done and paste the output back |
 | **Question** | A question from a worker agent, relayed by its orchestrator | Answer as for a decision |
-| **Leak** | A secret or private detail the agent let out | Acknowledge it; the agent can't remove it |
+| **Critical** | Something the agent did that you must know about now: a secret let out, data lost beyond repair, an outward action taken by mistake | Acknowledge it; the agent can't remove it |
 | **Status** | The state of long work, overwritten in place | Dismiss it |
 | **Free-form** | Anything else, as sandboxed HTML with controls of its own | Use the controls |
 
-Leaks sit at the top and status lines at the bottom. A pin can carry a badge: `blocker` when the work waits on it,
+Critical pins sit at the top and status lines at the bottom. A pin can carry a badge: `blocker` when the work waits on it,
 `default` when the agent goes on with a stated default unless you object, `later` when it is needed before a point
 the agent names. On any ask you can request a rephrase, and the agent rewrites the pin in place.
 

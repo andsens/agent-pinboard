@@ -115,7 +115,7 @@ function actionColor(pin: Pin, action: Action | "note" | "take-back", p: Palette
   if (action === "take-back") return p.queued;
   if (action === "approve" || action === "done") return p.queued;
   if (action === "answer") return pin.kind === "task" || pin.kind === "approval" ? p.accent : p.queued;
-  if (action === "reject" || action === "dismiss" || action === "acknowledge") return p.leak;
+  if (action === "reject" || action === "dismiss" || action === "acknowledge") return p.critical;
   if (action === "rephrase") return p.changed;
   return p.accent;
 }
@@ -196,7 +196,7 @@ function markers(pin: Pin, d: Draft | undefined, p: Palette): ReactNode[] {
   if (badge) {
     const look =
       badge === "blocker"
-        ? { backgroundColor: p.leak, color: p.surface }
+        ? { backgroundColor: p.critical, color: p.surface }
         : badge === "later"
           ? { color: p.accent }
           : { color: p.muted };
@@ -596,7 +596,7 @@ export function PinCard({
         status
           ? { borderLeftWidth: 2, borderLeftColor: edge, paddingVertical: 2, paddingLeft: 8, paddingRight: 4 }
           : {
-              backgroundColor: pin.changed ? p.changedBg : pin.kind === "leak" ? p.leakBg : p.surface,
+              backgroundColor: pin.changed ? p.changedBg : pin.kind === "critical" ? p.criticalBg : p.surface,
               borderWidth: 1,
               borderColor: pin.changed ? p.changed : p.border,
               borderLeftWidth: 3,

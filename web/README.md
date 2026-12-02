@@ -14,7 +14,7 @@ npm run dev        # http://127.0.0.1:8000/ and the stub host at /dev/host.html
 
 ## Files
 
-- `src/main.ts`: the board list, one board in three regions (leaks, the rest, status), live updates from
+- `src/main.ts`: the board list, one board in three regions (critical pins, the rest, status), live updates from
   `/api/events`, dev reload.
 - `src/pins.ts`: one compact pin: summary with age and markers (badge, reworded, behind), icon actions, a row of
   folded extras, options as buttons or checkboxes, the growing text field, queued state.
@@ -39,14 +39,14 @@ pointer, key, scroll or focus event starts the count again.
 
 ## Layout
 
-The page fills its panel (contract section 7): the header, then the important region (leaks; hidden while there are
+The page fills its panel (contract section 7): the header, then the important region (critical pins; hidden while there are
 none, at most 30% of the height), the middle region (everything else) and the status region (22% of the height,
 newest status first). Each region scrolls on its own. A pin is one line where it can be: summary, age, icon actions.
 Links, detail, attachments and earlier wording sit folded in a small row below; the last toggle there spans the rest
 of the line. A badge the agent set (blocker, default, later) is a small marker before the summary. Options are buttons
 that queue at once, and on a pin with `multiple` checkboxes whose ticks make the draft, queued with the check icon (Send); on a one-click pin the check sends the typed text. Every action Enter sends has its icon, and the shortcut is named only in that tooltip; the text field is one line and grows (`field-sizing: content`). Every
 text field takes the same keys: Shift+Enter starts a new line, Enter or Ctrl+Enter
-sends: the answer of a decision or question, dismiss on a leak, done on a task, and on an approval the comment alone
+sends: the answer of a decision or question, dismiss on a critical pin, done on a task, and on an approval the comment alone
 (neither approve nor reject; the agent reads it). Pasted text keeps its lines.
 
 ## npm run dev
@@ -87,7 +87,7 @@ One difference from beads-graph: the board has no issue graph, so the view can't
 registered control shows in dev mode. The rule stays: before a job closes, it writes the settled values into the code
 as defaults and removes its `devControl` calls. The box is for trying values, not a place for settings.
 
-Registered now, while the user tunes the compact board: the height of the leaks region (at most, in %),
+Registered now, while the user tunes the compact board: the height of the critical region (at most, in %),
 the height of the status region (%), the space between pins and the padding in a pin (px). They set CSS variables
 (`--important-max`, `--status-height`, `--pin-gap`, `--pin-pad`) on the page. The text size (`--font-size`, 15px; every
 text size is in `rem` of it) and the icon buttons (`--icon-btn` 23px, `--icon-pad` 1px, `--icon-gap` 7px) were tuned

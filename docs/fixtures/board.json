@@ -32,7 +32,7 @@
     },
     {
       "id": "p2",
-      "kind": "leak",
+      "kind": "critical",
       "summary": "A worker printed the GitHub token from the environment into its log.",
       "detail": "Worker `bd-14` ran `env` while debugging the build. The log line holds `GH_TOKEN=ghp_…` in full.\n\nThe log sits in the Paseo agent history; nothing was pushed or posted.",
       "links": [

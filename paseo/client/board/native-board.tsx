@@ -105,13 +105,13 @@ function Region({
 }
 
 /**
- * The board, drawn natively (contract section 7): a header with the name and the counts, the leaks at the top
+ * The board, drawn natively (contract section 7): a header with the name and the counts, the critical pins at the top
  * (folded on a press of their heading), the other pins in board order, and the status pins at the bottom, newest
  * first, with Clear all.
  */
 export function NativeBoard({ board, env, compact }: { board: Board; env: PinEnv; compact: boolean }) {
   const { p } = env;
-  const [leaksOpen, setLeaksOpen] = useState(true);
+  const [criticalOpen, setCriticalOpen] = useState(true);
 
   // Pins that left the board stay in place until nobody has touched the board for TAKEN_LINGER_MS.
   const shown = useRef<Record<Section, Shown[]>>(EMPTY);
@@ -155,9 +155,9 @@ export function NativeBoard({ board, env, compact }: { board: Board; env: PinEnv
 
   const waiting = waitingCount(board);
   const queued = queuedCount(board);
-  const leaks = regions.important;
+  const critical = regions.important;
   const statusOpen = regions.status.some((s) => !s.ghost && !s.pin.answer);
-  const nothing = !board.pins.some((x: Pin) => x.kind !== "status" && x.kind !== "leak");
+  const nothing = !board.pins.some((x: Pin) => x.kind !== "status" && x.kind !== "critical");
   const pad = compact ? 8 : 10;
 
   return (
@@ -183,18 +183,18 @@ export function NativeBoard({ board, env, compact }: { board: Board; env: PinEnv
         </Text>
       </View>
 
-      {leaks.length ? (
-        <View style={{ flexShrink: 1, maxHeight: leaksOpen ? "30%" : undefined, borderBottomWidth: 1, borderBottomColor: p.border }}>
+      {critical.length ? (
+        <View style={{ flexShrink: 1, maxHeight: criticalOpen ? "30%" : undefined, borderBottomWidth: 1, borderBottomColor: p.border }}>
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ expanded: leaksOpen }}
-            accessibilityLabel={leaksOpen ? "Fold the leaks" : "Show the leaks"}
-            onPress={() => setLeaksOpen((o) => !o)}
+            accessibilityState={{ expanded: criticalOpen }}
+            accessibilityLabel={criticalOpen ? "Fold the critical pins" : "Show the critical pins"}
+            onPress={() => setCriticalOpen((o) => !o)}
             style={{ paddingTop: 4 }}
           >
-            <Text style={{ color: p.leak, fontSize: 12, fontWeight: "600" }}>{`${leaksOpen ? "▾" : "▸"} Leaks · ${leaks.filter((s) => !s.ghost).length}`}</Text>
+            <Text style={{ color: p.critical, fontSize: 12, fontWeight: "600" }}>{`${criticalOpen ? "▾" : "▸"} Critical · ${critical.filter((s) => !s.ghost).length}`}</Text>
           </Pressable>
-          {leaksOpen ? <Region list={leaks} env={env} onScroll={bump} style={{ flexShrink: 1 }} /> : null}
+          {criticalOpen ? <Region list={critical} env={env} onScroll={bump} style={{ flexShrink: 1 }} /> : null}
         </View>
       ) : null}
 

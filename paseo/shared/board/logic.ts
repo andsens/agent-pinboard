@@ -8,7 +8,7 @@ import type { Action, Answer, Badge, Board, Draft, Kind, Pin } from "./types";
 export const ACTIONS: Record<Kind, Action[]> = {
   decision: ["answer", "rephrase", "dismiss"],
   question: ["answer", "rephrase", "dismiss"],
-  leak: ["acknowledge"],
+  critical: ["acknowledge"],
   status: ["dismiss"],
   // Reject sits where dismiss sits on the other kinds, at the right end (the user, 2026-12-02).
   approval: ["approve", "answer", "rephrase", "reject"],
@@ -16,7 +16,7 @@ export const ACTIONS: Record<Kind, Action[]> = {
   html: ["answer", "rephrase", "dismiss"],
 };
 
-/** The tooltip and accessible name of each action button. A leak is acknowledged with the dismiss button. */
+/** The tooltip and accessible name of each action button. A critical pin is acknowledged with the dismiss button. */
 export const ACTION_LABEL: Record<Action, string> = {
   answer: "Send",
   acknowledge: "Dismiss",
@@ -27,11 +27,11 @@ export const ACTION_LABEL: Record<Action, string> = {
   rephrase: "Ask for a rephrase",
 };
 
-/** The three regions of a board: leaks up top, status at the bottom, the rest in the middle. */
+/** The three regions of a board: critical pins up top, status at the bottom, the rest in the middle. */
 export type Section = "important" | "main" | "status";
 
 export function sectionOf(kind: Kind): Section {
-  return kind === "leak" ? "important" : kind === "status" ? "status" : "main";
+  return kind === "critical" ? "important" : kind === "status" ? "status" : "main";
 }
 
 /**
@@ -166,7 +166,7 @@ export function draftEmpty(d: Draft | undefined): boolean {
  * needs an option or text, a task answer (without done) needs text, a rephrase takes an empty note.
  */
 export function canSend(pin: Pin, action: Action, d: Draft | undefined): string | null {
-  if (!allows(pin.kind, action)) return `a ${pin.kind} takes no ${action}`;
+  if (!allows(pin.kind, action)) return `a ${pin.kind} pin takes no ${action}`;
   if ((d?.text?.length ?? 0) > TEXT_CAP) return `text is over ${TEXT_CAP} characters`;
   if ((d?.output?.length ?? 0) > OUTPUT_CAP) return `output is over ${OUTPUT_CAP} characters`;
   if (action !== "answer") return null;

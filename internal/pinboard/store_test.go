@@ -262,25 +262,57 @@ func TestStatusUpdateIsNotHighlighted(t *testing.T) {
 	refused(t, err, "options: a status pin doesn't take")
 }
 
-func TestLeakRules(t *testing.T) {
+func TestCriticalRules(t *testing.T) {
 	s, _ := open(t)
-	board, leak := pin(t, s, me, KindLeak, Content{Summary: "Token in the log"})
+	board, crit := pin(t, s, me, KindCritical, Content{Summary: "Token in the log"})
 	_, other := pin(t, s, me, KindStatus, Content{Summary: "x"})
 
-	_, _, _, err := s.RemovePins(me, []string{other, leak}, "")
-	refused(t, err, "leak")
+	_, _, _, err := s.RemovePins(me, []string{other, crit}, "")
+	refused(t, err, "critical")
 	if len(must(s.Get(board)).Pins) != 2 {
 		t.Fatal("a refused remove must change nothing")
 	}
-	_, _, err = s.UpdatePin(me, leak, fields(t, map[string]any{"summary": "never mind"}))
-	refused(t, err, "leak")
-	refused(t, s.PutAnswer(board, leak, Reply{Action: "dismiss"}), "acknowledge")
+	_, _, err = s.UpdatePin(me, crit, fields(t, map[string]any{"summary": "never mind"}))
+	refused(t, err, "critical")
+	refused(t, s.PutAnswer(board, crit, Reply{Action: "dismiss"}), "acknowledge")
 
-	ok(t, s.PutAnswer(board, leak, Reply{Action: "acknowledge", Text: "rotated"}))
+	ok(t, s.PutAnswer(board, crit, Reply{Action: "acknowledge", Text: "rotated"}))
 	_, _, err = s.Flush(board)
 	ok(t, err)
 	if got := pinIDs(must(s.Get(board))); len(got) != 1 || got[0] != other {
-		t.Fatalf("acknowledged leak should leave: %v", got)
+		t.Fatalf("acknowledged critical pin should leave: %v", got)
+	}
+}
+
+// A board stored while the kind was called leak loads with critical pins, under the same rules
+func TestLeakLoadsAsCritical(t *testing.T) {
+	s, dir := open(t)
+	board, crit := pin(t, s, me, KindCritical, Content{Summary: "Token in the log"})
+	file := filepath.Join(dir, "boards", board+".json")
+	data, err := os.ReadFile(file)
+	ok(t, err)
+	old := strings.Replace(string(data), `"kind": "critical"`, `"kind": "leak"`, 1)
+	if old == string(data) {
+		old = strings.Replace(string(data), `"kind":"critical"`, `"kind":"leak"`, 1)
+	}
+	if old == string(data) {
+		t.Fatalf("no critical kind in the stored board: %s", data)
+	}
+	ok(t, os.WriteFile(file, []byte(old), 0o600))
+
+	s2, err := Open(dir)
+	ok(t, err)
+	b := must(s2.Get(board))
+	if len(b.Pins) != 1 || b.Pins[0].Kind != KindCritical {
+		t.Fatalf("leak should load as critical: %+v", b.Pins)
+	}
+	_, _, _, err = s2.RemovePins(me, []string{crit}, "")
+	refused(t, err, "critical")
+	ok(t, s2.PutAnswer(board, crit, Reply{Action: "acknowledge"}))
+	data, err = os.ReadFile(file)
+	ok(t, err)
+	if strings.Contains(string(data), "leak") {
+		t.Fatalf("the next write should store critical: %s", data)
 	}
 }
 
@@ -450,8 +482,8 @@ func TestCaps(t *testing.T) {
 	refused(t, err, "html: at most 65536 bytes")
 	_, _, err = s.AddPin(me, KindStatus, Content{Summary: "x"}, strings.Repeat("n", 61))
 	refused(t, err, "name: at most 60")
-	err = ParseContent(KindLeak, fields(t, map[string]any{"command": "ls"}), &Content{})
-	refused(t, err, "command: a leak pin doesn't take")
+	err = ParseContent(KindCritical, fields(t, map[string]any{"command": "ls"}), &Content{})
+	refused(t, err, "command: a critical pin doesn't take")
 
 	board, p := pin(t, s, me, KindDecision, decision("Q"))
 	refused(t, s.PutAnswer(board, p, Reply{Action: "answer", Text: strings.Repeat("x", 4001)}), "text: at most 4000")

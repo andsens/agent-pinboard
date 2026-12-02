@@ -220,7 +220,7 @@ describe("pin UI shared with the view", () => {
     expect(icons(pin("p1"))).toEqual(["answer", "rephrase", "dismiss"]);
     expect(icons(pin("p1", { kind: "approval" }))).toEqual(["approve", "answer", "rephrase", "reject"]);
     expect(icons(pin("p1", { kind: "task" }))).toEqual(["done", "answer", "rephrase", "dismiss"]);
-    expect(icons(pin("p1", { kind: "leak" }))).toEqual(["note", "acknowledge"]);
+    expect(icons(pin("p1", { kind: "critical" }))).toEqual(["note", "acknowledge"]);
     expect(icons(pin("p1", { kind: "status" }))).toEqual(["dismiss"]);
     expect(icons(pin("p1", { answer: { revision: 1, action: "dismiss" } }))).toEqual(["queued", "take-back"]);
     expect(icons(pin("p1", { answer: { revision: 1, action: "answer", choice: "a" } }))).toEqual(["take-back"]);
@@ -241,15 +241,15 @@ describe("pin UI shared with the view", () => {
     expect(pressAction(pin("p1", { kind: "html" }), "answer", undefined)).toBe("none");
     const html = iconRow(pin("p1", { kind: "html" }), undefined, false)[0]!;
     expect(html.kind === "action" && html.disabled).toBe(true);
-    expect(showField(pin("p1", { kind: "leak" }), undefined, false)).toBe(false);
-    expect(showField(pin("p1", { kind: "leak" }), undefined, true)).toBe(true);
+    expect(showField(pin("p1", { kind: "critical" }), undefined, false)).toBe(false);
+    expect(showField(pin("p1", { kind: "critical" }), undefined, true)).toBe(true);
     expect(fieldPlaceholder(pin("p1", { options: [{ id: "a", label: "A" }] }))).toBe("Other answer");
   });
 
-  it("puts leaks on top and status newest first at the bottom", () => {
+  it("puts critical pins on top and status newest first at the bottom", () => {
     const s = sections([
       pin("p1", { kind: "status", updatedAt: "2026-12-02T10:00:00Z" }),
-      pin("p2", { kind: "leak" }),
+      pin("p2", { kind: "critical" }),
       pin("p3"),
       pin("p4", { kind: "status", updatedAt: "2026-12-02T11:00:00Z" }),
     ]);

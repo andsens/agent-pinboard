@@ -272,9 +272,9 @@ function boardList(): HTMLElement {
 
 const bar = h("div", { class: "top" });
 const notes = h("div", { class: "notes" });
-/** The three regions of a board, each its own scroll container: leaks, the rest, status. */
+/** The three regions of a board, each its own scroll container: critical pins, the rest, status. */
 const regions: Record<Section, HTMLElement> = {
-  important: h("section", { class: "region region-important pins", "aria-label": "Leaks", hidden: true }),
+  important: h("section", { class: "region region-important pins", "aria-label": "Critical", hidden: true }),
   main: h("main", { class: "region region-main pins" }),
   status: h("section", { class: "region region-status pins", "aria-label": "Status", hidden: true }),
 };
@@ -291,7 +291,7 @@ root.append(bar, notes, regions.important, regions.main, statusDock);
 const LAYOUT = { importantMax: 30, statusMax: 22, gap: 6, pad: 6 };
 const css = (name: string, v: string) => document.documentElement.style.setProperty(name, v);
 const JOB = "compact-board";
-devControl({ kind: "slider", id: "region.important.max", job: JOB, label: "Leaks region, max height (%)", min: 10, max: 60, step: 1, default: LAYOUT.importantMax, set: (v) => css("--important-max", `${v}%`) });
+devControl({ kind: "slider", id: "region.important.max", job: JOB, label: "Critical region, max height (%)", min: 10, max: 60, step: 1, default: LAYOUT.importantMax, set: (v) => css("--important-max", `${v}%`) });
 devControl({ kind: "slider", id: "region.status.max", job: JOB, label: "Status region, max height (%)", min: 8, max: 50, step: 1, default: LAYOUT.statusMax, set: (v) => css("--status-max", `${v}%`) });
 devControl({ kind: "slider", id: "pin.gap", job: JOB, label: "Space between pins (px)", min: 0, max: 16, step: 1, default: LAYOUT.gap, set: (v) => css("--pin-gap", `${v}px`) });
 devControl({ kind: "slider", id: "pin.pad", job: JOB, label: "Padding in a pin (px)", min: 2, max: 14, step: 1, default: LAYOUT.pad, set: (v) => css("--pin-pad", `${v}px`) });
@@ -333,7 +333,7 @@ function render(all = false): void {
   if (!boardId) msgs.push(boardList());
   else if (missing) msgs.push(h("p", { class: "empty" }, `Board ${boardId} is gone.`));
   else if (!board) msgs.push(h("p", { class: "empty" }, "Loading…"));
-  else if (!board.pins.some((p) => p.kind !== "status" && p.kind !== "leak")) msgs.push(h("p", { class: "empty" }, "Nothing waiting on you."));
+  else if (!board.pins.some((p) => p.kind !== "status" && p.kind !== "critical")) msgs.push(h("p", { class: "empty" }, "Nothing waiting on you."));
   // The board list stands in the notes, which then take the space of the regions.
   const onBoard = !!(boardId && board);
   notes.replaceChildren(...msgs);
@@ -368,7 +368,7 @@ function render(all = false): void {
   place(regions.important, s.important);
   place(regions.main, s.main);
   place(regions.status, s.status);
-  // Leaks take space only while there are some; the status region stays on a board.
+  // Critical pins take space only while there are some; the status region stays on a board.
   regions.important.hidden = !s.important.length;
   statusDock.hidden = !onBoard;
   regions.status.hidden = !onBoard;

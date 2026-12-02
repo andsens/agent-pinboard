@@ -27,7 +27,7 @@ const host = process.env.HOST ?? "127.0.0.1";
 const ACTIONS = {
   decision: ["answer", "rephrase", "dismiss"],
   question: ["answer", "rephrase", "dismiss"],
-  leak: ["acknowledge"],
+  critical: ["acknowledge"],
   status: ["dismiss"],
   approval: ["approve", "reject", "answer", "rephrase"],
   task: ["done", "answer", "rephrase", "dismiss"],

@@ -27,8 +27,8 @@ export function palette(theme: Theme) {
     queued: c.statusSuccess,
     changed: c.statusWarning,
     changedBg: withAlpha(c.statusWarning, 0.12),
-    leak: c.statusDanger,
-    leakBg: withAlpha(c.statusDanger, 0.1),
+    critical: c.statusDanger,
+    criticalBg: withAlpha(c.statusDanger, 0.1),
     add: withAlpha(c.statusSuccess, 0.16),
     del: withAlpha(c.statusDanger, 0.16),
     code: withAlpha(c.foreground, 0.07),
@@ -43,8 +43,8 @@ export function kindColor(kind: Kind, p: Palette): string {
       return p.accent;
     case "question":
       return "#8b5cf6";
-    case "leak":
-      return p.leak;
+    case "critical":
+      return p.critical;
     case "approval":
       return "#0891b2";
     case "task":

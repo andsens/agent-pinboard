@@ -9,7 +9,7 @@ const (
 	DescriptionMax  = 3840
 )
 
-const instructions = `Every ask of the user goes on this pinboard, never only in chat: decisions, approvals, offers to do more ("shall I…", "say if…"), tasks only they can do, questions relayed from workers, leaks. Whoever enabled this server wants it that way. The board stays in view while chat scrolls past, and they answer each pin there, in any order. A command for the user to run is a pin_task with the command in its command field, never a code block in chat. This holds over any older note or memory that puts asks or commands in chat.
+const instructions = `Every ask of the user goes on this pinboard, never only in chat: decisions, approvals, offers to do more ("shall I…", "say if…"), tasks only they can do, questions relayed from workers, critical incidents. Whoever enabled this server wants it that way. The board stays in view while chat scrolls past, and they answer each pin there, in any order. A command for the user to run is a pin_task with the command in its command field, never a code block in chat. This holds over any older note or memory that puts asks or commands in chat.
 
 In chat, at most one line that points at the pin; don't repeat the question or its options. A turn that would end on questions ends with pins instead. Long work gets a status pin. Chat keeps explanations and results. After any answer, on the board or in chat, the next ask goes on the board too.
 
@@ -19,7 +19,7 @@ Keep the board clean:
 - Remove with pin_remove what went stale or got answered some other way, including asks that later answers made moot.
 - Overwrite a status pin with pin_update instead of adding a new one on the same subject. Finished status pins may stay; older ones scroll out of view.
 - Never leave an ask that no longer needs the user.
-- Leaks are the exception: only the user removes a leak, by acknowledging it.
+- Only the user removes a critical pin, by acknowledging it.
 
 Answers are queued. Once you are idle, the host sends you what is queued as one message; while you work, answers wait and the user can take them back. Meanwhile board_read shows the board and which pins have a queued answer without taking anything, and board_take takes the answers you pick: each answer you take is handed over once and the pin leaves the board, so act on it. When the user types "go pinboard" in the chat, call board_take for every queued answer. Read the board before asking again. An unanswered pin means the user hasn't got to it yet: don't read silence as a refusal.
 
@@ -56,14 +56,17 @@ The answer reaches you in the answers message or with board_take, as the option 
 Example:
 {"summary": "Store boards as one JSON file each, or in one SQLite database?", "options": [{"id": "files", "label": "One file per board", "description": "Atomic writes, readable by hand"}, {"id": "sqlite", "label": "SQLite"}], "detail": "One file per board matches beads-graph. SQLite gives transactions across boards, which nothing needs yet.", "links": [{"kind": "issue", "target": "bd-12"}]}`,
 
-	"pin_leak": `Report something you let out that you shouldn't have: a secret printed into a log, a private detail in a commit, a post or an issue, a token in a URL. Pin it as soon as you notice, before you go on.
+	"pin_critical": `Report something you did that can't be quietly fixed and that the user must know about now. Pin it as soon as you notice, before you go on. Examples:
+- a secret or private detail let out: a token in a log or a URL, a private detail in a commit, a post or an issue
+- data lost beyond repair: an rm, a force push, a dropped table, a file overwritten without a copy
+- an outward action taken by mistake: a post, a mail, a push to the wrong place
 
-Say what leaked and where in the summary; in detail, what is exposed, who can see it, and what you did about it already. Never repeat the secret itself: name it (GH_TOKEN, the home address) and show at most a prefix.
+Say what happened and where in the summary; in detail, what is exposed or lost, who can see it, and what you did about it already. Never repeat a secret: name it (GH_TOKEN, the home address) and show at most a prefix.
 
-The leak stays until the user acknowledges it. pin_remove and pin_update refuse leaks; pin a new leak to add what you found out later.
+The pin stays until the user acknowledges it. pin_remove and pin_update refuse critical pins; pin a new one to add what you found out later.
 
 Example:
-{"summary": "A worker printed GH_TOKEN from the environment into a log.", "detail": "The worker ran env while debugging the build. The log holds the token in full; nothing was pushed or posted.", "links": [{"kind": "transcript", "target": "d41c0a77-58b2-4c0e-8f3a-6b1e2c9d7a10", "label": "Worker transcript"}]}`,
+{"summary": "Force-pushed a stale branch over main of agent-pinboard, 3 commits gone from the remote.", "detail": "I pushed with --force from an old worktree. The lost commits are still in the reflog of the main checkout; I pushed nothing since.", "links": [{"kind": "commit", "target": "9928733", "label": "Last lost commit"}]}`,
 
 	"pin_status": `Pin a status the user should see at a glance: a test run, the state of workers, a long job. Keep one status pin per subject and overwrite it in place with pin_update as things move; an update of a status pin isn't highlighted, overwriting is what it is for. A finished status may stay on the board: the view shows status pins in a section of their own, newest update first, and older ones scroll out of view. Remove one that turned out wrong. The user may dismiss it.
 
@@ -124,13 +127,13 @@ The pin keeps the same ID and place, the revision goes up, and the wording befor
 
 stale: true in the answer means the user had typed or queued an answer against the earlier wording; it is kept and marked, and the answer will say which revision it was written against.
 
-Leaks can't be updated.`,
+Critical pins can't be updated.`,
 
 	"pin_remove": `Retract pins from your board: those that went stale, got answered some other way, or that other answers made moot. Give their IDs in pins and optionally a reason (kept for the log of the core, shown to nobody).
 
 A pin with a queued answer can be removed too: the answer comes back in answers, so nothing the user wrote is lost; act on it. Drafts on a removed pin are dropped. IDs not on the board come back in missing.
 
-Leaks can't be removed: a leak among the pins refuses the whole call. Only the user removes a leak, by acknowledging it.`,
+Critical pins can't be removed: a critical pin among the pins refuses the whole call. Only the user removes a critical pin, by acknowledging it.`,
 
 	"board_read": `Read your board without changing anything: board, name, every pin (id, kind, summary, revision, and queued, draft or rephrase where they apply) and queued, the number of answers waiting. files lists the files of large answers that are still on disk (pin, revision, path, size); delete them whenever you like. The user may answer pins at any time; queued: true shows which ones have an answer. Take the answers with board_take.
 

@@ -475,7 +475,7 @@ const KIND_COLOR: Record<Pin['kind'], string> = {
   question: 'permission',
   approval: 'success',
   task: 'warning',
-  leak: 'error',
+  critical: 'error',
   status: 'inactive',
   html: 'merged',
 }
@@ -590,7 +590,7 @@ function actions($: EngineInterface, c: Ctx, pin: Pin) {
       buttons.push(<Button key={k('rephrase')} label="Rephrase" onPress={() => answer($, pin, 'rephrase')} />)
       buttons.push(<Button key={k('dismiss')} label="Dismiss" onPress={() => answer($, pin, 'dismiss')} />)
       break
-    case 'leak':
+    case 'critical':
       buttons.push(<Button key={k('ack')} label="Acknowledge" variant="primary" onPress={() => answer($, pin, 'acknowledge')} />)
       break
     case 'status':
@@ -692,13 +692,13 @@ function fields($: EngineInterface, c: Ctx, pin: Pin) {
     )
   }
   if (pin.kind === 'status' || pin.kind === 'html') return out
-  const submit: Record<string, Action> = { leak: 'acknowledge' }
+  const submit: Record<string, Action> = { critical: 'acknowledge' }
   out.push(
     <Input
       key={`${pin.id}-text`}
-      placeholder={pin.kind === 'leak' ? 'Note (optional)' : 'Reply'}
+      placeholder={pin.kind === 'critical' ? 'Note (optional)' : 'Reply'}
       value={d.text ?? ''}
-      submitLabel={pin.kind === 'leak' ? 'acknowledge' : 'send'}
+      submitLabel={pin.kind === 'critical' ? 'acknowledge' : 'send'}
       onInput={v => typeInto(pin, 'text', v)}
       onSubmit={v => {
         typeInto(pin, 'text', v)
@@ -803,8 +803,8 @@ function boardPane($: EngineInterface, c: Ctx, data: Board, error: string, place
       </Box>
     )
   }
-  const leaks = data.pins.filter(p => p.kind === 'leak')
-  const main = data.pins.filter(p => p.kind !== 'leak' && p.kind !== 'status')
+  const critical = data.pins.filter(p => p.kind === 'critical')
+  const main = data.pins.filter(p => p.kind !== 'critical' && p.kind !== 'status')
   const status = data.pins
     .filter(p => p.kind === 'status')
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
@@ -821,8 +821,8 @@ function boardPane($: EngineInterface, c: Ctx, data: Board, error: string, place
         <Button key="browser" label="Browser" dimColor onPress={p => openBoard($, c.url, p.surface)} />
       </Box>
       {error ? <Text color="error">{error}</Text> : null}
-      {leaks.map(p => pinCard($, c, p))}
-      {main.length === 0 && leaks.length === 0 ? <Text dimColor>Nothing waits on you.</Text> : null}
+      {critical.map(p => pinCard($, c, p))}
+      {main.length === 0 && critical.length === 0 ? <Text dimColor>Nothing waits on you.</Text> : null}
       {main.map(p => pinCard($, c, p))}
       {status.length ? (
         <Box flexDirection="column" gap="xs">

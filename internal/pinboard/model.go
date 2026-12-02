@@ -10,7 +10,7 @@ import (
 // Pin kinds (contracts section 2)
 const (
 	KindDecision = "decision"
-	KindLeak     = "leak"
+	KindCritical = "critical"
 	KindStatus   = "status"
 	KindApproval = "approval"
 	KindTask     = "task"
@@ -18,8 +18,11 @@ const (
 	KindHTML     = "html"
 )
 
+// KindLeakOld is the name the critical kind had before: boards stored with it load as critical
+const KindLeakOld = "leak"
+
 // Kinds in the order the tools list them
-var Kinds = []string{KindDecision, KindLeak, KindStatus, KindApproval, KindTask, KindQuestion, KindHTML}
+var Kinds = []string{KindDecision, KindCritical, KindStatus, KindApproval, KindTask, KindQuestion, KindHTML}
 
 // Caps (contracts section 2). Text caps count characters (runes); HTML, values and images count bytes.
 const (
@@ -54,7 +57,7 @@ var LinkKinds = []string{"issue", "commit", "file", "message", "transcript", "ur
 // Actions the user can take on a pin of each kind
 var Actions = map[string][]string{
 	KindDecision: {"answer", "rephrase", "dismiss"},
-	KindLeak:     {"acknowledge"},
+	KindCritical: {"acknowledge"},
 	KindStatus:   {"dismiss"},
 	KindApproval: {"approve", "reject", "answer", "rephrase"},
 	KindTask:     {"done", "answer", "rephrase", "dismiss"},
@@ -65,7 +68,7 @@ var Actions = map[string][]string{
 // KindFields are the content fields each kind takes beside summary, detail and links
 var KindFields = map[string][]string{
 	KindDecision: {"options", "multiple", "maxChoices", "badge"},
-	KindLeak:     {},
+	KindCritical: {},
 	KindStatus:   {},
 	KindApproval: {"attachments"},
 	KindTask:     {"command", "paste", "warning"},

@@ -66,6 +66,9 @@ func Open(state string) (*Store, error) {
 			continue
 		}
 		for _, p := range b.Pins {
+			if p.Kind == KindLeakOld {
+				p.Kind = KindCritical
+			}
 			b.LastPin = max(b.LastPin, pinNumber(p.ID))
 		}
 		if b.Pins == nil {
@@ -412,8 +415,8 @@ func (s *Store) UpdatePin(agent, pin string, fields map[string]json.RawMessage) 
 	if p == nil {
 		return 0, false, notFound("no pin %s on board %s", pin, b.ID)
 	}
-	if p.Kind == KindLeak {
-		return 0, false, invalid("%s is a leak: only the user removes or changes a leak, by acknowledging it", pin)
+	if p.Kind == KindCritical {
+		return 0, false, invalid("%s is a critical pin: only the user removes or changes a critical pin, by acknowledging it", pin)
 	}
 	if len(fields) == 0 {
 		return 0, false, invalid("give at least one field to change")
@@ -454,8 +457,8 @@ func (s *Store) UpdatePin(agent, pin string, fields map[string]json.RawMessage) 
 	return p.Revision, stale, s.changed(b, false)
 }
 
-// RemovePins retracts pins of the board of an agent (pin_remove), handing over their queued answers. A leak among
-// them refuses the whole call.
+// RemovePins retracts pins of the board of an agent (pin_remove), handing over their queued answers. A critical pin
+// among them refuses the whole call.
 func (s *Store) RemovePins(agent string, ids []string, reason string) (removed []string, answers []AnswerOut, missing []string, err error) {
 	if err := capText("reason", reason, ReasonMax); err != nil {
 		return nil, nil, nil, err
@@ -470,8 +473,8 @@ func (s *Store) RemovePins(agent string, ids []string, reason string) (removed [
 		return nil, nil, nil, err
 	}
 	for _, id := range ids {
-		if _, p := findPin(b, id); p != nil && p.Kind == KindLeak {
-			return nil, nil, nil, invalid("%s is a leak: only the user removes a leak, by acknowledging it", id)
+		if _, p := findPin(b, id); p != nil && p.Kind == KindCritical {
+			return nil, nil, nil, invalid("%s is a critical pin: only the user removes a critical pin, by acknowledging it", id)
 		}
 	}
 	for _, id := range ids {

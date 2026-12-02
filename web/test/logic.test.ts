@@ -23,7 +23,7 @@ test("what each kind can send", () => {
   assert.equal(canSend(pin("p1"), "answer", { revision: 1 }), "pick an option or type an answer");
   assert.equal(canSend(pin("p1"), "answer", { revision: 1, choice: "files" }), null);
   assert.equal(canSend(pin("p8"), "answer", { revision: 1, text: "later" }), null);
-  assert.equal(canSend(pin("p2"), "dismiss", undefined), "a leak takes no dismiss");
+  assert.equal(canSend(pin("p2"), "dismiss", undefined), "a critical pin takes no dismiss");
   assert.equal(canSend(pin("p2"), "acknowledge", undefined), null);
   assert.equal(canSend(pin("p3"), "dismiss", undefined), null);
   assert.equal(canSend(pin("p5"), "done", undefined), null);
@@ -53,7 +53,7 @@ test("queued line names the option label", () => {
   assert.equal(queuedLine(p, p.answer!, false), "Answer · Files. Keep it simple.");
 });
 
-test("sections: leaks up top, status newest first at the bottom, the rest in board order", () => {
+test("sections: critical pins up top, status newest first at the bottom, the rest in board order", () => {
   const s = sections(board.pins);
   assert.deepEqual(s.important.map((p) => p.id), ["p2"]);
   assert.deepEqual(s.main.map((p) => p.id), ["p1", "p4", "p5", "p6", "p7", "p8", "p9"]);

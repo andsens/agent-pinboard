@@ -236,7 +236,7 @@ func TestGuidanceLengths(t *testing.T) {
 	}
 	// The opening states the rule, so an agent with no other context puts its asks on the board.
 	opening := Instructions("", "")[:800]
-	for _, want := range []string{"Every ask of the user goes on this pinboard, never only in chat", "decisions, approvals, offers to do more", "tasks only they can do", "relayed from workers, leaks", "don't repeat the question or its options", "ends with pins instead", "status pin", "Chat keeps explanations and results", "pin_task with the command in its command field", "holds over any older note or memory"} {
+	for _, want := range []string{"Every ask of the user goes on this pinboard, never only in chat", "decisions, approvals, offers to do more", "tasks only they can do", "relayed from workers, critical incidents", "don't repeat the question or its options", "ends with pins instead", "status pin", "Chat keeps explanations and results", "pin_task with the command in its command field", "holds over any older note or memory"} {
 		if !strings.Contains(opening, want) {
 			t.Errorf("the opening of the instructions should say %q", want)
 		}
@@ -311,8 +311,8 @@ func TestSchemasCarryCaps(t *testing.T) {
 			t.Errorf("%s: multiple or the maxChoices cap missing", tool)
 		}
 	}
-	if _, ok := props("pin_leak")["options"]; ok {
-		t.Error("pin_leak should not take options")
+	if _, ok := props("pin_critical")["options"]; ok {
+		t.Error("pin_critical should not take options")
 	}
 	if props("pin_task")["command"].(map[string]any)["maxLength"].(float64) != 2000 {
 		t.Error("command cap missing")
@@ -338,7 +338,7 @@ func TestMCPEndToEnd(t *testing.T) {
 	if !isErr || !strings.Contains(out["error"].(string), "summary: at most 160") {
 		t.Errorf("cap breach should be a tool error naming field and cap: %v", out)
 	}
-	if out, isErr = tool(t, ts, "ag", "pin_leak", map[string]any{"summary": "x", "options": []any{}}); !isErr {
+	if out, isErr = tool(t, ts, "ag", "pin_critical", map[string]any{"summary": "x", "options": []any{}}); !isErr {
 		t.Errorf("a field the kind doesn't take is a tool error: %v", out)
 	}
 

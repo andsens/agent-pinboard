@@ -45,8 +45,8 @@ What it does:
   `http://` link on the desktop surface or embed the view, hence the browser pane. Where loading fails, Browser says
   why in a toast and copies the URL.
 - **Pane**: the board drawn with the elements of the plugin API, beside the chat (the desktop app, the terminal in
-  fullscreen) or above the prompt, opened from the band or with `/pinboard`. The same regions as the view: leaks,
-  then the other pins in board order, then status pins newest update first with Clear all. Each pin has its
+  fullscreen) or above the prompt, opened from the band or with `/pinboard`. The same regions as the view: critical
+  pins, then the other pins in board order, then status pins newest update first with Clear all. Each pin has its
   summary with the badge and markers, options as buttons (ticks with `multiple`, sent with Send), a text field,
   the paste box and command of a task, folded details (markdown), attachments (diffs and text as code) and earlier
   wording, and the actions of the kind; a queued pin shows its action and Take back. Typing is saved as the draft on
