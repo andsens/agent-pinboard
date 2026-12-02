@@ -1,8 +1,10 @@
 package pinboard
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -175,13 +177,13 @@ func TestFlushTextMarksStaleAndSource(t *testing.T) {
 		Pin: "p6", Kind: KindQuestion, Summary: "Keep?", Action: "answer", Revision: 1, PinRevision: 2,
 		Text: "Keep,\nbut grey", Source: &Source{Agent: "w1", Name: "Worker"},
 	}, {
-		Pin: "p7", Kind: KindHTML, Summary: "Pick", Action: "answer", Revision: 1, PinRevision: 1,
-		Value: json.RawMessage(`[ "x" ]`),
+		Pin: "p7", Kind: KindTask, Summary: "Run it", Action: "done", Revision: 1, PinRevision: 1,
+		Output: "ok\n2 passed",
 	}})
 	for _, want := range []string{
 		`p6 question "Keep?" (relayed from w1, Worker): answer`,
 		"> Keep,\n> but grey\n(answered against revision 1, now 2)\n",
-		"Value:\n> [\"x\"]\n",
+		"Output:\n> ok\n> 2 passed\n",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("flush text lacks %q:\n%s", want, text)
@@ -312,6 +314,41 @@ func TestLeakLoadsAsCritical(t *testing.T) {
 	ok(t, err)
 	if strings.Contains(string(data), "leak") {
 		t.Fatalf("the next write should store critical: %s", data)
+	}
+}
+
+// A board stored with a free-form HTML pin, a kind since removed, loads without it and says so in the log; its
+// number stays used
+func TestHTMLPinsDroppedOnLoad(t *testing.T) {
+	s, dir := open(t)
+	board, gone := pin(t, s, me, KindStatus, Content{Summary: "Pick some"})
+	_, kept := pin(t, s, me, KindDecision, decision("Keep?"))
+	file := filepath.Join(dir, "boards", board+".json")
+	var raw map[string]any
+	data, err := os.ReadFile(file)
+	ok(t, err)
+	ok(t, json.Unmarshal(data, &raw))
+	p := raw["pins"].([]any)[0].(map[string]any)
+	p["kind"], p["html"] = KindHTMLOld, "<p>pick</p>"
+	p["draft"] = map[string]any{"revision": 1, "value": []string{"a"}}
+	data, err = json.Marshal(raw)
+	ok(t, err)
+	ok(t, os.WriteFile(file, data, 0o600))
+
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	s2, err := Open(dir)
+	ok(t, err)
+	b := must(s2.Get(board))
+	if len(b.Pins) != 1 || b.Pins[0].ID != kept {
+		t.Fatalf("the html pin should be gone: %+v", b.Pins)
+	}
+	if want := "dropping pin " + gone + " of board " + board; !strings.Contains(logged.String(), want) {
+		t.Fatalf("log lacks %q: %s", want, logged.String())
+	}
+	if _, next := pin(t, s2, me, KindStatus, Content{Summary: "Next"}); next == gone {
+		t.Fatalf("the number of the dropped pin was used again: %s", next)
 	}
 }
 
@@ -477,8 +514,8 @@ func TestCaps(t *testing.T) {
 	refused(t, err, "http or https")
 	_, _, err = s.AddPin(me, KindQuestion, Content{Summary: "x"}, "")
 	refused(t, err, "source: required")
-	_, _, err = s.AddPin(me, KindHTML, Content{Summary: "x", HTML: strings.Repeat("x", 64<<10+1)}, "")
-	refused(t, err, "html: at most 65536 bytes")
+	_, _, err = s.AddPin(me, KindHTMLOld, Content{Summary: "x"}, "")
+	refused(t, err, "kind")
 	_, _, err = s.AddPin(me, KindStatus, Content{Summary: "x"}, strings.Repeat("n", 61))
 	refused(t, err, "name: at most 60")
 	err = ParseContent(KindCritical, fields(t, map[string]any{"command": "ls"}), &Content{})
@@ -489,10 +526,6 @@ func TestCaps(t *testing.T) {
 	refused(t, s.PutAnswer(board, p, Reply{Action: "answer", Choice: "zzz"}), "isn't an option")
 	refused(t, s.PutAnswer(board, p, Reply{Action: "answer"}), "an option, text or both")
 	refused(t, s.PutAnswer(board, p, Reply{Action: "done"}), "takes answer, rephrase, dismiss")
-	_, h := pin(t, s, me, KindHTML, Content{Summary: "x", HTML: "<p>"})
-	big, _ := json.Marshal(strings.Repeat("x", 16<<10))
-	refused(t, s.PutDraft(board, h, Reply{Value: big}), "value: at most 16384 bytes")
-	ok(t, s.PutAnswer(board, h, Reply{Action: "answer", Value: json.RawMessage(`["a"]`)}))
 }
 
 func TestImageAttachment(t *testing.T) {
@@ -659,11 +692,8 @@ func TestLargeThreshold(t *testing.T) {
 	if Large(AnswerOut{Text: strings.Repeat("é", LargeAnswer)}) {
 		t.Fatal("2,000 characters are not large (characters, not bytes)")
 	}
-	if !Large(AnswerOut{Text: strings.Repeat("x", 1000), Output: strings.Repeat("y", 990), Value: json.RawMessage(`[ "abcdefgh" ]`)}) {
-		t.Fatal("text, output and compact value count together")
-	}
-	if Large(AnswerOut{Text: strings.Repeat("x", 1990), Value: json.RawMessage(`[ "abcdef" ]`)}) {
-		t.Fatal("the value counts compact")
+	if !Large(AnswerOut{Text: strings.Repeat("x", 1000), Output: strings.Repeat("y", 1001)}) {
+		t.Fatal("text and output count together")
 	}
 }
 
@@ -733,13 +763,13 @@ func TestLargeAnswerSavedAtFlush(t *testing.T) {
 
 func TestAnswerFileSectionsAndDelete(t *testing.T) {
 	s, dir := open(t)
-	board, p := pin(t, s, me, KindHTML, Content{Summary: "Pick", HTML: "<p>x</p>"})
-	ok(t, s.PutAnswer(board, p, Reply{Action: "answer", Text: "see value", Value: json.RawMessage(`{"items":["` + strings.Repeat("a", 2000) + `"]}`)}))
+	board, p := pin(t, s, me, KindTask, Content{Summary: "Run it", Paste: true})
+	ok(t, s.PutAnswer(board, p, Reply{Action: "done", Text: "see output", Output: strings.Repeat("a", 2000)}))
 	a := must(s.Take(me, nil, 0, false)).Answers[0]
 	data, err := os.ReadFile(a.File)
 	ok(t, err)
-	want := "Text:\nsee value\n\nValue:\n{\n  \"items\": [\n    \"" + strings.Repeat("a", 2000) + "\"\n  ]\n}\n"
-	if string(data) != want || a.Value != nil {
+	want := "Text:\nsee output\n\nOutput:\n" + strings.Repeat("a", 2000) + "\n"
+	if string(data) != want || a.Text != "" || a.Output != "" {
 		t.Fatalf("file:\n%s", data)
 	}
 	// a large answer pin_remove hands over comes in full

@@ -1,10 +1,9 @@
 // Board JSON and its parts, docs/contracts.md sections 2 to 4.
 
-export type Kind = "decision" | "critical" | "status" | "approval" | "task" | "question" | "html";
+export type Kind = "decision" | "critical" | "status" | "approval" | "task" | "question";
 export type Action = "answer" | "acknowledge" | "dismiss" | "approve" | "reject" | "done" | "rephrase";
 export type LinkKind = "issue" | "commit" | "file" | "message" | "transcript" | "url";
 export type ThemeMode = "light" | "dark";
-export type Capability = "open-link" | "open-session";
 /** Set by the agent on a decision or question. */
 export type Badge = "blocker" | "default" | "later";
 
@@ -41,7 +40,6 @@ export interface Draft {
   choices?: string[];
   text?: string;
   output?: string;
-  value?: unknown;
 }
 
 /** What the user sent, queued until it is delivered or taken (section 4). */
@@ -68,7 +66,6 @@ export interface Wording {
   paste?: boolean;
   warning?: string;
   source?: Source;
-  html?: string;
 }
 
 export interface Pin extends Wording {

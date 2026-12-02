@@ -2,14 +2,16 @@
 
 ## Parts
 
-- **core** (Go, `pinboard serve`): keeps the boards under `$XDG_STATE_HOME/pinboard`, serves the view, an
-  HTTP API with server-sent events, and the MCP server agents pin through.
-- **view** (`web/`): the board in the browser.
+- **core** (Go, `pinboard serve`): keeps the boards under `$XDG_STATE_HOME/pinboard`, serves an HTTP API with
+  server-sent events, and the MCP server agents pin through.
+- **shared board rules** (`shared/board/`): what each pin kind lets the user do, what counts as queued, and the labels
+  a board shows, as TypeScript without a UI. The Paseo plugin keeps a copy in `paseo/shared/board/` (`npm run sync`
+  in `paseo/`), and a test there fails while the copy is behind.
 - **Paseo bridge** (`paseo/`): starts the core, opens the board from a composer pill and sends the queued answers to
   the agent once it is idle.
 - **Claude Code bridge** (`claude-desktop/`): the same for Claude Code sessions, as a plugin: starts the core, gives
   each session the pinboard tools under its own session ID, sends the queued answers once the session is idle, and
-  opens the board in the browser pane of the desktop app from a band above the prompt.
+  draws the board in a pane beside the chat, opened from a band above the prompt.
 
 The interfaces between them are in [contracts.md](contracts.md), with a fixture board in
 [fixtures/board.json](fixtures/board.json).
@@ -21,27 +23,6 @@ go build -o pinboard .
 ./pinboard serve        # prints: listening http://127.0.0.1:<port>
 go test ./... && go vet ./...
 ```
-
-## View
-
-TypeScript bundled by esbuild, in `web/` (details in [web/README.md](../web/README.md)):
-
-```sh
-cd web
-npm ci
-npm run build        # web/dist, which serve finds when run from the repo root
-npm run typecheck && npm test
-```
-
-Dev mode, for working on the view while agents use the board:
-
-```sh
-./pinboard serve --dev web    # builds web/dist, rebuilds on every change under web/src or web/static
-```
-
-Open views reload themselves after each rebuild and come back to the same board, scroll position and expanded
-details. Without a core, `cd web && npm run dev` serves the view against the fixture board, with a stub host at
-`/dev/host.html` that plays the Paseo bridge side (delivery, open-link, open-session) and logs every message.
 
 ## Paseo bridge
 
@@ -67,10 +48,10 @@ claude plugin validate claude-desktop
 The flake builds the parts:
 
 ```sh
-nix build .#pinboard   # the core, with the view at share/pinboard/web, where serve finds it
+nix build .#pinboard         # the core
 nix build .#paseo-plugin     # the Paseo plugin, starting the pinboard of the same flake
 nix build .#claude-plugin    # the Claude Code plugin, starting the pinboard of the same flake
-nix flake check              # builds the core, the view and both plugins; the Go tests run in the core build
+nix flake check              # builds the core and both plugins; the Go tests run in the core build
 nix develop                  # go, gopls and nodejs
 ```
 
@@ -89,9 +70,9 @@ gh workflow run release.yml -f version=v0.2.0
 ```
 
 The workflow `.github/workflows/release.yml` runs `nix flake check` and `scripts/bundle-plugins.sh`, which builds a
-core for Linux, macOS and Windows on x86 and arm with the view. From that it makes:
+core for Linux, macOS and Windows on x86 and arm. From that it makes:
 
-- a commit of its own with the Claude Code plugin (`claude-desktop/`), the view in `web/` and the cores in
+- a commit of its own with the Claude Code plugin (`claude-desktop/`) and the cores in
   `cores/<os>-<arch>/`, outside main and without a parent, tagged `release-<tag>`, so the binaries stay out of the
   history of main. Claude Code installs plugins from Git, so its plugin needs the cores in a commit.
 - a commit on main, `chore: Release <tag>`, that writes the tag into `paseo/server/version.ts` and points the plugin
@@ -99,7 +80,7 @@ core for Linux, macOS and Windows on x86 and arm with the view. From that it mak
   workflow tags this commit `<tag>` and pushes it with the two tags in one atomic push; when main moved meanwhile, the
   push fails and the workflow can run again.
 - a GitHub release of the tag with generated notes and the assets `pinboard-<os>-<arch>.tar.gz`
-  (`bin/pinboard[.exe]` and `share/pinboard/web/`, as in the Nix package) and `SHA256SUMS`.
+  (`bin/pinboard[.exe]`, as in the Nix package) and `SHA256SUMS`.
 
 Last, it fast-forwards `stable`, the default branch on GitHub, to the tag. Development stays on main: the release
 commit is on main, so `stable` always fast-forwards to the next one. Paseo installs and updates from `stable`, and its

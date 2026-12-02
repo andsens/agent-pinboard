@@ -3,7 +3,7 @@ import { createInterface } from "node:readline";
 
 /** How long the core may take to print its `listening` line. */
 const START_TIMEOUT_MS = 20_000;
-/** The same for a dev core, which first builds the core (in `nix develop` on its first run) and the view. */
+/** The same for a dev core, which first builds the core (in `nix develop` on its first run). */
 const DEV_START_TIMEOUT_MS = 300_000;
 /** How much of the stderr of the core an error message carries. */
 const STDERR_TAIL = 2_000;
@@ -18,19 +18,10 @@ export interface ServeConfig {
   binary: string;
   /** `--state`; empty for the default of the core. */
   state: string;
-  /**
-   * A Pinboard checkout to run a dev core from (`serve --dev <checkout>/web`), for the dev plugin; empty or
-   * left out for the plugin core.
-   */
+  /** A Pinboard checkout to build and run a dev core from, for the dev plugin; empty or left out for the plugin core. */
   checkout?: string;
   /** The Port setting: empty for `DEFAULT_PORT`, `0` for a free port the core picks. */
   port?: string;
-  /** The Extra addresses setting: hosts, or host:port, separated by spaces or commas, for more `--listen`s. */
-  listen?: string;
-  /** The Public URL setting: `--public-url`; empty for none. */
-  publicUrl?: string;
-  /** `--web`, the built view: set for a downloaded core, which has the view beside it; else left out. */
-  web?: string;
 }
 
 /** The `--listen` address of a Port setting; throws on a value that is no port. */
@@ -40,18 +31,6 @@ export function listenAddr(port: string | undefined): string {
   const n = /^\d+$/.test(text) ? Number(text) : NaN;
   if (!(n >= 0 && n <= 65535)) throw new Error(`Pinboard settings: Port ${JSON.stringify(text)} is no port (0 to 65535)`);
   return `127.0.0.1:${n}`;
-}
-
-/**
- * The further `--listen` addresses of an Extra addresses setting: each a host, which gets the port of the Port
- * setting, or a host:port. An IPv6 address goes in brackets.
- */
-export function extraListenAddrs(listen: string | undefined, port: string | undefined): string[] {
-  const portOf = listenAddr(port).slice("127.0.0.1:".length);
-  return (listen ?? "")
-    .split(/[\s,]+/)
-    .filter((addr) => addr !== "")
-    .map((addr) => (/^(\[[^\]]*\]|[^:]*):\d+$/.test(addr) ? addr : `${addr}:${portOf}`));
 }
 
 /** How to start a core: the command, its arguments, where, and whether in a process group of its own. */
@@ -66,27 +45,16 @@ export interface Launch {
 export type Spawn = (launch: Launch) => ChildProcessWithoutNullStreams;
 export type Terminate = (child: ChildProcessWithoutNullStreams) => Promise<void>;
 
-/** The arguments of `pinboard serve` for a configuration (contract section 7). A checkout wins over `web`. */
+/** The arguments of `pinboard serve` for a configuration (contract section 7). */
 export function serveArgs(config: ServeConfig): string[] {
   const state = config.state.trim();
-  const checkout = config.checkout?.trim();
-  const publicUrl = config.publicUrl?.trim();
-  const web = config.web?.trim();
-  return [
-    "serve",
-    "--listen",
-    listenAddr(config.port),
-    ...extraListenAddrs(config.listen, config.port).flatMap((addr) => ["--listen", addr]),
-    ...(publicUrl ? ["--public-url", publicUrl] : []),
-    ...(state ? ["--state", state] : []),
-    ...(checkout ? ["--dev", "web"] : web ? ["--web", web] : []),
-  ];
+  return ["serve", "--listen", listenAddr(config.port), ...(state ? ["--state", state] : [])];
 }
 
 /**
  * How to start the core of a configuration. Without a checkout: the binary (`defaultBinary` when the setting is
- * empty) with `serve`. With one: in the checkout, the Binary setting with `serve --dev web` when it is set, else the
- * core built from the checkout to `devBinary` inside `nix develop` (which brings Go and Node), then started the same
+ * empty) with `serve`. With one: in the checkout, the Binary setting with `serve` when it is set, else the
+ * core built from the checkout to `devBinary` inside `nix develop` (which brings Go), then started the same
  * way.
  */
 export function launchOf(config: ServeConfig, defaultBinary: string, devBinary: string): Launch {
@@ -116,14 +84,6 @@ export function baseOf(url: string): string {
   u.hash = "";
   if (!u.pathname.endsWith("/")) u.pathname += "/";
   return u.toString();
-}
-
-/**
- * The base URL of the core for what the user opens (Open in browser, the frame of a free-form pin): the Public URL
- * setting when set, else `base`.
- */
-export function publicBase(base: string, publicUrl: string | undefined): string {
-  return publicUrl?.trim() ? baseOf(publicUrl) : base;
 }
 
 /** The MCP URL of the core for one agent (contract section 6). */

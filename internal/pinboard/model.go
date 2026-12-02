@@ -3,7 +3,6 @@
 package pinboard
 
 import (
-	"encoding/json"
 	"time"
 )
 
@@ -15,16 +14,18 @@ const (
 	KindApproval = "approval"
 	KindTask     = "task"
 	KindQuestion = "question"
-	KindHTML     = "html"
 )
 
 // KindLeakOld is the name the critical kind had before: boards stored with it load as critical
 const KindLeakOld = "leak"
 
-// Kinds in the order the tools list them
-var Kinds = []string{KindDecision, KindCritical, KindStatus, KindApproval, KindTask, KindQuestion, KindHTML}
+// KindHTMLOld is the free-form HTML kind, since removed: boards stored with such pins load without them
+const KindHTMLOld = "html"
 
-// Caps (contracts section 2). Text caps count characters (runes); HTML, values and images count bytes.
+// Kinds in the order the tools list them
+var Kinds = []string{KindDecision, KindCritical, KindStatus, KindApproval, KindTask, KindQuestion}
+
+// Caps (contracts section 2). Text caps count characters (runes); images count bytes.
 const (
 	SummaryMax           = 160
 	DetailMax            = 4000
@@ -43,10 +44,8 @@ const (
 	ImageBytesMax        = 5 << 20
 	CommandMax           = 2000
 	WarningMax           = 160
-	HTMLBytesMax         = 64 << 10
 	AnswerTextMax        = 4000
 	OutputMax            = 16000
-	ValueBytesMax        = 16 << 10
 	ReasonMax            = 160
 	BoardNameMax         = 60
 	// DismissedMax is how many status pins the user dismissed a board keeps for pin_update (Board.Dismissed)
@@ -64,7 +63,6 @@ var Actions = map[string][]string{
 	KindApproval: {"approve", "reject", "answer", "rephrase"},
 	KindTask:     {"done", "answer", "rephrase", "dismiss"},
 	KindQuestion: {"answer", "rephrase", "dismiss"},
-	KindHTML:     {"answer", "rephrase", "dismiss"},
 }
 
 // KindFields are the content fields each kind takes beside summary, detail and links
@@ -75,7 +73,6 @@ var KindFields = map[string][]string{
 	KindApproval: {"attachments"},
 	KindTask:     {"command", "paste", "warning"},
 	KindQuestion: {"options", "multiple", "maxChoices", "badge", "source"},
-	KindHTML:     {"html"},
 }
 
 // Badges an agent may set on a decision or a question (contracts section 2): blocker (work waits on it), default
@@ -129,7 +126,6 @@ type Content struct {
 	Paste       bool         `json:"paste,omitempty"`
 	Warning     string       `json:"warning,omitempty"`
 	Source      *Source      `json:"source,omitempty"`
-	HTML        string       `json:"html,omitempty"`
 }
 
 // Previous is the content of a pin before its latest update
@@ -140,14 +136,13 @@ type Previous struct {
 
 // Reply is a draft or an answer (contracts section 4). A draft has no Action and no At.
 type Reply struct {
-	Revision int             `json:"revision"`
-	Action   string          `json:"action,omitempty"`
-	Choice   string          `json:"choice,omitempty"`
-	Choices  []string        `json:"choices,omitempty"`
-	Text     string          `json:"text,omitempty"`
-	Output   string          `json:"output,omitempty"`
-	Value    json.RawMessage `json:"value,omitempty"`
-	At       *time.Time      `json:"at,omitempty"`
+	Revision int        `json:"revision"`
+	Action   string     `json:"action,omitempty"`
+	Choice   string     `json:"choice,omitempty"`
+	Choices  []string   `json:"choices,omitempty"`
+	Text     string     `json:"text,omitempty"`
+	Output   string     `json:"output,omitempty"`
+	At       *time.Time `json:"at,omitempty"`
 }
 
 type Rephrase struct {
@@ -203,21 +198,20 @@ type Summary struct {
 
 // AnswerOut is one answer of the queue as board_read and the flush hand it out
 type AnswerOut struct {
-	Pin         string          `json:"pin"`
-	Kind        string          `json:"kind"`
-	Summary     string          `json:"summary"`
-	Action      string          `json:"action"`
-	Revision    int             `json:"revision"`
-	PinRevision int             `json:"pinRevision"`
-	Choice      string          `json:"choice,omitempty"`
-	Label       string          `json:"label,omitempty"`
-	Choices     []string        `json:"choices,omitempty"`
-	Labels      []string        `json:"labels,omitempty"`
-	Text        string          `json:"text,omitempty"`
-	Output      string          `json:"output,omitempty"`
-	Value       json.RawMessage `json:"value,omitempty"`
-	Source      *Source         `json:"source,omitempty"`
-	// File, Size and Head stand in for text, output and value when a flush or board_take saved a large answer to a
+	Pin         string   `json:"pin"`
+	Kind        string   `json:"kind"`
+	Summary     string   `json:"summary"`
+	Action      string   `json:"action"`
+	Revision    int      `json:"revision"`
+	PinRevision int      `json:"pinRevision"`
+	Choice      string   `json:"choice,omitempty"`
+	Label       string   `json:"label,omitempty"`
+	Choices     []string `json:"choices,omitempty"`
+	Labels      []string `json:"labels,omitempty"`
+	Text        string   `json:"text,omitempty"`
+	Output      string   `json:"output,omitempty"`
+	Source      *Source  `json:"source,omitempty"`
+	// File, Size and Head stand in for text and output when a flush or board_take saved a large answer to a
 	// file: its path, its size in bytes and its first lines
 	File string `json:"file,omitempty"`
 	Size int    `json:"size,omitempty"`

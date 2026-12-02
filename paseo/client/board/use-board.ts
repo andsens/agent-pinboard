@@ -6,7 +6,7 @@ import { editedDraft, reconcileDrafts, toReport } from "./drafts";
 import type { Action, Board, Draft, Pin } from "../../shared/board/types";
 import { boardSubscription, pinAnswerRpc, pinDraftRpc, pinSeenRpc } from "../../shared/contracts";
 
-/** How long typing waits before the draft goes to the core, as in the view. */
+/** How long typing waits before the draft goes to the core. */
 export const DRAFT_SAVE_MS = 400;
 
 export interface BoardFeedState {
@@ -17,7 +17,7 @@ export interface BoardFeedState {
 
 /**
  * The board an agent owns, live from the plugin server (board.watch), with the drafts typed here and the actions that
- * answer through the plugin server. The same rules as the view (web/src/main.ts).
+ * answer through the plugin server.
  */
 export function useBoard(agentId: string) {
   const toast = useToast();

@@ -65,12 +65,20 @@ func Open(state string) (*Store, error) {
 			log.Printf("pinboard: skipping %s: it holds board %q", f, b.ID)
 			continue
 		}
+		pins := b.Pins[:0]
 		for _, p := range b.Pins {
 			if p.Kind == KindLeakOld {
 				p.Kind = KindCritical
 			}
+			// the number of a dropped pin stays used, so no later pin gets its ID
 			b.LastPin = max(b.LastPin, pinNumber(p.ID))
+			if p.Kind == KindHTMLOld {
+				log.Printf("pinboard: dropping pin %s of board %s: free-form HTML pins are no longer supported", p.ID, b.ID)
+				continue
+			}
+			pins = append(pins, p)
 		}
+		b.Pins = pins
 		for _, p := range b.Dismissed {
 			b.LastPin = max(b.LastPin, pinNumber(p.ID))
 		}
@@ -548,7 +556,7 @@ func answerOut(p *Pin) AnswerOut {
 	a := p.Answer
 	out := AnswerOut{
 		Pin: p.ID, Kind: p.Kind, Summary: p.Summary, Action: a.Action, Revision: a.Revision,
-		PinRevision: p.Revision, Choice: a.Choice, Text: a.Text, Output: a.Output, Value: a.Value, Source: p.Source,
+		PinRevision: p.Revision, Choice: a.Choice, Text: a.Text, Output: a.Output, Source: p.Source,
 	}
 	if a.Choice != "" {
 		out.Label = optionLabel(p, a.Choice)
@@ -671,7 +679,7 @@ func (s *Store) Unflush(board string, answers []AnswerOut) (int, error) {
 			// the fields are in the file only: without the stash the answer can't come back whole
 			continue
 		default:
-			r := &Reply{Revision: a.Revision, Action: a.Action, Choice: a.Choice, Choices: a.Choices, Text: a.Text, Output: a.Output, Value: a.Value}
+			r := &Reply{Revision: a.Revision, Action: a.Action, Choice: a.Choice, Choices: a.Choices, Text: a.Text, Output: a.Output}
 			if validateReply(p, r, true) != nil {
 				continue
 			}
@@ -875,7 +883,7 @@ func (s *Store) DeleteAnswer(board, pin string) error {
 		return nil
 	}
 	a := p.Answer
-	p.Draft = &Reply{Revision: a.Revision, Choice: a.Choice, Choices: a.Choices, Text: a.Text, Output: a.Output, Value: a.Value}
+	p.Draft = &Reply{Revision: a.Revision, Choice: a.Choice, Choices: a.Choices, Text: a.Text, Output: a.Output}
 	p.Answer = nil
 	return s.changed(b, false)
 }

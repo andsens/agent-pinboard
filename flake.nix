@@ -22,28 +22,6 @@
         in
         {
           default = own.pinboard;
-          # The built view (web/dist), which serve finds at ../share/pinboard/web beside the binary
-          view = pkgs.buildNpmPackage {
-            pname = "pinboard-view";
-            inherit version;
-            src = lib.fileset.toSource {
-              root = ./web;
-              fileset = lib.fileset.unions [
-                ./web/package.json
-                ./web/package-lock.json
-                ./web/build.mjs
-                ./web/tsconfig.json
-                ./web/src
-                ./web/static
-              ];
-            };
-            npmDepsHash = "sha256-P1xpwbWNcjBNLIewDHMgzWPdygPWtmu9regstFSblVs=";
-            installPhase = ''
-              runHook preInstall
-              cp -r dist $out
-              runHook postInstall
-            '';
-          };
           pinboard = pkgs.buildGoModule {
             pname = "pinboard";
             inherit version;
@@ -58,18 +36,12 @@
                 ./detach_unix.go
                 ./detach_windows.go
                 ./internal
-                # a test keeps the CSP of free-form frames in step with the view
-                ./web/src/frame.ts
-                # and the skill of the Claude Code bridge in step with the server instructions
+                # a test keeps the skill of the Claude Code bridge in step with the server instructions
                 ./claude-desktop/skills/pinboard/SKILL.md
               ];
             };
             # no dependencies outside the standard library
             vendorHash = null;
-            postInstall = ''
-              mkdir -p $out/share/pinboard
-              cp -r ${own.view} $out/share/pinboard/web
-            '';
             meta = {
               description = "A board where agents pin what needs the user";
               mainProgram = "pinboard";
@@ -128,7 +100,6 @@
       checks = forAll (pkgs: {
         inherit (self.packages.${pkgs.stdenv.hostPlatform.system})
           pinboard
-          view
           paseo-plugin
           claude-plugin
           ;

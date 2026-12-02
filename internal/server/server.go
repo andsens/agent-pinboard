@@ -1,5 +1,5 @@
-// Package server serves the HTTP API with server-sent events, the view and the MCP server of docs/contracts.md
-// (sections 6 and 7).
+// Package server serves the HTTP API with server-sent events and the MCP server of docs/contracts.md (sections 6 and
+// 7).
 package server
 
 import (
@@ -9,10 +9,7 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
-	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,43 +24,14 @@ import (
 const maxBody = 4 << 20
 
 type Server struct {
-	store   *pinboard.Store
-	web     string // directory of the built view, or ""
-	events  *hub
-	mux     *http.ServeMux
-	public  string          // the URL links for the user point at (SetPublic), or ""
-	origins map[string]bool // origins allowed besides loopback ones (AllowOrigin)
+	store  *pinboard.Store
+	events *hub
+	mux    *http.ServeMux
 }
 
-// SetPublic makes url the address of the core in links meant for the user, such as the board link in the MCP
-// instructions, and allows its origin. Agents keep the address they reached the core on.
-func (s *Server) SetPublic(url string) {
-	s.public = strings.TrimRight(url, "/")
-	if o := originOf(url); o != "" {
-		s.AllowOrigin(o)
-	}
-}
-
-// AllowOrigin allows origin (scheme://host[:port]) where only loopback origins are allowed otherwise
-func (s *Server) AllowOrigin(origin string) {
-	if s.origins == nil {
-		s.origins = map[string]bool{}
-	}
-	s.origins[strings.ToLower(origin)] = true
-}
-
-// originOf gives scheme://host[:port] of an absolute URL, else ""
-func originOf(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		return ""
-	}
-	return u.Scheme + "://" + u.Host
-}
-
-// New wires a store to the HTTP handlers. web is the directory of the built view; "" serves a placeholder page.
-func New(store *pinboard.Store, web string) *Server {
-	s := &Server{store: store, web: web, events: newHub(), mux: http.NewServeMux()}
+// New wires a store to the HTTP handlers.
+func New(store *pinboard.Store) *Server {
+	s := &Server{store: store, events: newHub(), mux: http.NewServeMux()}
 	store.OnChange = s.events.changed
 	m := s.mux
 	// For probes, such as a memo injector asking whether the board is up: answers at once, touches no board
@@ -87,36 +55,30 @@ func New(store *pinboard.Store, web string) *Server {
 		w.Header().Set("Allow", "POST")
 		http.Error(w, "POST JSON-RPC messages here", http.StatusMethodNotAllowed)
 	})
-	m.HandleFunc("GET /", s.view)
 	return s
 }
 
 // ServeHTTP refuses requests from pages elsewhere (DNS rebinding) for /mcp and every write under /api
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	write := r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions
-	if (r.URL.Path == "/mcp" || (write && strings.HasPrefix(r.URL.Path, "/api/"))) && !s.originAllowed(r.Header.Get("Origin")) {
+	if (r.URL.Path == "/mcp" || (write && strings.HasPrefix(r.URL.Path, "/api/"))) && !originAllowed(r.Header.Get("Origin")) {
 		http.Error(w, "origin not allowed", http.StatusForbidden)
 		return
 	}
 	s.mux.ServeHTTP(w, r)
 }
 
-// originAllowed: no Origin header, a loopback one with any port, or one allowed with AllowOrigin
-func (s *Server) originAllowed(origin string) bool {
-	if origin == "" || s.origins[strings.ToLower(origin)] {
+// originAllowed: no Origin header, or a loopback one (http://127.0.0.1, localhost or [::1]) with any port
+func originAllowed(origin string) bool {
+	if origin == "" {
 		return true
 	}
-	return loopback(strings.TrimPrefix(origin, "http://"), origin)
-}
-
-// loopback reports whether host (host[:port]) is a loopback name; full must start with http:// for an origin
-func loopback(host, full string) bool {
-	if full != "" && !strings.HasPrefix(full, "http://") {
+	host, ok := strings.CutPrefix(origin, "http://")
+	if !ok {
 		return false
 	}
 	if i := strings.LastIndex(host, ":"); i >= 0 && !strings.HasSuffix(host, "]") {
-		port := host[i+1:]
-		if _, err := strconv.Atoi(port); err != nil {
+		if _, err := strconv.Atoi(host[i+1:]); err != nil {
 			return false
 		}
 		host = host[:i]
@@ -281,60 +243,6 @@ func (s *Server) unflush(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]int{"restored": n})
-}
-
-const placeholder = `<!doctype html><meta charset=utf-8><title>Pinboard</title>
-<p>The board view isn't built. Build it in <code>web/</code> (it lands in <code>web/dist</code>) or start the core
-with <code>--web &lt;dir&gt;</code>. The API is at <a href="/api/boards">/api/boards</a>.</p>
-`
-
-func (s *Server) view(w http.ResponseWriter, r *http.Request) {
-	if s.web == "" {
-		if r.URL.Path != "/" {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		io.WriteString(w, placeholder)
-		return
-	}
-	// The view changes under the same file names on every build (dev mode rebuilds it in place), so the browser
-	// revalidates each file instead of keeping a copy it guesses is still fresh from Last-Modified.
-	w.Header().Set("Cache-Control", "no-cache")
-	if r.URL.Path == "/" || r.URL.Path == "/index.html" {
-		s.page(w, r, "index.html")
-		return
-	}
-	if r.URL.Path == "/pin.html" {
-		s.page(w, r, "pin.html")
-		return
-	}
-	http.FileServer(http.Dir(s.web)).ServeHTTP(w, r)
-}
-
-// assetRef matches the references of the pages of the view (index.html, and pin.html for one free-form pin) to the
-// files of the build.
-var assetRef = regexp.MustCompile(`(src|href)="(app\.js|pin\.js|style\.css)"`)
-
-// page serves a page of the view with each reference to app.js, pin.js and style.css carrying the modification time
-// of that file, so a browser that still holds an older copy under the plain name (from before no-cache) fetches the
-// new one.
-func (s *Server) page(w http.ResponseWriter, r *http.Request, name string) {
-	page, err := os.ReadFile(filepath.Join(s.web, name))
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	page = assetRef.ReplaceAllFunc(page, func(m []byte) []byte {
-		sub := assetRef.FindSubmatch(m)
-		info, err := os.Stat(filepath.Join(s.web, string(sub[2])))
-		if err != nil {
-			return m
-		}
-		return []byte(fmt.Sprintf(`%s="%s?v=%d"`, sub[1], sub[2], info.ModTime().UnixNano()))
-	})
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Write(page)
 }
 
 // hub fans board changes out to the clients of GET /api/events

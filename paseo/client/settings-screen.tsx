@@ -51,27 +51,15 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
             "48790",
           )}
           {input(
-            "listen",
-            "Extra addresses",
-            "More addresses the core listens on besides 127.0.0.1, such as the address of a sandbox that a browser on the host reaches: hosts, which get the port above, or host:port, separated by spaces or commas. Empty: only 127.0.0.1, which keeps a core outside a sandbox closed to the network.",
-            "169.254.1.2",
-          )}
-          {input(
-            "publicUrl",
-            "Public URL",
-            "The address of the core in what you open: board links from agents, Open in browser and free-form pins. Agents keep the 127.0.0.1 MCP address. Empty: the 127.0.0.1 address.",
-            "http://169.254.1.2:48790/",
-          )}
-          {input(
             "coreUrl",
             "Core URL",
-            "A core that runs elsewhere, such as pinboard serve --dev web, to use instead of starting one: its view, API and MCP server. Agents get the new MCP address when they next open. Empty: start the binary.",
+            "A core that runs elsewhere, such as a pinboard serve started by hand, to use instead of starting one: its API and MCP server. Agents get the new MCP address when they next open. Empty: start the binary.",
             "http://127.0.0.1:8740/",
           )}
           {input(
             "checkout",
             "Checkout",
-            "Dev plugin only (installed from a checkout): the Pinboard checkout to run the core from with serve --dev web. Empty: the checkout the plugin was installed from.",
+            "Dev plugin only (installed from a checkout): the Pinboard checkout to build and run the core from. Empty: the checkout the plugin was installed from.",
           )}
         </SettingsCard>
       </SettingsSection>

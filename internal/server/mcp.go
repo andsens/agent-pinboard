@@ -47,7 +47,6 @@ func (s *Server) mcpPost(w http.ResponseWriter, r *http.Request) {
 	if len(agent) > pinboard.AgentMax {
 		agent = agent[:pinboard.AgentMax]
 	}
-	host := r.Host
 	body = bytes.TrimSpace(body)
 	if len(body) > 0 && body[0] == '[' {
 		var msgs []json.RawMessage
@@ -57,7 +56,7 @@ func (s *Server) mcpPost(w http.ResponseWriter, r *http.Request) {
 		}
 		var out []any
 		for _, m := range msgs {
-			if a := s.handle(m, agent, host); a != nil {
+			if a := s.handle(m, agent); a != nil {
 				out = append(out, a)
 			}
 		}
@@ -68,7 +67,7 @@ func (s *Server) mcpPost(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, out)
 		return
 	}
-	if a := s.handle(body, agent, host); a != nil {
+	if a := s.handle(body, agent); a != nil {
 		writeJSON(w, 200, a)
 		return
 	}
@@ -76,7 +75,7 @@ func (s *Server) mcpPost(w http.ResponseWriter, r *http.Request) {
 }
 
 // handle answers one message; nil for notifications and responses
-func (s *Server) handle(raw json.RawMessage, agent, host string) any {
+func (s *Server) handle(raw json.RawMessage, agent string) any {
 	var m rpcMessage
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return rpcError(nil, -32700, "parse error: "+err.Error())
@@ -107,7 +106,7 @@ func (s *Server) handle(raw json.RawMessage, agent, host string) any {
 			"protocolVersion": v,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "pinboard", "title": "Pinboard", "version": version},
-			"instructions":    Instructions(host, s.public),
+			"instructions":    instructions,
 		})
 	case "ping":
 		return rpcOK(m.ID, map[string]any{})
@@ -325,7 +324,7 @@ func contentProps() obj {
 			"kind":   obj{"type": "string", "enum": pinboard.LinkKinds},
 			"target": str("issue: a br ID; commit: owner/repo@sha; file: path or path:line; message: a message ID of this session; transcript: a file path or session ID; url: an http(s) URL.", pinboard.LinkTargetMax),
 			"label":  str("", pinboard.LinkLabelMax),
-		}, "kind", "target"), "References the view opens or shows.", pinboard.LinksMax),
+		}, "kind", "target"), "Point at your output, artifacts and files: the board opens a url, a commit on GitHub and the agent of a message or transcript; for the rest it shows or copies the target.", pinboard.LinksMax),
 		"options": array(object(obj{
 			"id":          str("Short stable ID, returned as the choice.", pinboard.OptionIDMax),
 			"label":       str("", pinboard.OptionLabelMax),
@@ -348,7 +347,6 @@ func contentProps() obj {
 			"name":       str("", pinboard.NameMax),
 			"transcript": str("Transcript of the worker: a file path or session ID.", pinboard.LinkTargetMax),
 		}, "agent"),
-		"html": str("One HTML document, at most 64 kB (the cap is in bytes). Raw text, not JSON-escaped: write real line breaks and plain quotes, since a \\n or \\\" shows as typed.", pinboard.HTMLBytesMax),
 	}
 }
 
@@ -362,11 +360,8 @@ func Tools() []obj {
 			p[f] = props[f]
 		}
 		req := []string{"summary"}
-		switch kind {
-		case pinboard.KindQuestion:
+		if kind == pinboard.KindQuestion {
 			req = append(req, "source")
-		case pinboard.KindHTML:
-			req = append(req, "html")
 		}
 		tools = append(tools, obj{
 			"name": "pin_" + kind, "description": descriptions["pin_"+kind],

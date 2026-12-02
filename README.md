@@ -4,8 +4,7 @@ A board beside the chat where coding agents pin what they need from you: decisio
 critical incidents, and the status of long work. You answer the pins in any order, and the agent gets the answers
 the next time it is idle.
 
-It runs on your machine as one small binary, with plugins for [Claude Code](#claude-code) and [Paseo](#paseo), and
-an MCP server for [any other agent](#any-mcp-client).
+It runs on your machine as one small binary, with plugins for [Claude Code](#claude-code) and [Paseo](#paseo).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/claude-desktop-dark.png">
@@ -44,7 +43,7 @@ A release carries the core for Linux, macOS and Windows on x86 and arm, so nothi
 binaries are not signed: macOS may quarantine the core and Windows SmartScreen may warn about it.
 
 Start a session and give the agent something that needs a choice. A band above the prompt shows the board once the
-first pin is up, and every board is at <http://127.0.0.1:48790/>. More in
+first pin is up. More in
 [claude-desktop/README.md](claude-desktop/README.md).
 
 ### Paseo
@@ -65,13 +64,8 @@ Using it:
 
 - Give an agent something that needs a choice. Once its first pin is up, a **Pinboard** pill appears above the
   composer and opens the board in a panel beside the agent. The pill shows a dot while something on the board is new.
-- The panel works in every Paseo client: desktop, browser, iOS and Android.
-- Every board is also in the browser at <http://127.0.0.1:48790/> on the machine that runs the daemon.
+- The panel works in every Paseo client: desktop, web, iOS and Android.
 - Settings are under Settings > Plugins > Pinboard.
-
-When the daemon runs in a sandbox with its own network, the browser on the host can't reach `127.0.0.1` inside it.
-Grant the host access to port 48790 of the sandbox, then set Extra addresses to the sandbox address and Public URL to
-`http://<sandbox address>:48790/` (details in [paseo/README.md](paseo/README.md)).
 
 ## What goes on a board
 
@@ -83,11 +77,14 @@ Grant the host access to port 48790 of the sandbox, then set Extra addresses to 
 | **Question** | A question from a worker agent, relayed by its orchestrator | Answer as for a decision |
 | **Critical** | Something the agent did that you must know about now: a secret let out, data lost beyond repair, an outward action taken by mistake | Acknowledge it; the agent can't remove it |
 | **Status** | The state of long work, overwritten in place | Dismiss it |
-| **Free-form** | Anything else, as sandboxed HTML with controls of its own | Use the controls |
 
 Critical pins sit at the top and status lines at the bottom. A pin can carry a badge: `blocker` when the work waits on it,
 `default` when the agent goes on with a stated default unless you object, `later` when it is needed before a point
 the agent names. On any ask you can request a rephrase, and the agent rewrites the pin in place.
+
+Pins point at what the agent made with links (an issue, a commit, a file, a message, a transcript, a URL) and, on
+an approval, with attachments (diffs, text, images). A press on a link opens what the board can open (a URL, a commit
+on GitHub, the agent of a message) and copies the rest.
 
 ## Other installs
 
@@ -104,23 +101,6 @@ plugins.pinboard = inputs.pinboard.packages.${system}.paseo-plugin;
 
 To work on the plugin itself, install it from a checkout as `pinboard-dev`: see Dev plugin in
 [paseo/README.md](paseo/README.md).
-
-### Any MCP client
-
-Start the core and point the agent at its MCP server (streamable HTTP), with an ID of your choosing for the
-session. In a `.mcp.json`, for example:
-
-```sh
-nix run github:andsens/pinboard -- serve --listen 127.0.0.1:48790
-```
-
-```json
-{ "mcpServers": { "pinboard": { "type": "http", "url": "http://127.0.0.1:48790/mcp?agent=my-session" } } }
-```
-
-Open <http://127.0.0.1:48790/> for the boards. Without a plugin nothing sends the answers by itself: type
-`go pinboard` in the chat and the agent takes what is queued. Without Nix, build the core as in
-[docs/development.md](docs/development.md).
 
 ## How answers reach the agent
 
@@ -139,16 +119,15 @@ The core listens on `127.0.0.1` only, and refuses writes and MCP calls from a we
 `$XDG_STATE_HOME/pinboard`, one per board. Nothing leaves the machine.
 
 ```
-pinboard serve [--listen <addr>] [--state <dir>] [--web <dir> | --dev <web-dir>] [--detach]
+pinboard serve [--listen <addr>] [--state <dir>] [--detach]
 ```
 
 ## Documentation
 
-- [docs/development.md](docs/development.md): building, testing, dev mode, the Nix flake, releasing.
-- [docs/contracts.md](docs/contracts.md): the pin model, the HTTP API, the MCP tools and the messages between the
-  view and a host.
-- [claude-desktop/README.md](claude-desktop/README.md), [paseo/README.md](paseo/README.md),
-  [web/README.md](web/README.md): the Claude Code plugin, the Paseo plugin and the view.
+- [docs/development.md](docs/development.md): building, testing, the Nix flake, releasing.
+- [docs/contracts.md](docs/contracts.md): the pin model, the HTTP API and the MCP tools.
+- [claude-desktop/README.md](claude-desktop/README.md), [paseo/README.md](paseo/README.md): the Claude Code plugin
+  and the Paseo plugin.
 
 ## License
 

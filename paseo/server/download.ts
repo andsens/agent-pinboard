@@ -36,16 +36,15 @@ export function cacheHome(env: NodeJS.ProcessEnv = process.env, platform: string
   return join(homedir(), ".cache");
 }
 
-/** A downloaded core: the binary and the built view beside it, laid out as in the Nix package. */
+/** A downloaded core: the binary, laid out as in the Nix package. */
 export interface Downloaded {
   binary: string;
-  web: string;
 }
 
-/** The files of a core in its folder: `bin/pinboard[.exe]` and `share/pinboard/web/`. */
+/** The files of a core in its folder: `bin/pinboard[.exe]`. */
 export function coreFiles(dir: string, goPlatform: string): Downloaded {
   const exe = goPlatform.startsWith("windows-") ? "pinboard.exe" : "pinboard";
-  return { binary: join(dir, "bin", exe), web: join(dir, "share", "pinboard", "web") };
+  return { binary: join(dir, "bin", exe) };
 }
 
 /** The SHA-256 of an asset in a `SHA256SUMS` file (the output of sha256sum); throws when it isn't listed. */

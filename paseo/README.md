@@ -1,12 +1,12 @@
 # Paseo bridge
 
-The Paseo side of Pinboard (`docs/contracts.md`, sections 8 and 9), as a Paseo plugin. Modelled on the
+The Paseo side of Pinboard (`docs/contracts.md`, section 9), as a Paseo plugin. Modelled on the
 beads-graph plugin.
 
 | Path | What |
 |---|---|
 | `shared/contracts.ts` | The board label, the MCP server name, the RPCs `core.url`, `pin.draft`, `pin.answer`, `pin.seen` and `pin.attachment`, the subscriptions `boards.watch` and `board.watch`, the settings |
-| `shared/board/` | The board rules shared with the view: a copy of `web/src/types.ts`, `logic.ts` and `pin-ui.ts` made by `npm run sync` |
+| `shared/board/` | The board rules: a copy of `types.ts`, `logic.ts` and `pin-ui.ts` from `shared/board/` of the repo root, made by `npm run sync` |
 | `server/core.ts` | Starting `pinboard serve` once (or a dev core from a checkout), reading its `listening` line, stopping it with the plugin; the base and MCP URLs |
 | `server/checkout.ts`, `server/packaged.ts`, `server/version.ts` | Whether this copy is the dev plugin and the checkout it was installed from, or a Git install of a release and which one |
 | `server/download.ts` | Downloading the core of a release for this platform into the cache, checked against `SHA256SUMS` |
@@ -18,8 +18,7 @@ beads-graph plugin.
 | `server/deliver.ts` | Implicit Go: the queue of a board to its owner once the owner is idle and the board quiet for 3 seconds; flush, send, unflush on a failed send |
 | `server/default-binary.ts`, `server/default-paseo.ts` | The core binary and the last-resort paseo CLI; a Nix package replaces them with store paths |
 | `server/paseo-cli.ts` | Finding the paseo CLI of the Paseo app the daemon runs from; the backoff of failed label writes |
-| `client/protocol.ts` | The postMessage messages, the check that a message comes from the view, the view and pin page URLs, what a link opens |
-| `client/web.ts` | The frame of a free-form pin and its `window` messaging (web only) |
+| `client/links.ts` | What a press on a link of a pin does: open an agent, open a URL outside, or copy the target |
 | `client/board-panel.tsx` | The agent panel `board`: the board of that agent, drawn natively |
 | `client/board/` | The native board: regions, pins, drafts and answers, pins that linger after they leave, seen reports, colours |
 | `client/session-pills.ts` | One composer pill per agent that owns a board, following agents and boards |
@@ -29,12 +28,14 @@ beads-graph plugin.
 
 Surfaces (`index.client.tsx`): the composer pill "Pinboard" on each agent that owns a board opens the agent panel
 `board`; the Command Center item "Pinboard: this agent's board" does the same. The panel draws the board with React
-Native components, so it works in every Paseo client: desktop, browser, iOS and Android, on the daemon host or
+Native components, so it works in every Paseo client: desktop, web, iOS and Android, on the daemon host or
 remote. The board comes from the plugin server (`board.watch`), and drafts and answers go back through it to the
-core. The HTML of a free-form pin shows in a frame of the view (`pin.html` of the core) where the client reaches the
-core: Paseo on desktop or in a browser on the daemon host. Elsewhere the pin, and an image attachment that can't be
-drawn, says so and offers Open in browser, which opens the board in the view on the machine that runs the core. The pill icon carries a dot while the
-board has a new pin or an update the user hasn't seen. The settings screen sits under Settings > Plugins.
+core. Image attachments come through the plugin server too (`pin.attachment`); one that can't be drawn says so. A
+press on a link opens what Paseo can open: the agent of a `message` or `transcript` link that names an agent of this
+daemon, a `url`, an `issue` or `commit` given as an http(s) URL, and a `commit` as `owner/repo@sha` on GitHub.
+Everything else, such as a file path or a br issue ID, goes to the clipboard with a toast: the plugin SDK (0.18) has no
+call that opens a file of the host. The pill icon carries a dot while the board has a new pin or an update the user
+hasn't seen. The settings screen sits under Settings > Plugins.
 
 The plugin server starts the core on the first RPC, subscription or agent launch, on `127.0.0.1:48790` (setting
 Port; `0` for a free port on every start). Every interactive agent gets the MCP server `pinboard` at
@@ -42,12 +43,6 @@ Port; `0` for a free port on every start). Every interactive agent gets the MCP 
 reloads and the switch to the dev plugin and back, so that URL keeps working in open agents. When another program
 holds the port, the core waits 5 seconds for it, then fails with an error naming the port, shown on the board and in
 `paseo plugin logs`.
-
-A core in a sandbox, such as a daemon in agent-sandbox, needs two more settings for a browser on the host: Extra
-addresses, the sandbox address (a port grant there lets the host reach it), and Public URL, the URL of the core at that
-address, for example `http://169.254.1.2:48790/`. The core then listens there too, takes requests from that origin,
-and the board links of agents, Open in browser and free-form pins use the public URL. Agents keep the loopback MCP URL.
-Both are empty by default, which keeps the core on loopback.
 
 The pills and the panel go by the owners in the board list of the core; the label is a mirror, written with
 `paseo agent update <agent> --label pinboard.board=<board>` because the plugin SDK (0.18) can't write labels.
@@ -62,24 +57,22 @@ answers wait in the core and can be taken back on the board.
 ## Shared board rules
 
 The rules of the board (sections, order, the actions of each kind, the answer built from a draft, the icon row and its
-labels) live in `web/src` (`types.ts`, `logic.ts`, `pin-ui.ts`), the source for the view and the native board alike.
+labels) live in `shared/board/` of the repo root (`types.ts`, `logic.ts`, `pin-ui.ts`).
 Paseo compiles only files inside the plugin, and the packaged plugin ships only this folder, so the plugin uses a copy
-in `shared/board/`. After a change to one of those files in `web/src`, run `npm run sync` here;
+in `shared/board/` here. After a change to one of those files at the repo root, run `npm run sync` here;
 `tests/board-sync.test.ts` fails while the copy is behind.
 
 ## Dev plugin
 
 As with `beads-graph-dev`, the checkout installs as a second plugin, `pinboard-dev`, beside the packaged
 `pinboard`, and only one of the two is enabled at a time. From a checkout the plugin starts the core from that
-checkout with `serve --dev web`: the view rebuilds on every change under `web/src` or `web/static` and open boards
-reload. It uses the same state directory as the packaged plugin, so boards, pins and queues carry over. The core is
+checkout. It uses the same state directory as the packaged plugin, so boards, pins and queues carry over. The core is
 built from the checkout inside `nix develop`, or is the binary in the setting Binary when that is set. A reload of the
 plugin rebuilds and restarts the core.
 
-Once, in the checkout (the view build needs its packages):
+Once:
 
 ```sh
-cd <checkout>/web && nix develop -c npm ci
 paseo plugin install <checkout>/paseo --id pinboard-dev
 ```
 
@@ -93,14 +86,11 @@ paseo plugin disable pinboard-dev && paseo plugin enable pinboard
 After a change to the plugin or the Go code: `paseo plugin reload pinboard-dev`. The core comes back on the
 same port, so open agents keep the same MCP address. The plugin finds its checkout in the daemon config
 (`$PASEO_HOME/config.json`, default `~/.paseo`); with several checkouts installed, name one in the setting Checkout.
-The first start may take a few minutes while `nix develop` fetches Go and Node; `paseo plugin logs pinboard-dev`
+The first start may take a few minutes while `nix develop` fetches Go; `paseo plugin logs pinboard-dev`
 shows how it goes.
 
-A core started by hand works too: run `./pinboard serve --dev web` in the repo root and put the URL it prints in
-the setting Core URL. The plugin then starts no core.
-
-The view frame only reaches the plugin through messages from its own window at the origin of the core; a free-form
-pin posting to `top` is ignored. WebRTC in the frame stays on (contract, Open points).
+A core started by hand works too: run `./pinboard serve` in the repo root and put the URL it prints in the setting
+Core URL. The plugin then starts no core.
 
 ```sh
 nix shell nixpkgs#nodejs
@@ -136,7 +126,7 @@ setting Binary empty, the plugin downloads the core of its version (`server/vers
 into the commit it tags) from the GitHub release of that tag. It fetches `SHA256SUMS` and
 `pinboard-<os>-<arch>.tar.gz`, checks the sum, and unpacks the archive into
 `$XDG_CACHE_HOME/pinboard/cores/<version>/<os>-<arch>/` (`~/.cache` without it, `~/Library/Caches` on macOS,
-`%LOCALAPPDATA%` on Windows), with the core at `bin/pinboard[.exe]` and the view at `share/pinboard/web/`.
+`%LOCALAPPDATA%` on Windows), with the core at `bin/pinboard[.exe]`.
 Later starts take the core from there. A Git install from a commit no release made has no version and says so on the
 board. A checkout never downloads anything, even when a Git install is enabled beside it.
 

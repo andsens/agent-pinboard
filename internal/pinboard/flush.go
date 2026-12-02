@@ -37,10 +37,6 @@ func FlushText(board string, answers []AnswerOut) string {
 			b.WriteString("Output:\n")
 			quote(&b, a.Output)
 		}
-		if a.Value != nil {
-			b.WriteString("Value:\n")
-			quote(&b, compactValue(a.Value))
-		}
 		if a.Revision < a.PinRevision {
 			fmt.Fprintf(&b, "(answered against revision %d, now %d)\n", a.Revision, a.PinRevision)
 		}

@@ -1,7 +1,7 @@
-// Generated from web/src by `npm run sync` (scripts/sync-board.mjs). Edit web/src, not this copy.
+// Generated from shared/board of the repo root by `npm run sync` (scripts/sync-board.mjs). Edit that, not this copy.
 // What a pin shows and offers, without drawing it: which text field it has, its placeholder, and the icon actions
-// in their order with their labels (docs/contracts.md section 7). Shared by the view (web/) and the native board of
-// the Paseo plugin, which each draw it their own way.
+// in their order with their labels (docs/contracts.md section 7). Shared by the native board of the Paseo plugin
+// (paseo/shared/board holds the copy).
 import { ACTION_LABEL, ACTIONS, canSend, isMulti, QUEUED_LABEL, queuedLine } from "./logic";
 import type { Action, Draft, Kind, Pin } from "./types";
 
@@ -22,7 +22,7 @@ const ICON: Record<Action, ActionIcon> = {
 /** Kinds whose text field always shows: there it is one of the answers. Other kinds open it with the note button. */
 export const FIELD_SHOWN: ReadonlySet<Kind> = new Set<Kind>(["decision", "question"]);
 /** Kinds without a text field. */
-export const NO_FIELD: ReadonlySet<Kind> = new Set<Kind>(["status", "html"]);
+export const NO_FIELD: ReadonlySet<Kind> = new Set<Kind>(["status"]);
 
 /** The action Enter sends from a text field, where one is clear. */
 export const PRIMARY: Partial<Record<Kind, Action>> = {
@@ -93,7 +93,7 @@ export function iconRow(pin: Pin, d: Draft | undefined, noteOpen: boolean, short
   }
   for (const action of ACTIONS[pin.kind]) {
     // On a decision or question the check sends the typed text (an option click queues at once), or the ticked set on
-    // a pin with `multiple`; on a free-form pin, the value its frame saved (the user, 2026-12-02).
+    // a pin with `multiple`.
     const why = canSend(pin, action, d);
     const over = !!why && (why.includes("over") || why.startsWith("at most"));
     let label =
@@ -108,21 +108,18 @@ export function iconRow(pin: Pin, d: Draft | undefined, noteOpen: boolean, short
     if (why) label += ` (${why})`;
     // Enter in the field is a shortcut for this icon, never the only way (the user, 2026-12-02).
     else if (action === PRIMARY[pin.kind] && !NO_FIELD.has(pin.kind)) label += shortcut;
-    const icon = action === "answer" && (pin.kind === "decision" || pin.kind === "question" || pin.kind === "html") ? "check" : ICON[action];
-    // A free-form pin has no field to open: its check waits for the frame to save a value.
-    row.push({ kind: "action", action, icon, label, disabled: over || (!!why && pin.kind === "html"), why });
+    const icon = action === "answer" && (pin.kind === "decision" || pin.kind === "question") ? "check" : ICON[action];
+    row.push({ kind: "action", action, icon, label, disabled: over, why });
   }
   return row;
 }
 
 /**
  * What a press on an action icon does with the draft as it is at the press: send, open the text field (a missing
- * text, or nothing ticked or typed), or nothing (a free-form pin without a saved value).
+ * text, or nothing ticked or typed).
  */
-export function pressAction(pin: Pin, action: Action, d: Draft | undefined): "send" | "open-field" | "none" {
-  const why = canSend(pin, action, d);
-  if (!why) return "send";
-  return pin.kind === "html" ? "none" : "open-field";
+export function pressAction(pin: Pin, action: Action, d: Draft | undefined): "send" | "open-field" {
+  return canSend(pin, action, d) ? "open-field" : "send";
 }
 
 /** The title of a single-choice option button. */

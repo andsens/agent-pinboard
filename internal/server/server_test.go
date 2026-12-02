@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +22,7 @@ func start(t *testing.T) (*httptest.Server, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(New(store, ""))
+	ts := httptest.NewServer(New(store))
 	t.Cleanup(ts.Close)
 	return ts, dir
 }
@@ -119,60 +118,23 @@ func TestOriginCheck(t *testing.T) {
 	}
 }
 
-// A core reachable at another address (a sandbox address the host browser uses) allows that origin too, and
-// nothing more
-func TestOriginCheckAllowsPublicAndExtraOrigins(t *testing.T) {
-	store, err := pinboard.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
+// The server instructions name no address: agents point at a pin by its ID, and the board shows in Paseo or the
+// Claude Code pane
+func TestInstructionsNameNoAddress(t *testing.T) {
+	ts, _ := start(t)
+	r := rpc(t, ts, "a", "initialize", nil)
+	if r.Result.Instructions != Instructions() {
+		t.Error("initialize should hand out the server instructions")
 	}
-	srv := New(store, "")
-	srv.SetPublic("http://169.254.1.2:48790/")
-	srv.AllowOrigin("http://10.0.0.5:48790")
-	ts := httptest.NewServer(srv)
-	t.Cleanup(ts.Close)
-	ping := `{"jsonrpc":"2.0","id":1,"method":"ping"}`
-	for origin, want := range map[string]int{
-		"http://169.254.1.2:48790":  200,
-		"http://10.0.0.5:48790":     200,
-		"http://localhost:5173":     200,
-		"http://169.254.1.2:1":      403,
-		"http://169.254.1.2":        403,
-		"https://169.254.1.2:48790": 403,
-		"http://evil.example":       403,
-	} {
-		if code, _ := do(t, "POST", ts.URL+"/mcp", origin, ping); code != want {
-			t.Errorf("Origin %q: %d, want %d", origin, code, want)
+	for _, gone := range []string{"http://", "?board=", "pin_html", "browser"} {
+		if strings.Contains(Instructions(), gone) {
+			t.Errorf("the instructions should not mention %q", gone)
 		}
 	}
-}
-
-// The board link in the instructions goes to the public URL when there is one, else to the loopback address the
-// agent reached the core on
-func TestInstructionsBoardLink(t *testing.T) {
-	for _, c := range []struct{ host, public, want string }{
-		{"127.0.0.1:48790", "", "link to http://127.0.0.1:48790/?board=<board>"},
-		{"127.0.0.1:48790", "http://169.254.1.2:48790", "link to http://169.254.1.2:48790/?board=<board>"},
-		{"10.0.0.5:48790", "", "link to http://<host:port of this server>/?board=<board>"},
-	} {
-		if got := Instructions(c.host, c.public); !strings.Contains(got, c.want) {
-			t.Errorf("Instructions(%q, %q) lacks %q", c.host, c.public, c.want)
+	for _, want := range []string{"by its ID", "Links and attachments point at your output, artifacts and files"} {
+		if !strings.Contains(Instructions(), want) {
+			t.Errorf("the instructions should say %q", want)
 		}
-	}
-}
-
-func TestMCPInstructionsUsePublicURL(t *testing.T) {
-	store, err := pinboard.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := New(store, "")
-	srv.SetPublic("http://169.254.1.2:48790/")
-	ts := httptest.NewServer(srv)
-	t.Cleanup(ts.Close)
-	_, out := do(t, "POST", ts.URL+"/mcp", "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
-	if !strings.Contains(out, "http://169.254.1.2:48790/?board=") {
-		t.Errorf("initialize should link the board at the public URL: %s", out)
 	}
 }
 
@@ -209,14 +171,13 @@ func TestProtocol(t *testing.T) {
 	if _, isErr := tool(t, ts, "", "board_read", nil); !isErr {
 		t.Error("a call without ?agent= is a tool error")
 	}
-	r := rpc(t, ts, "a", "initialize", nil)
-	if host := strings.TrimPrefix(ts.URL, "http://"); !strings.Contains(r.Result.Instructions, "http://"+host+"/?board=") {
-		t.Errorf("instructions should link the board at %s", host)
+	if code, _ := do(t, "GET", ts.URL+"/", "", ""); code != 404 {
+		t.Errorf("GET /: %d, want 404 (no view)", code)
 	}
 }
 
 func TestGuidanceLengths(t *testing.T) {
-	if n := utf8.RuneCountInString(Instructions("127.0.0.1:65535", "")); n >= InstructionsMax {
+	if n := utf8.RuneCountInString(Instructions()); n >= InstructionsMax {
 		t.Errorf("instructions: %d characters, the limit is %d", n, InstructionsMax)
 	}
 	for _, name := range toolNames() {
@@ -228,24 +189,18 @@ func TestGuidanceLengths(t *testing.T) {
 			t.Errorf("%s: %d characters, the limit is %d", name, n, DescriptionMax)
 		}
 	}
-	if !strings.Contains(Instructions("", ""), "the next ask goes on the board too") {
+	if !strings.Contains(Instructions(), "the next ask goes on the board too") {
 		t.Error("instructions should keep asks on the board after an answer")
 	}
-	if !strings.Contains(Instructions("", ""), "go pinboard") {
+	if !strings.Contains(Instructions(), "go pinboard") {
 		t.Error("instructions should say what to do on \"go pinboard\"")
 	}
 	// The opening states the rule, so an agent with no other context puts its asks on the board.
-	opening := Instructions("", "")[:800]
+	opening := Instructions()[:800]
 	for _, want := range []string{"Every ask of the user goes on this pinboard, never only in chat", "decisions, approvals, offers to do more", "tasks only they can do", "relayed from workers, critical incidents", "don't repeat the question or its options", "ends with pins instead", "status pin", "Chat keeps explanations and results", "pin_task with the command in its command field", "holds over any older note or memory"} {
 		if !strings.Contains(opening, want) {
 			t.Errorf("the opening of the instructions should say %q", want)
 		}
-	}
-	if !strings.Contains(Description("pin_html"), "base style") {
-		t.Error("pin_html should mention the base style of the frame")
-	}
-	if !strings.Contains(Description("pin_html"), "pinboard.submit") {
-		t.Error("pin_html should hold the callback API")
 	}
 }
 
@@ -258,31 +213,6 @@ func TestSkillCarriesInstructions(t *testing.T) {
 	}
 	if !strings.Contains(string(skill), instructions) {
 		t.Error("claude-desktop/skills/pinboard/SKILL.md should hold the server instructions verbatim")
-	}
-}
-
-// The pin_html description tells agents the CSP the view puts in the frame, the value cap of the core and the shape
-// of the answer they get back.
-func TestPinHTMLGuidanceMatchesView(t *testing.T) {
-	src, err := os.ReadFile("../../web/src/frame.ts")
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := regexp.MustCompile(`(?s)export const CSP =\s*"([^"]+)"`).FindSubmatch(src)
-	if m == nil {
-		t.Fatal("no CSP in web/src/frame.ts")
-	}
-	d := Description("pin_html")
-	if !strings.Contains(d, string(m[1])) {
-		t.Errorf("pin_html should give the CSP of the frame, %s", m[1])
-	}
-	if pinboard.ValueBytesMax != 16<<10 || !strings.Contains(string(src), "VALUE_BYTES_MAX = 16 << 10") || !strings.Contains(d, "16 kB") {
-		t.Error("the value cap differs between core, view and pin_html")
-	}
-	for _, want := range []string{"pinboard.save", "pinboard.on(\"theme\"", "onclick", "Value:", "board_take"} {
-		if !strings.Contains(d, want) {
-			t.Errorf("pin_html lacks %q", want)
-		}
 	}
 }
 
@@ -484,52 +414,5 @@ func TestEvents(t *testing.T) {
 		case <-deadline:
 			t.Fatalf("events missing: %v", want)
 		}
-	}
-}
-
-// The view is rebuilt under the same file names, so every file asks the browser to revalidate.
-func TestViewNoCache(t *testing.T) {
-	store, err := pinboard.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	web := t.TempDir()
-	if err := os.WriteFile(web+"/app.js", []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	ts := httptest.NewServer(New(store, web))
-	t.Cleanup(ts.Close)
-	res, err := http.Get(ts.URL + "/app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
-	if got := res.Header.Get("Cache-Control"); got != "no-cache" {
-		t.Fatalf("Cache-Control = %q, want no-cache", got)
-	}
-}
-
-// index.html points at the files of the build with their modification time, so an older cached copy is skipped.
-func TestIndexVersionsAssets(t *testing.T) {
-	store, err := pinboard.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	web := t.TempDir()
-	os.WriteFile(web+"/index.html", []byte(`<link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script>`), 0o644)
-	os.WriteFile(web+"/app.js", []byte("x"), 0o644)
-	os.WriteFile(web+"/style.css", []byte("x"), 0o644)
-	ts := httptest.NewServer(New(store, web))
-	t.Cleanup(ts.Close)
-	_, body := do(t, "GET", ts.URL+"/", "", "")
-	if !strings.Contains(body, `src="app.js?v=`) || !strings.Contains(body, `href="style.css?v=`) {
-		t.Fatalf("index.html without versioned assets: %s", body)
-	}
-	// the page of one free-form pin, which the native board of the Paseo plugin frames
-	os.WriteFile(web+"/pin.html", []byte(`<link rel="stylesheet" href="style.css"><script type="module" src="pin.js"></script>`), 0o644)
-	os.WriteFile(web+"/pin.js", []byte("x"), 0o644)
-	_, body = do(t, "GET", ts.URL+"/pin.html?board=b-1&pin=p1", "", "")
-	if !strings.Contains(body, `src="pin.js?v=`) || !strings.Contains(body, `href="style.css?v=`) {
-		t.Fatalf("pin.html without versioned assets: %s", body)
 	}
 }

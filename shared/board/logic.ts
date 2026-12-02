@@ -1,9 +1,9 @@
 // The rules of the board that need no DOM: what each kind lets the user do, what counts as queued or behind, and the
-// labels a board shows. Shared by the view (web/) and the native board of the Paseo plugin. docs/contracts.md
-// sections 2 and 4.
+// labels a board shows. Shared by the native board of the Paseo plugin (paseo/shared/board holds the copy).
+// docs/contracts.md sections 2 and 4.
 import type { Action, Answer, Badge, Board, Draft, Kind, Pin } from "./types";
 
-/** The actions each kind takes (section 2), in the order the view shows their buttons. */
+/** The actions each kind takes (section 2), in the order the board shows their buttons. */
 export const ACTIONS: Record<Kind, Action[]> = {
   decision: ["answer", "rephrase", "dismiss"],
   question: ["answer", "rephrase", "dismiss"],
@@ -12,7 +12,6 @@ export const ACTIONS: Record<Kind, Action[]> = {
   // Reject sits where dismiss sits on the other kinds, at the right end (the user, 2026-12-02).
   approval: ["approve", "answer", "rephrase", "reject"],
   task: ["done", "answer", "rephrase", "dismiss"],
-  html: ["answer", "rephrase", "dismiss"],
 };
 
 /** The tooltip and accessible name of each action button. A critical pin is acknowledged with the dismiss button. */
@@ -34,7 +33,7 @@ export function sectionOf(kind: Kind): Section {
 }
 
 /**
- * The pins of each section in the order the view shows them: board order, apart from status, which goes newest
+ * The pins of each section in the order the board shows them: board order, apart from status, which goes newest
  * update first so older ones scroll out of view.
  */
 export function sections(pins: readonly Pin[]): Record<Section, Pin[]> {
@@ -135,7 +134,6 @@ export const QUEUED_LABEL: Record<Action, string> = {
 /** Caps on what the user sends (section 2). */
 export const TEXT_CAP = 4000;
 export const OUTPUT_CAP = 16000;
-export const VALUE_CAP = 16 * 1024;
 
 export function allows(kind: Kind, action: Action): boolean {
   return ACTIONS[kind].includes(action);
@@ -157,7 +155,7 @@ export function waitingCount(board: Board): number {
 
 export function draftEmpty(d: Draft | undefined): boolean {
   if (!d) return true;
-  return !d.choice && !d.choices?.length && !d.text?.trim() && !d.output?.trim() && (d.value === undefined || d.value === null);
+  return !d.choice && !d.choices?.length && !d.text?.trim() && !d.output?.trim();
 }
 
 /**
@@ -169,7 +167,6 @@ export function canSend(pin: Pin, action: Action, d: Draft | undefined): string 
   if ((d?.text?.length ?? 0) > TEXT_CAP) return `text is over ${TEXT_CAP} characters`;
   if ((d?.output?.length ?? 0) > OUTPUT_CAP) return `output is over ${OUTPUT_CAP} characters`;
   if (action !== "answer") return null;
-  if (pin.kind === "html") return d?.value === undefined ? "nothing picked yet" : null;
   if (pin.kind === "task") return d?.text?.trim() ? null : "type what you did instead";
   if (pin.kind === "approval") return d?.text?.trim() ? null : "type a comment";
   if (isMulti(pin) && pin.maxChoices && picked(d).length > pin.maxChoices) return `at most ${pin.maxChoices} options`;
@@ -191,7 +188,6 @@ export function answerFrom(pin: Pin, action: Action, d: Draft | undefined): Answ
     if (choices.length) a.choices = choices;
   } else if (action === "answer" && d?.choice && pin.options?.some((o) => o.id === d.choice)) a.choice = d.choice;
   if (action === "done" && d?.output?.trim()) a.output = d.output;
-  if (action === "answer" && pin.kind === "html" && d?.value !== undefined) a.value = d.value;
   return a;
 }
 
@@ -207,7 +203,6 @@ export function queuedLine(pin: Pin, a: Answer, withOption = true): string {
     if (a.choice) parts.push(label(a.choice) ?? a.label ?? a.choice);
     for (const id of a.choices ?? []) parts.push(label(id) ?? id);
   }
-  if (a.value !== undefined) parts.push(short(JSON.stringify(a.value), 80));
   if (a.text) parts.push(short(a.text, 120));
   if (a.output) parts.push(`output (${a.output.split("\n").length} lines)`);
   return parts.join(" · ");
@@ -218,7 +213,7 @@ export function short(s: string, n: number): string {
   return one.length > n ? one.slice(0, n - 1) + "…" : one;
 }
 
-/** Who the board belongs to, for the board list and the header. */
+/** Who the board belongs to, for the header. */
 export function boardTitle(b: { id: string; name?: string }): string {
   return b.name || b.id;
 }

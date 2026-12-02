@@ -1,4 +1,4 @@
-import { openExternalUrl, useRpc } from "@getpaseo/plugin/client";
+import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, Markdown, TextInput, copyText } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
@@ -39,21 +39,14 @@ import {
 } from "../../shared/board/pin-ui";
 import type { Action, Attachment, Draft, Link, Pin, Wording } from "../../shared/board/types";
 import { attachmentRpc } from "../../shared/contracts";
-import { type ThemeMode, boardUrl } from "../protocol";
-import { PinFrameView, canEmbed } from "../web";
 import { type Palette, kindColor } from "./colors";
 import type { BoardActions } from "./use-board";
 
 /** What a pin needs from the board around it. */
 export interface PinEnv {
   p: Palette;
-  mode: ThemeMode;
-  /** Paseo on desktop or in a browser: Enter sends from a field, and a free-form pin can get its frame. */
+  /** Paseo on desktop or in a browser: Enter sends from a field. */
   web: boolean;
-  /** The base URL of the core, for the frame of a free-form pin. */
-  base: string | null;
-  /** Whether the core answers at `base` from this client, so a frame can load. */
-  frameable: boolean;
   board: string;
   actions: BoardActions;
   openLink(link: Link): void;
@@ -64,7 +57,7 @@ export interface PinEnv {
 const MONO = { fontFamily: "monospace" } as const;
 const BASE = 14;
 
-/** The glyph of an action icon: a Lucide icon, or the rephrase bubble of the view (web/src/icons.ts). */
+/** The glyph of an action icon: a Lucide icon, or a rephrase bubble. */
 function ActionGlyph({ icon, size, color }: { icon: ActionIcon | "copy" | "sent"; size: number; color: string }) {
   if (icon === "rephrase") {
     // A speech bubble whose outline turns into a circular arrow: say it again (the user, 2026-12-02). Drawn with the
@@ -92,7 +85,7 @@ function IconButton({
   onPress(): void;
   disabled?: boolean;
   color: string;
-  /** The colour while pressed, which tells what the action does (the view: on hover). */
+  /** The colour while pressed, which tells what the action does. */
   activeColor: string;
 }) {
   return (
@@ -110,7 +103,7 @@ function IconButton({
   );
 }
 
-/** The colour an action icon takes while pressed (web/static/style.css: on hover). */
+/** The colour an action icon takes while pressed. */
 function actionColor(pin: Pin, action: Action | "note" | "take-back", p: Palette): string {
   if (action === "take-back") return p.queued;
   if (action === "approve" || action === "done") return p.queued;
@@ -247,9 +240,9 @@ function AttachmentImage({ env, pin, n, name }: { env: PinEnv; pin: Pin; n: numb
     queryFn: () => call({ board: env.board, pin: pin.id, n }),
     staleTime: Infinity,
   });
-  if (image.isError) return <OpenInBrowser env={env} text={`The image ${name} can't show here.`} />;
+  if (image.isError) return <CantShow env={env} text={`The image ${name} can't show here.`} />;
   if (!image.data) return <Text style={{ color: env.p.muted }}>Loading…</Text>;
-  if (broken) return <OpenInBrowser env={env} text={`The image ${name} can't show here.`} />;
+  if (broken) return <CantShow env={env} text={`The image ${name} can't show here.`} />;
   return (
     <Image
       accessibilityLabel={name}
@@ -546,45 +539,40 @@ export function PinCard({
   // A queued pin keeps the fields it had, read-only with what was sent, so its height doesn't change (the user,
   // 2026-12-02).
   const f: Draft | undefined = queued ? { revision: pin.answer!.revision, text: pin.answer!.text, output: pin.answer!.output } : d;
-  let body: ReactNode = null;
-  if (pin.kind === "html") {
-    body = queued ? <QueuedLine pin={pin} p={p} /> : <FreeForm pin={pin} env={env} />;
-  } else {
-    body = (
-      <>
-        {pin.kind === "task" && pin.paste ? (
-          <>
-            <Field
-              value={f?.output ?? ""}
-              placeholder={outputPlaceholder(pin)}
-              cap={OUTPUT_CAP}
-              readOnly={queued}
-              mono
-              env={env}
-              onChange={(output) => actions.editDraft(pin, { output })}
-              onEnter={enter}
-            />
-            {pin.warning && f?.output ? <Text style={{ color: p.changed, fontSize: BASE - 1, marginTop: 4 }}>{pin.warning}</Text> : null}
-          </>
-        ) : null}
-        {showField(pin, f, flag("note")) ? (
+  const body: ReactNode = (
+    <>
+      {pin.kind === "task" && pin.paste ? (
+        <>
           <Field
-            value={f?.text ?? ""}
-            placeholder={fieldPlaceholder(pin)}
-            cap={TEXT_CAP}
+            value={f?.output ?? ""}
+            placeholder={outputPlaceholder(pin)}
+            cap={OUTPUT_CAP}
             readOnly={queued}
+            mono
             env={env}
-            inputRef={textRef}
-            onChange={(text) => actions.editDraft(pin, { text })}
+            onChange={(output) => actions.editDraft(pin, { output })}
             onEnter={enter}
-            onEscape={() => {
-              if (!d?.text && flag("note")) toggle("note", false);
-            }}
           />
-        ) : null}
-      </>
-    );
-  }
+          {pin.warning && f?.output ? <Text style={{ color: p.changed, fontSize: BASE - 1, marginTop: 4 }}>{pin.warning}</Text> : null}
+        </>
+      ) : null}
+      {showField(pin, f, flag("note")) ? (
+        <Field
+          value={f?.text ?? ""}
+          placeholder={fieldPlaceholder(pin)}
+          cap={TEXT_CAP}
+          readOnly={queued}
+          env={env}
+          inputRef={textRef}
+          onChange={(text) => actions.editDraft(pin, { text })}
+          onEnter={enter}
+          onEscape={() => {
+            if (!d?.text && flag("note")) toggle("note", false);
+          }}
+        />
+      ) : null}
+    </>
+  );
 
   return (
     <View
@@ -675,40 +663,7 @@ function QueuedLine({ pin, p }: { pin: Pin; p: Palette }) {
   );
 }
 
-/**
- * Where a pin part can't show here: a short line on why, and Open in browser, which opens the board in the view of
- * the core. That URL works only on the machine that runs the core, and the line says so where this client can't
- * reach it.
- */
-function OpenInBrowser({ env, text }: { env: PinEnv; text: string }) {
-  const { p } = env;
-  const url = env.base ? boardUrl(env.base, env.board, env.mode) : null;
-  const where = env.frameable ? "" : ` The board opens only in a browser on the machine that runs the core${env.base ? ` (${env.base})` : ""}.`;
-  return (
-    <View style={{ marginTop: 4, gap: 4, alignItems: "flex-start" }}>
-      <Text style={{ color: p.muted, fontSize: BASE - 1 }}>{text + where}</Text>
-      {url ? (
-        <Pressable
-          accessibilityRole="link"
-          accessibilityLabel={`Open in browser: ${url}`}
-          onPress={() => openExternalUrl(url).catch(env.actions.fail)}
-          style={{ borderWidth: 1, borderColor: p.border, borderRadius: 6, paddingVertical: 3, paddingHorizontal: 10, backgroundColor: p.bg }}
-        >
-          <Text style={{ color: p.text, fontSize: BASE - 1 }}>Open in browser</Text>
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
-
-/**
- * The agent HTML of a free-form pin: in a frame of the view (pin.html of the core) where this client can load one,
- * else a short line and Open in browser. The check icon sends the value the frame saved last.
- */
-function FreeForm({ pin, env }: { pin: Pin; env: PinEnv }) {
-  if (canEmbed && env.frameable && env.base) {
-    return <PinFrameView base={env.base} board={env.board} pin={pin.id} theme={env.mode} />;
-  }
-  const saved = pin.draft?.value !== undefined;
-  return <OpenInBrowser env={env} text={`This pin holds HTML controls, which can't show here.${saved ? " The check sends the value saved in the browser." : ""}`} />;
+/** Where a pin part can't show here: a short line on why. */
+function CantShow({ env, text }: { env: PinEnv; text: string }) {
+  return <Text style={{ marginTop: 4, color: env.p.muted, fontSize: BASE - 1 }}>{text}</Text>;
 }

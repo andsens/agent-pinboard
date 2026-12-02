@@ -15,11 +15,9 @@ function fakeAsset(dir: string, platform: string): Buffer {
   const root = join(dir, platform);
   const exe = platform.startsWith("windows-") ? "pinboard.exe" : "pinboard";
   mkdirSync(join(root, "bin"), { recursive: true });
-  mkdirSync(join(root, "share", "pinboard", "web"), { recursive: true });
   writeFileSync(join(root, "bin", exe), "#!/bin/sh\necho listening http://127.0.0.1:1\n", { mode: 0o644 });
-  writeFileSync(join(root, "share", "pinboard", "web", "index.html"), "<p>view</p>");
   const out = join(dir, assetName(platform));
-  execFileSync("tar", ["--format=ustar", "-czf", out, "-C", root, "bin", "share"]);
+  execFileSync("tar", ["--format=ustar", "-czf", out, "-C", root, "bin"]);
   return readFileSync(out);
 }
 
@@ -58,9 +56,8 @@ describe("download", () => {
     const options = { version: "v1.2.3", goPlatform: "linux-amd64", base: releasesUrl({ PINBOARD_RELEASES_URL: base }), cache };
     const core = await downloadCore(options);
     const dir = join(cache, "pinboard", "cores", "v1.2.3", "linux-amd64");
-    expect(core).toEqual({ binary: join(dir, "bin", "pinboard"), web: join(dir, "share", "pinboard", "web") });
+    expect(core).toEqual({ binary: join(dir, "bin", "pinboard") });
     expect(statSync(core.binary).mode & 0o777).toBe(0o755);
-    expect(readFileSync(join(core.web, "index.html"), "utf8")).toBe("<p>view</p>");
     expect(execFileSync(core.binary, { encoding: "utf8" })).toBe("listening http://127.0.0.1:1\n");
     expect(requests).toEqual(["/v1.2.3/SHA256SUMS", "/v1.2.3/pinboard-linux-amd64.tar.gz"]);
     expect(await downloadCore(options)).toEqual(core);

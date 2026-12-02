@@ -88,41 +88,6 @@ func TestListenRetryNamesATakenPort(t *testing.T) {
 	}
 }
 
-// A core with two --listen addresses answers on both, prints the first, and allows the origin of the second
-func TestServeListensOnEveryAddress(t *testing.T) {
-	t.Setenv("PINBOARD_TEST_MAIN", "1")
-	state := t.TempDir()
-	free, err := net.Listen("tcp", "127.0.0.2:0")
-	if err != nil {
-		t.Skipf("no 127.0.0.2: %v", err)
-	}
-	extra := free.Addr().String()
-	free.Close()
-	line, pid, err := detach(state, []string{"serve", "--listen", "127.0.0.1:0", "--listen", extra, "--public-url", "http://" + extra, "--state", state})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p, err := os.FindProcess(pid); err == nil {
-		t.Cleanup(func() { p.Kill() })
-	}
-	first, _ := strings.CutPrefix(line, "listening ")
-	if !strings.HasPrefix(first, "http://127.0.0.1:") {
-		t.Fatalf("line %q, want the first address", line)
-	}
-	for _, base := range []string{first, "http://" + extra} {
-		req, _ := http.NewRequest("POST", base+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
-		req.Header.Set("Origin", "http://"+extra)
-		res, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		res.Body.Close()
-		if res.StatusCode != http.StatusOK {
-			t.Errorf("POST %s/mcp with Origin http://%s: %s", base, extra, res.Status)
-		}
-	}
-}
-
 func TestMoveOldStateRenamesTheOldDirectory(t *testing.T) {
 	home := t.TempDir()
 	old, dir := filepath.Join(home, "agent-pinboard"), filepath.Join(home, "pinboard")

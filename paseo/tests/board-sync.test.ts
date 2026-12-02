@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { FILES, HEADER, copyPath, source } from "../scripts/sync-board.mjs";
 
 describe("shared/board", () => {
-  it.each(FILES as string[])("%s is the copy of web/src, so the view and the native board share one logic", (file) => {
+  it.each(FILES as string[])("%s is the copy of shared/board at the repo root", (file) => {
     expect(readFileSync(copyPath(file), "utf8"), "run npm run sync in paseo/").toBe(HEADER + source(file));
   });
 });

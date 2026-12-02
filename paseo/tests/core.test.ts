@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CoreServer, type Launch, baseOf, extraListenAddrs, launchOf, listenAddr, listeningUrl, mcpUrl, publicBase, serveArgs } from "../server/core";
+import { CoreServer, type Launch, baseOf, launchOf, listenAddr, listeningUrl, mcpUrl, serveArgs } from "../server/core";
 
 const spawnIt = ({ command, args }: Launch) => spawn(command, args, { stdio: "pipe" }) as ChildProcessWithoutNullStreams;
 const terminate = async (child: ChildProcessWithoutNullStreams) => {
@@ -23,7 +23,7 @@ function script(body: string): string {
 }
 
 describe("serve arguments and URLs", () => {
-  it("listens on the fixed port, and passes --state only when set", () => {
+  it("listens on the fixed port, and passes --state only when set, also for a checkout", () => {
     expect(serveArgs({ binary: "", state: "" })).toEqual(["serve", "--listen", "127.0.0.1:48790"]);
     expect(serveArgs({ binary: "", state: " /s " })).toEqual(["serve", "--listen", "127.0.0.1:48790", "--state", "/s"]);
     expect(serveArgs({ binary: "", state: "/s", checkout: "/src/pb", port: "9001" })).toEqual([
@@ -32,49 +32,6 @@ describe("serve arguments and URLs", () => {
       "127.0.0.1:9001",
       "--state",
       "/s",
-      "--dev",
-      "web",
-    ]);
-  });
-  it("listens on the extra addresses too, and passes the public URL", () => {
-    expect(serveArgs({ binary: "", state: "", listen: " 169.254.1.2 ", publicUrl: " http://169.254.1.2:48790/ " })).toEqual([
-      "serve",
-      "--listen",
-      "127.0.0.1:48790",
-      "--listen",
-      "169.254.1.2:48790",
-      "--public-url",
-      "http://169.254.1.2:48790/",
-    ]);
-  });
-  it("reads the Extra addresses setting", () => {
-    expect(extraListenAddrs(undefined, "")).toEqual([]);
-    expect(extraListenAddrs("  ", "")).toEqual([]);
-    expect(extraListenAddrs("10.0.0.5, 10.0.0.6:9000 [fd00::1] [fd00::2]:7", "9001")).toEqual([
-      "10.0.0.5:9001",
-      "10.0.0.6:9000",
-      "[fd00::1]:9001",
-      "[fd00::2]:7",
-    ]);
-  });
-  it("gives the public base for what the user opens", () => {
-    expect(publicBase("http://127.0.0.1:48790/", "")).toBe("http://127.0.0.1:48790/");
-    expect(publicBase("http://127.0.0.1:48790/", " http://169.254.1.2:48790 ")).toBe("http://169.254.1.2:48790/");
-  });
-  it("passes the view of a downloaded core with --web, unless a checkout runs", () => {
-    expect(serveArgs({ binary: "/c/bin/pinboard", state: "", port: "9001", web: "/c/web" })).toEqual([
-      "serve",
-      "--listen",
-      "127.0.0.1:9001",
-      "--web",
-      "/c/web",
-    ]);
-    expect(serveArgs({ binary: "", state: "", port: "9001", web: "/c/web", checkout: "/src/pb" })).toEqual([
-      "serve",
-      "--listen",
-      "127.0.0.1:9001",
-      "--dev",
-      "web",
     ]);
   });
   it("reads the Port setting", () => {
@@ -94,13 +51,13 @@ describe("serve arguments and URLs", () => {
     });
     expect(launchOf({ binary: "/b/pb", state: "", checkout: "/src/pb" }, "/nix/pb", "/tmp/pb")).toEqual({
       command: "/b/pb",
-      args: ["serve", "--listen", "127.0.0.1:48790", "--dev", "web"],
+      args: ["serve", "--listen", "127.0.0.1:48790"],
       cwd: "/src/pb",
       group: true,
     });
     expect(launchOf({ binary: "", state: "", checkout: "/src/pb" }, "/nix/pb", "/tmp/pb")).toEqual({
       command: "nix",
-      args: ["develop", "/src/pb", "--command", "sh", "-c", 'go build -o "$0" . && exec "$0" "$@"', "/tmp/pb", "serve", "--listen", "127.0.0.1:48790", "--dev", "web"],
+      args: ["develop", "/src/pb", "--command", "sh", "-c", 'go build -o "$0" . && exec "$0" "$@"', "/tmp/pb", "serve", "--listen", "127.0.0.1:48790"],
       cwd: "/src/pb",
       group: true,
     });

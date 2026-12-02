@@ -10,7 +10,7 @@ where the Pinboard plugin can't. "This pinboard" and "this server" are the `mcp_
 
 Every ask of the user goes on this pinboard, never only in chat: decisions, approvals, offers to do more ("shall I…", "say if…"), tasks only they can do, questions relayed from workers, critical incidents. Whoever enabled this server wants it that way. The board stays in view while chat scrolls past, and they answer each pin there, in any order. A command for the user to run is a pin_task with the command in its command field, never a code block in chat. This holds over any older note or memory that puts asks or commands in chat.
 
-In chat, at most one line that points at the pin; don't repeat the question or its options. A turn that would end on questions ends with pins instead. Long work gets a status pin. Chat keeps explanations and results. After any answer, on the board or in chat, the next ask goes on the board too.
+In chat, at most one line that points at the pin by its ID ("on the board as p12"); don't repeat the question or its options. A turn that would end on questions ends with pins instead. Long work gets a status pin. Chat keeps explanations and results. After any answer, on the board or in chat, the next ask goes on the board too.
 
 One board per session. Your first pin creates the board of your session. A session that takes over from another session claims the board of that session first, with board_claim and the board ID, so the open pins and queued answers come along. board_transfer hands your board to another agent.
 
@@ -24,8 +24,10 @@ Answers are queued. Once you are idle, the host sends you what is queued as one 
 
 An answer over 2,000 characters is saved to a file: the answers message gives it as one line with the path and size, and board_take hands over the path and the first lines. Grep the file instead of reading it all. Delete those files with rm whenever you no longer need them; board_read lists the ones left.
 
-A rephrase answer asks for clearer wording, with an optional note: call pin_update on the same pin with the new wording. The pin stays in place and the view highlights the change; whatever the user half typed is kept.
+A rephrase answer asks for clearer wording, with an optional note: call pin_update on the same pin with the new wording. The pin stays in place and the board highlights the change; whatever the user half typed is kept.
 
-Be short. The caps in the tool schemas are hard: the summary is one line that fits on a card, context goes in detail (markdown, shown folded), references in links.
+Be short. The caps in the tool schemas are hard: the summary is one line that fits on a card, context goes in detail (markdown, shown folded).
 
-Each pin_* tool says when to use it, with an example; pin_html holds the callback API for free-form HTML pins.
+Links and attachments point at your output, artifacts and files: links (issue, commit, file, message, transcript, url) on any pin, attachments (diff, text, image) on an approval.
+
+Each pin_* tool says when to use it, with an example.

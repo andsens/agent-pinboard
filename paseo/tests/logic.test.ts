@@ -1,9 +1,9 @@
-// The board rules of src/logic.ts against the contract fixture. Run: npm test (Node 24 strips the types).
+// The board rules of shared/board/logic.ts against the contract fixture.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
-import { ago, answerFrom, badgeOf, canSend, draftEmpty, isBehind, isMulti, leadIn, picked, queuedCount, queuedLine, sections, shownDraft, tickDraft, togglePick, waitingCount } from "../src/logic.ts";
-import type { Board, Pin } from "../src/types.ts";
+import { test } from "vitest";
+import { ago, answerFrom, badgeOf, canSend, draftEmpty, isBehind, isMulti, leadIn, picked, queuedCount, queuedLine, sections, shownDraft, tickDraft, togglePick, waitingCount } from "../shared/board/logic";
+import type { Board, Pin } from "../shared/board/types";
 
 const board = JSON.parse(readFileSync(new URL("../../docs/fixtures/board.json", import.meta.url), "utf8")) as Board;
 const pin = (id: string) => board.pins.find((p) => p.id === id)!;
@@ -28,7 +28,6 @@ test("what each kind can send", () => {
   assert.equal(canSend(pin("p3"), "dismiss", undefined), null);
   assert.equal(canSend(pin("p5"), "done", undefined), null);
   assert.equal(canSend(pin("p5"), "answer", { revision: 1 }), "type what you did instead");
-  assert.equal(canSend(pin("p7"), "answer", { revision: 1, value: [] }), null);
   assert.equal(canSend(pin("p1"), "answer", { revision: 1, text: "x".repeat(4001) }), "text is over 4000 characters");
 });
 
@@ -43,7 +42,6 @@ test("answers carry the typed text and only the other fields of their action, ag
   const t = pin("p5");
   assert.deepEqual(answerFrom(t, "done", { revision: 1, output: "ok\n", text: "" }), { revision: 1, action: "done", output: "ok\n" });
   assert.deepEqual(answerFrom(t, "answer", { revision: 1, output: "ok", text: "couldn't" }), { revision: 1, action: "answer", text: "couldn't" });
-  assert.deepEqual(answerFrom(pin("p7"), "answer", { revision: 1, value: ["pind"] }), { revision: 1, action: "answer", value: ["pind"] });
 });
 
 test("queued line names the option label", () => {
@@ -56,7 +54,7 @@ test("queued line names the option label", () => {
 test("sections: critical pins up top, status newest first at the bottom, the rest in board order", () => {
   const s = sections(board.pins);
   assert.deepEqual(s.important.map((p) => p.id), ["p2"]);
-  assert.deepEqual(s.main.map((p) => p.id), ["p1", "p4", "p5", "p6", "p7", "p8", "p9"]);
+  assert.deepEqual(s.main.map((p) => p.id), ["p1", "p4", "p5", "p6", "p8", "p9"]);
   const mk = (id: string, updatedAt: string) => ({ ...pin("p3"), id, updatedAt });
   assert.deepEqual(sections([mk("a", "2026-12-01T10:00:00Z"), mk("b", "2026-12-01T12:00:00Z"), mk("c", "2026-12-01T11:00:00Z")]).status.map((p) => p.id), ["b", "c", "a"]);
 });
@@ -85,7 +83,6 @@ test("picked options", () => {
 test("empty drafts", () => {
   assert.equal(draftEmpty(undefined), true);
   assert.equal(draftEmpty({ revision: 1, text: "  " }), true);
-  assert.equal(draftEmpty({ revision: 1, value: [] }), false);
   assert.equal(draftEmpty({ revision: 1, choice: "a" }), false);
 });
 

@@ -1,4 +1,4 @@
-/** How much of a pin must be in view to count as seen (the view: an IntersectionObserver at 0.6). */
+/** How much of a pin must be in view to count as seen. */
 export const SEEN_SHARE = 0.6;
 /** How long a pin stays in view before it is reported seen. */
 export const SEEN_DELAY_MS = 1000;

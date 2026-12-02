@@ -69,7 +69,7 @@ describe.skipIf(!BIN)("against the real core", () => {
       expect(sent[0]![1]).toMatch(/^Pinboard answers \(1\), board b-[0-9a-z]{6}:\n\np1 decision "Ship it\?": answer\n> yes\n/);
       expect((await getBoard(board)).pins.map((p) => p.id)).toEqual([p2]);
       await vi.waitFor(() => expect(seen.at(-1)).toEqual([{ id: board, owner: "agent-1", pins: 1, queued: 0, unseen: 1 }]));
-      // the view reports the new pin seen: nothing unseen left
+      // the board reports the new pin seen: nothing unseen left
       expect((await fetch(new URL(`api/boards/${board}/pins/${p2}/seen`, base), { method: "POST" })).status).toBe(204);
       await vi.waitFor(() => expect(seen.at(-1)).toEqual([{ id: board, owner: "agent-1", pins: 1, queued: 0 }]));
 

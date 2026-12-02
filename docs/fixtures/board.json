@@ -127,20 +127,6 @@
       }
     },
     {
-      "id": "p7",
-      "kind": "html",
-      "summary": "Pick the names you like for the binary.",
-      "from": { "agent": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55", "name": "Orchestrator" },
-      "createdAt": "2026-12-01T19:31:55Z",
-      "updatedAt": "2026-12-01T19:31:55Z",
-      "revision": 1,
-      "html": "<!doctype html><html><body><div id=f><label><input type=checkbox value=beads-graph> beads-graph</label><br><label><input type=checkbox value=pinboard> pinboard</label><br><label><input type=checkbox value=pind> pind</label><br><button id=send>Send</button></div><script>const f=document.getElementById('f');const boxes=[...f.querySelectorAll('input')];const picked=()=>boxes.filter(b=>b.checked).map(b=>b.value);for(const b of boxes){b.checked=(pinboard.draft||[]).includes(b.value);b.onchange=()=>pinboard.save(picked());}document.getElementById('send').onclick=()=>pinboard.submit(picked());pinboard.resize(document.body.scrollHeight);</script></body></html>",
-      "draft": {
-        "revision": 1,
-        "value": ["pinboard"]
-      }
-    },
-    {
       "id": "p8",
       "kind": "decision",
       "summary": "Ship the Claude Desktop bridge in v1, or leave it for later?",

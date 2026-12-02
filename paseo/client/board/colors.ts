@@ -12,7 +12,7 @@ export function withAlpha(color: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-/** The colours of the board, from the Paseo theme (the view uses the same roles in web/static/style.css). */
+/** The colours of the board, from the Paseo theme. */
 export function palette(theme: Theme) {
   const c = theme.colors;
   return {
@@ -36,7 +36,7 @@ export function palette(theme: Theme) {
 }
 export type Palette = ReturnType<typeof palette>;
 
-/** The left edge of a pin tells its kind (contract section 7). The view uses the same hues. */
+/** The left edge of a pin tells its kind (contract section 7). */
 export function kindColor(kind: Kind, p: Palette): string {
   switch (kind) {
     case "decision":
@@ -49,8 +49,6 @@ export function kindColor(kind: Kind, p: Palette): string {
       return "#0891b2";
     case "task":
       return "#ea580c";
-    case "html":
-      return "#64748b";
     case "status":
       return p.muted;
   }

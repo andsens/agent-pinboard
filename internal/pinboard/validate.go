@@ -93,8 +93,6 @@ func ParseContent(kind string, fields map[string]json.RawMessage, into *Content)
 		case "source":
 			into.Source = nil
 			err = strictUnmarshal(raw, &into.Source)
-		case "html":
-			err = json.Unmarshal(raw, &into.HTML)
 		}
 		if err != nil {
 			return invalid("%s: %v", k, err)
@@ -161,7 +159,6 @@ func ValidateContent(kind string, c *Content) error {
 		"paste":       c.Paste,
 		"warning":     c.Warning != "",
 		"source":      c.Source != nil,
-		"html":        c.HTML != "",
 	}
 	for f, set := range has {
 		if set && !contains(KindFields[kind], f) {
@@ -260,28 +257,11 @@ func ValidateContent(kind string, c *Content) error {
 			}
 		}
 	}
-	if kind == KindHTML {
-		if err := required("html", c.HTML); err != nil {
-			return err
-		}
-		if err := capBytes("html", len(c.HTML), HTMLBytesMax); err != nil {
-			return err
-		}
-	}
 	return nil
-}
-
-func normValue(v json.RawMessage) json.RawMessage {
-	t := bytes.TrimSpace(v)
-	if len(t) == 0 || string(t) == "null" {
-		return nil
-	}
-	return t
 }
 
 // validateReply checks a draft (answer false) or an answer against the pin it is for
 func validateReply(p *Pin, r *Reply, answer bool) error {
-	r.Value = normValue(r.Value)
 	if answer {
 		if !contains(Actions[p.Kind], r.Action) {
 			return invalid("action: a %s pin takes %s", p.Kind, strings.Join(Actions[p.Kind], ", "))
@@ -327,17 +307,6 @@ func validateReply(p *Pin, r *Reply, answer bool) error {
 	if err := capText("output", r.Output, OutputMax); err != nil {
 		return err
 	}
-	if r.Value != nil {
-		if p.Kind != KindHTML {
-			return invalid("value: only an html pin takes a value")
-		}
-		if !json.Valid(r.Value) {
-			return invalid("value: not valid JSON")
-		}
-		if err := capBytes("value", len(r.Value), ValueBytesMax); err != nil {
-			return err
-		}
-	}
 	if !answer {
 		return nil
 	}
@@ -346,9 +315,6 @@ func validateReply(p *Pin, r *Reply, answer bool) error {
 	}
 	if r.Action != "done" && r.Output != "" {
 		return invalid("output: only with the action done")
-	}
-	if r.Action != "answer" && r.Value != nil {
-		return invalid("value: only with the action answer")
 	}
 	if r.Action == "answer" {
 		switch p.Kind {
@@ -359,10 +325,6 @@ func validateReply(p *Pin, r *Reply, answer bool) error {
 		case KindTask, KindApproval:
 			if strings.TrimSpace(r.Text) == "" {
 				return invalid("text: required for an answer to a %s", p.Kind)
-			}
-		case KindHTML:
-			if r.Value == nil {
-				return invalid("value: required for an answer to an html pin")
 			}
 		}
 	}
