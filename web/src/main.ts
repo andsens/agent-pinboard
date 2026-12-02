@@ -5,7 +5,7 @@ import { h, time } from "./dom";
 import { devControl, mountDevControls, updateDevControls } from "./dev-controls";
 import { frameTheme } from "./frame";
 import { Host } from "./host";
-import { ago, answerFrom, boardTitle, draftEmpty, isMulti, queuedCount, type Section, sections, shownDraft, waitingCount } from "./logic";
+import { ago, answerFrom, boardTitle, draftEmpty, queuedCount, type Section, sections, shownDraft, waitingCount } from "./logic";
 import { type PinContext, renderPin } from "./pins";
 import type { Action, Board, BoardSummary, Draft, Pin, ThemeMode } from "./types";
 
@@ -20,6 +20,8 @@ let error = "";
 
 /** Drafts typed here and not yet seen back from the core, by pin. */
 const local = new Map<string, Draft>();
+/** Pins whose queued answer a tick is taking back, so a refresh in between keeps the new ticks. */
+const redrafting = new Set<string>();
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const ui = new Map<string, Set<string>>();
 /** The rendered element of each pin and the state it was rendered from. */
@@ -54,20 +56,24 @@ const ctx: PinContext = {
     return theme();
   },
   draft: (pin) => {
-    const l = local.get(pin.id);
-    // On a queued pin with several options the picks come from the answer, the text from what is typed here.
-    if (isMulti(pin) && pin.answer) return l ? { ...shownDraft(pin)!, text: l.text } : shownDraft(pin);
-    return l ?? shownDraft(pin);
+    // A queued pin with several options shows the queued set ticked, until a tick takes it back.
+    return local.get(pin.id) ?? shownDraft(pin);
   },
   editDraft,
   send,
   takeBack: (pin) => act(() => api.deleteAnswer(boardId!, pin.id)),
-  clear: (pin) => {
+  redraft: (pin, d) => {
     const id = boardId!;
-    local.delete(pin.id);
+    local.set(pin.id, d);
+    redrafting.add(pin.id);
+    renderPinInPlace(pin, true);
     act(async () => {
-      await api.deleteAnswer(id, pin.id);
-      await api.deleteDraft(id, pin.id);
+      try {
+        await api.deleteAnswer(id, pin.id);
+        await (draftEmpty(d) ? api.deleteDraft(id, pin.id) : api.putDraft(id, pin.id, d));
+      } finally {
+        redrafting.delete(pin.id);
+      }
     });
   },
   openLink: (l) => host.openLink(l),
@@ -90,9 +96,6 @@ function editDraft(pin: Pin, change: Partial<Draft>): void {
   const d: Draft = { ...(ctx.draft(pin) ?? {}), ...change, revision: pin.revision };
   for (const k of Object.keys(d) as (keyof Draft)[]) if (d[k] === undefined || d[k] === "") delete d[k];
   local.set(pin.id, d);
-  // Text typed on a queued pin with several options stays here until a tick or Enter queues it with the picks: saved
-  // as it is typed, a half line could reach the agent.
-  if (pin.answer) return void renderPinInPlace(pin, true);
   clearTimeout(saveTimers.get(pin.id));
   saveTimers.set(
     pin.id,
@@ -311,8 +314,8 @@ async function refresh(): Promise<void> {
         // A local draft the core has caught up with goes; the core is the source again.
         const l = local.get(p.id);
         if (l && !saveTimers.has(p.id) && JSON.stringify(l) === JSON.stringify(p.draft ?? {})) local.delete(p.id);
-        // Text typed on a queued pin with several options and not yet queued stays.
-        if (p.answer && !(isMulti(p) && l && (l.text ?? "") !== (p.answer.text ?? ""))) local.delete(p.id);
+        // A queued pin shows its answer, apart from one whose tick is taking the answer back right now.
+        if (p.answer && !redrafting.has(p.id)) local.delete(p.id);
       }
       if (host.embedded) boards = await api.listBoards().catch(() => boards);
     } else {

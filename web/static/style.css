@@ -111,7 +111,8 @@ pre code { background: none; padding: 0; }
 .icon-btn svg { width: 15px; height: 15px; }
 .icon-btn:hover:not(:disabled), .icon-btn:focus-visible { color: var(--text); background: var(--code-bg); border-color: transparent; }
 .icon-btn[aria-pressed="true"] { color: var(--accent); }
-.icon-btn.act-approve:hover:not(:disabled), .icon-btn.act-done:hover:not(:disabled) { color: var(--queued); }
+.icon-btn.act-approve:hover:not(:disabled), .icon-btn.act-done:hover:not(:disabled),
+:is(.kind-decision, .kind-question) .icon-btn.act-answer:hover:not(:disabled) { color: var(--queued); }
 .icon-btn.act-reject:hover:not(:disabled), .kind-leak .icon-btn.act-acknowledge:hover { color: var(--leak); }
 .icon-btn.take-back { color: var(--queued); }
 

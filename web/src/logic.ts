@@ -66,8 +66,8 @@ export function togglePick(pin: Pin, d: Draft | undefined, id: string): string[]
 }
 
 /**
- * The draft a pin with `multiple` shows while its answer is queued: the queued picks and text, so a tick or a line
- * typed on the queued pin changes the queued answer. Other pins show their saved draft.
+ * The draft a pin with `multiple` shows while its answer is queued: the queued picks and text, so the ticks of the
+ * queued set stay marked. Other pins show their saved draft.
  */
 export function shownDraft(pin: Pin): Draft | undefined {
   if (!isMulti(pin) || !pin.answer) return pin.draft;
@@ -78,16 +78,16 @@ export function shownDraft(pin: Pin): Draft | undefined {
 }
 
 /**
- * What a tick on option `id` of a pin with `multiple` queues: the draft with the new picks, or null when the click
- * leaves nothing to send (no picks, no text), which takes the answer back. Undefined past `maxChoices`.
+ * The draft after a tick on option `id` of a pin with `multiple`: the draft with the new picks, without `choices`
+ * once nothing is ticked. A tick queues nothing; the check icon or Enter sends the set. Undefined past `maxChoices`.
  */
-export function tickAnswer(pin: Pin, d: Draft | undefined, id: string): Draft | null | undefined {
+export function tickDraft(pin: Pin, d: Draft | undefined, id: string): Draft | undefined {
   const next = togglePick(pin, d, id);
   if (!next) return undefined;
   const out: Draft = { ...(d ?? {}), revision: d?.revision ?? pin.revision };
   if (next.length) out.choices = next;
   else delete out.choices;
-  return next.length || out.text?.trim() ? out : null;
+  return out;
 }
 
 /** The badges an agent sets on a decision or question (bd-ok9cs), with their label and tooltip. */

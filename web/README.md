@@ -35,7 +35,7 @@ none, at most 30% of the height), the middle region (everything else) and the st
 newest status first). Each region scrolls on its own. A pin is one line where it can be: summary, age, icon actions.
 Links, detail, attachments and earlier wording sit folded in a small row below; the last toggle there spans the rest
 of the line. A badge the agent set (blocker, default, later) is a small marker before the summary. Options are buttons
-that queue at once, and on a pin with `multiple` checkboxes where each tick queues the ticked set; the text field is one line and grows (`field-sizing: content`). Enter sends from the text field: the answer of
+that queue at once, and on a pin with `multiple` checkboxes whose ticks make the draft, queued with the check icon (Send) or Enter; the text field is one line and grows (`field-sizing: content`). Enter sends from the text field: the answer of
 a decision or question, dismiss on a leak, done on a task. Approvals take the text with whichever icon is clicked.
 Pasted task output keeps its lines and sends with Ctrl+Enter.
 

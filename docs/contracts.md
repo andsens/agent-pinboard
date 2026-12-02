@@ -181,7 +181,7 @@ not answered yet (the user, bd-bnim4.1).
   3 seconds, the bridge calls `POST /api/boards/{board}/flush`, which takes the whole queue out, and sends the `text`
   of the result to the owner as one message (section 9). While the owner runs, answers wait in the core, and the user
   can take each back until it is sent; what queued up meanwhile goes as one message at the next idle. The quiet delay
-  lets the ticks of a multi-select, each of which queues, go together, and leaves a moment to take one back. Without
+  leaves a moment to take an answer back. Without
   a bridge nothing is sent; or
 - the agent takes the answers it picks with `board_take` (section 6): every answer, those of the pins it names, or
   at most a count of them. `board_read` shows the board and which pins have a queued answer without taking anything.
@@ -426,7 +426,7 @@ Pins are compact, about as dense as a terse numbered list in a chat. A pin shows
 name (the board header names the session); the coloured left edge tells the kind. Its first line is the summary, with
 a lead-in before a colon in bold, then the relative age (`now`, `5m`, `3h`, `2d`, then the date), and on the right the
 actions of the kind as small icon buttons with tooltips and accessible names: done, approve, reject, rephrase,
-dismiss. A leak has one dismiss button (the `acknowledge` action), plus a note button that opens the optional note. A small row below holds links,
+dismiss, and on a pin with `multiple` send. A leak has one dismiss button (the `acknowledge` action), plus a note button that opens the optional note. A small row below holds links,
 where a relayed question came from, and toggles for the detail, attachments and earlier wording, all folded. The last
 toggle on that row takes the rest of the line as the click area. In front of the summary sit small markers: the
 badge the agent set on a decision or question (`blocker`, `default`, `later`; bd-ok9cs), reworded, and written
@@ -437,11 +437,16 @@ takes it back, a click on another replaces it. Typed text is one more option: a 
 types, sent with Enter. Every icon action carries the typed text too. There is no Send button and no row of buttons
 under a pin.
 
-On a pin with `multiple` the options are checkboxes, and a tick queues the ticked set at once with any typed text
-(bd-dkvlu.13). Each later tick or untick replaces the queued answer; unticking the last one with nothing typed takes
-the answer back. Once `maxChoices` are ticked the others are disabled. The typed text stays one more option: the field
-stays under a queued pin, and Enter in it queues the set with the text. Text typed there waits in the view until a tick
-or Enter queues it, so a half line never reaches the agent. There is no Send icon.
+On a pin with `multiple` the options are checkboxes, and a tick queues nothing: the ticked set is the draft, saved to
+the core like any draft, so it survives a reload (bd-dkvlu.16). A check icon in the icon row, with the tooltip
+"Send", queues the ticked set with any typed text; Enter in the text field does the same. With nothing ticked or typed
+the icon moves the focus to the field. Unticking everything leaves an empty draft. Once `maxChoices` are ticked the
+others are disabled. A queued pin shows its set ticked; a tick on it takes the answer back and makes the changed set
+the draft.
+
+the user, 2026-12-02, after a pin went out with two of the ticks he meant to make:
+
+> woops. Options need a check button. Otherwise they can disappear mid-interaction
 
 A queued answer stays on the pin, shown as queued (the pin dimmed, the chosen option marked, a line with what is queued),
 with a take-back icon, until it is delivered or the agent takes it. The view then drops the pin on the next

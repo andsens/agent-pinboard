@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { ago, answerFrom, badgeOf, canSend, draftEmpty, isBehind, isMulti, leadIn, picked, queuedCount, queuedLine, sections, shownDraft, tickAnswer, togglePick, waitingCount } from "../src/logic.ts";
+import { ago, answerFrom, badgeOf, canSend, draftEmpty, isBehind, isMulti, leadIn, picked, queuedCount, queuedLine, sections, shownDraft, tickDraft, togglePick, waitingCount } from "../src/logic.ts";
 import type { Board, Pin } from "../src/types.ts";
 
 const board = JSON.parse(readFileSync(new URL("../../docs/fixtures/board.json", import.meta.url), "utf8")) as Board;
@@ -114,15 +114,20 @@ test("multiple choice: ticks in option order up to maxChoices, sent as choices",
   assert.equal(queuedLine(m, { revision: 1, action: "answer", choices: ["vet"] }, false), "Answer");
 });
 
-test("multiple choice: a tick queues the set, unticking the last one with no text takes it back", () => {
+test("multiple choice: a tick changes the draft only, the check icon sends it", () => {
   const m = pin("p9");
-  assert.deepEqual(tickAnswer(m, undefined, "nix"), { revision: 1, choices: ["nix"] });
-  assert.deepEqual(tickAnswer(m, { revision: 1, choices: ["vet"], text: "and lint" }, "test"), { revision: 1, choices: ["vet", "test"], text: "and lint" });
-  assert.equal(tickAnswer(m, { revision: 1, choices: ["vet"] }, "vet"), null);
-  // Typed text is one more option: it keeps the answer queued.
-  assert.deepEqual(tickAnswer(m, { revision: 1, choices: ["vet"], text: "lint" }, "vet"), { revision: 1, text: "lint" });
-  assert.equal(tickAnswer(m, { revision: 1, choices: ["vet", "test", "view"] }, "nix"), undefined);
-  // A queued pin shows its answer as the draft, so the next tick changes the queued set.
+  assert.deepEqual(tickDraft(m, undefined, "nix"), { revision: 1, choices: ["nix"] });
+  assert.deepEqual(tickDraft(m, { revision: 1, choices: ["vet"], text: "and lint" }, "test"), { revision: 1, choices: ["vet", "test"], text: "and lint" });
+  // Unticking everything leaves an empty draft.
+  const empty = tickDraft(m, { revision: 1, choices: ["vet"] }, "vet");
+  assert.deepEqual(empty, { revision: 1 });
+  assert.equal(draftEmpty(empty), true);
+  assert.equal(canSend(m, "answer", empty), "tick options or type an answer");
+  assert.deepEqual(tickDraft(m, { revision: 1, choices: ["vet"], text: "lint" }, "vet"), { revision: 1, text: "lint" });
+  assert.equal(tickDraft(m, { revision: 1, choices: ["vet", "test", "view"] }, "nix"), undefined);
+  // The check icon sends the ticked set and the text.
+  assert.deepEqual(answerFrom(m, "answer", tickDraft(m, { revision: 1, choices: ["vet"], text: "lint" }, "nix")), { revision: 1, action: "answer", text: "lint", choices: ["vet", "nix"] });
+  // A queued pin shows its answer as the draft, so its set stays ticked.
   const queued = { ...m, draft: undefined, answer: { revision: 1, action: "answer" as const, choices: ["vet"], text: "ok" } };
   assert.deepEqual(shownDraft(queued), { revision: 1, choices: ["vet"], text: "ok" });
   assert.deepEqual(shownDraft(pin("p1")), pin("p1").draft);
