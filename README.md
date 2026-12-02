@@ -72,8 +72,7 @@ plugins.agent-pinboard = inputs.agent-pinboard.packages.${system}.paseo-plugin;
 ```
 
 Every agent then gets the pinboard tools, and a session that owns a board has a Pinboard pill above its composer
-that opens the board in a panel beside the agent. The sidebar view Pinboard (Settings > Sidebar) shows the
-board of the agent in focus instead of the workspace list. Requires Paseo 0.18.0 or later. Installing from a checkout and the
+that opens the board in a panel beside the agent. Requires Paseo 0.18.0 or later. Installing from a checkout and the
 settings are in [paseo/README.md](paseo/README.md).
 
 ### Any MCP client

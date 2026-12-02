@@ -622,11 +622,6 @@ follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.
   small dot in the accent colour. The SDK pill (0.18) has no badge, so the dot is drawn by a component
   icon (`client/pill-icon.tsx`). A press opens the agent panel `board`, which shows the view for the
   board of that agent; when the agent comes to own another board while the panel is open, the panel sends `board`.
-- **Sidebar view**: `pinboard`, chosen under Settings > Sidebar > Sidebar view, where it takes the place of the
-  workspace list. It shows the board of the agent in focus (`active.agent` of the SDK) with the same frame and bridge
-  as the panel; a change of focus to another agent with a board sends `board`, and an agent without one, or no agent
-  in focus, shows a line of text. The SDK (0.18) has no call that opens or selects a sidebar view, so the pill opens
-  the panel.
 - **Delivery** (implicit Go): the bridge follows the status of every agent (the agent list of the
   daemon) and the boards. A board with queued answers goes to its owner when the owner is `idle` and the board has had
   no answer change for 3 seconds: the newest `answeredAt` of the board list, or a change of `queued` (a take-back)

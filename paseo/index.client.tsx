@@ -1,5 +1,5 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
-import { BoardPanel, BoardSidebar } from "./client/board-panel";
+import { BoardPanel } from "./client/board-panel";
 import { ICON, PinWithDot } from "./client/pill-icon";
 import { BoardPills, type PillTarget, followAgents, pillText } from "./client/session-pills";
 import { SettingsScreen } from "./client/settings-screen";
@@ -12,14 +12,6 @@ const pillLook = (target: PillTarget) => ({ ...pillText(target), icon: target.un
 export default function contribute(client: PluginClientContext) {
   client.addSettingsScreen({ id: "pinboard", title: "Pinboard", icon: ICON, Component: SettingsScreen });
   client.addAgentPanel({ id: BOARD_PANEL, title: "Pinboard", icon: ICON, Component: BoardPanel });
-  // Chosen under Settings > Sidebar > Sidebar view; it takes the place of the workspace list. The SDK (0.18) has no
-  // call that opens or selects a sidebar view, so the pill keeps opening the panel.
-  client.addSidebarView({
-    id: "pinboard",
-    title: "Pinboard",
-    description: "The board of the agent in focus",
-    Component: BoardSidebar,
-  });
   client.addCommandCenterItem({
     id: "open-board",
     title: "Pinboard: this agent's board",
