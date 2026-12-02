@@ -1,4 +1,4 @@
 .claude/
 /pinboard
 # Claude Code writes it on loading the mod, extending its types in .claude-plugin/types/ (which ignore themselves)
-/claude-desktop/tsconfig.json
+/claude-code/tsconfig.json

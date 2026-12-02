@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the first-start download of the Claude Code plugin for real, against a fake release on 127.0.0.1: the assets
-# of scripts/bundle-plugins.sh served under /v0.0.0-e2e/, a copy of claude-desktop/ with that version in plugin.json,
+# of scripts/bundle-plugins.sh served under /v0.0.0-e2e/, a copy of claude-code/ with that version in plugin.json,
 # and a headless `claude -p` in a config folder of its own (no login needed: the plugin starts the core before the
 # session asks the model), with the core on port 48799 so a running core stays untouched. Checks the core lands in
 # the cache and listens, that a second start downloads nothing, and that a wrong checksum starts no core.
@@ -32,8 +32,8 @@ fi
 tag=v0.0.0-e2e core_port=48799 http_port=48798
 mkdir -p "$work/releases/$tag" "$work/config"
 cp "$assets"/* "$work/releases/$tag/"
-cp -r claude-desktop "$work/plugin"
-jq '.version = "0.0.0-e2e"' claude-desktop/.claude-plugin/plugin.json > "$work/plugin/.claude-plugin/plugin.json"
+cp -r claude-code "$work/plugin"
+jq '.version = "0.0.0-e2e"' claude-code/.claude-plugin/plugin.json > "$work/plugin/.claude-plugin/plugin.json"
 jq -n --argjson port "$core_port" '{pluginConfigs: {"pinboard@inline": {options: {port: $port}}}}' \
   > "$work/config/settings.json"
 python3 -m http.server "$http_port" --bind 127.0.0.1 --directory "$work/releases" > "$work/http.log" 2>&1 &

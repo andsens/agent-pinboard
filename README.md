@@ -52,7 +52,7 @@ The binaries are not signed: macOS may quarantine the core and Windows SmartScre
 
 Start a session and give the agent something that needs a choice. A band above the prompt shows the board once the
 first pin is up. More in
-[claude-desktop/README.md](claude-desktop/README.md).
+[claude-code/README.md](claude-code/README.md).
 
 ### Paseo
 
@@ -145,7 +145,7 @@ pinboard serve [--listen <addr>] [--state <dir>] [--detach]
 
 - [docs/development.md](docs/development.md): building, testing, the Nix flake, releasing.
 - [docs/contracts.md](docs/contracts.md): the pin model, the HTTP API and the MCP tools.
-- [claude-desktop/README.md](claude-desktop/README.md), [paseo/README.md](paseo/README.md): the Claude Code plugin
+- [claude-code/README.md](claude-code/README.md), [paseo/README.md](paseo/README.md): the Claude Code plugin
   and the Paseo plugin.
 
 ## License

@@ -1,7 +1,7 @@
 # Releases a tag v<version> pushed on a commit of main: git tag v<version> && git push origin v<version>
 # It makes a GitHub release of the tag with a core for every platform as assets (scripts/bundle-plugins.sh), and
 # points the default branch stable at a commit on top of the tag that writes the version into the Paseo plugin
-# (paseo/server/version.ts) and the Claude Code plugin (claude-desktop/.claude-plugin/plugin.json). That commit merges
+# (paseo/server/version.ts) and the Claude Code plugin (claude-code/.claude-plugin/plugin.json). That commit merges
 # the previous stable, so stable fast-forwards from release to release, and main stays untouched. Each plugin, as
 # installed from stable, downloads the core of its version from the release on first start. The marketplace entry
 # names the branch stable, and the version in plugin.json makes each release an update for Claude Code.
@@ -79,9 +79,9 @@ jobs:
           # On top of the tag, for stable: the version of the Paseo plugin and of the Claude Code plugin
           sed -i "s/^export const VERSION: string | null = .*;\$/export const VERSION: string | null = \"$TAG\";/" paseo/server/version.ts
           grep -qF "= \"$TAG\";" paseo/server/version.ts
-          jq --arg version "${TAG#v}" '.version = $version' claude-desktop/.claude-plugin/plugin.json > plugin.json
-          mv plugin.json claude-desktop/.claude-plugin/plugin.json
-          git add paseo/server/version.ts claude-desktop/.claude-plugin/plugin.json
+          jq --arg version "${TAG#v}" '.version = $version' claude-code/.claude-plugin/plugin.json > plugin.json
+          mv plugin.json claude-code/.claude-plugin/plugin.json
+          git add paseo/server/version.ts claude-code/.claude-plugin/plugin.json
           # A merge of the tag and the previous stable with the tree of the tag plus these two files, so stable
           # fast-forwards from release to release while main stays untouched
           parents=(-p HEAD)

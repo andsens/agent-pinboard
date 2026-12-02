@@ -7,7 +7,7 @@ fixture, without waiting for another part. A change here is a change for every p
 
 - **core** (Go, module `github.com/andsens/pinboard`, binary `pinboard`): keeps the boards on disk,
   serves an HTTP API, and serves the MCP server agents pin through. It serves no page of its own.
-- **host bridge** (`paseo/` for Paseo, `claude-desktop/` for Claude Code): starts the core, draws the board natively
+- **host bridge** (`paseo/` for Paseo, `claude-code/` for Claude Code): starts the core, draws the board natively
   (the Paseo board panel, the Claude Code pane), gives agents the MCP server, and sends queued answers to the agent
   once it is idle (section 7).
 - **shared board rules** (`shared/board/`): what each kind lets the user do, what counts as queued, and the labels a

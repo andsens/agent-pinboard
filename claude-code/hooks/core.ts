@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 // Finds the core to start, and downloads the core of a release: the counterpart of paseo/server/download.ts, ported,
-// since the plugin installs claude-desktop/ alone and its module runs without Node. The two share the cache, so one
+// since the plugin installs claude-code/ alone and its module runs without Node. The two share the cache, so one
 // download serves both plugins.
 
 /** Where the GitHub releases of Pinboard keep their assets, `<base>/<tag>/<asset>`. */

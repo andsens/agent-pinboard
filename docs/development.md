@@ -9,7 +9,7 @@
   in `paseo/`), and a test there fails while the copy is behind.
 - **Paseo bridge** (`paseo/`): starts the core, opens the board from a composer pill and sends the queued answers to
   the agent once it is idle.
-- **Claude Code bridge** (`claude-desktop/`): the same for Claude Code sessions, as a plugin: starts the core, gives
+- **Claude Code bridge** (`claude-code/`): the same for Claude Code sessions, as a plugin: starts the core, gives
   each session the pinboard tools under its own session ID, sends the queued answers once the session is idle, and
   draws the board in a pane beside the chat, opened from a band above the prompt.
 
@@ -36,11 +36,11 @@ npm run typecheck && npm test && npm run build
 
 ## Claude Code bridge
 
-One hooks module in `claude-desktop/` (details in [claude-desktop/README.md](../claude-desktop/README.md)):
+One hooks module in `claude-code/` (details in [claude-code/README.md](../claude-code/README.md)):
 
 ```sh
-claude --plugin-dir claude-desktop
-claude plugin validate claude-desktop
+claude --plugin-dir claude-code
+claude plugin validate claude-code
 ```
 
 ## Nix
@@ -67,11 +67,11 @@ that file with the path of a paseo CLI in a copy of the package.
 
 - on Linux, in the dev shell of the flake: `nix flake check`, `go vet ./...`, `go test -race ./...`, the Paseo
   commands above with `PINBOARD_BIN` naming a fresh core, so `tests/real-core.test.ts` runs too, and
-  `claude plugin validate` and `claude plugin test` on `claude-desktop` with the newest Claude Code from npm.
+  `claude plugin validate` and `claude plugin test` on `claude-code` with the newest Claude Code from npm.
 - on Windows and macOS: `go test ./...`. `.gitattributes` makes every checkout LF, since a Go test compares a file
   of the checkout with a string.
 
-It leaves out `scripts/test-claude-download.sh` and a type check of `claude-desktop/`, whose `tsconfig.json` Claude
+It leaves out `scripts/test-claude-download.sh` and a type check of `claude-code/`, whose `tsconfig.json` Claude
 Code writes when it loads the plugin. `.github/dependabot.yml` asks for weekly pull requests into main for the
 actions and for the npm packages of `paseo/`.
 
@@ -97,21 +97,22 @@ macOS and Windows on x86 and arm. From that it makes:
   `gh attestation verify pinboard-linux-amd64.tar.gz --repo andsens/pinboard`.
 - a commit `chore: Release <tag>` for `stable`, the default branch on GitHub: the tree of the tag, with the tag
   written into `paseo/server/version.ts` and the version (the tag without its `v`) into
-  `claude-desktop/.claude-plugin/plugin.json`. Its parents are the tag and the previous `stable`, so `stable`
+  `claude-code/.claude-plugin/plugin.json`. Its parents are the tag and the previous `stable`, so `stable`
   fast-forwards from release to release while main stays as it is. `stable` moves only after the release exists.
 
 No binary goes into a commit. Both plugins, as installed from `stable`, download the core of their version from the
 release on first start, check it against `SHA256SUMS` and keep it in
 `$XDG_CACHE_HOME/pinboard/cores/<tag>/<os>-<arch>/`, which they share ([paseo/README.md](../paseo/README.md),
-Release install; [claude-desktop/README.md](../claude-desktop/README.md)). A checkout of main has no version in
+Release install; [claude-code/README.md](../claude-code/README.md)). A checkout of main has no version in
 either file and never downloads.
 
 Paseo installs and updates from `stable`. The Claude Code marketplace and the flake input `github:andsens/pinboard`
 read `stable` as well: the plugin entry of `.claude-plugin/marketplace.json` is a `git-subdir` source with `ref`
 `stable` and no `sha`, since the release commit can't name its own hash. Claude Code takes the `version` of
 `plugin.json` as the version of the plugin, so `/plugin` shows the release, and `claude plugin update` sees each
-release as an update. A failed run can be repeated after deleting the tag (`git push origin :refs/tags/<tag>`).
+release as an update. A failed run can be run again from the Actions page, on the same tag; when the tagged commit
+is at fault, fix main and tag the next version.
 
 `scripts/test-claude-download.sh` runs the download of the Claude Code plugin for real against the assets served on
 127.0.0.1, with `PINBOARD_RELEASES_URL` in place of the GitHub releases and a headless `claude -p` in a config folder
-of its own. `claude plugin test claude-desktop` covers the same path against a mocked engine.
+of its own. `claude plugin test claude-code` covers the same path against a mocked engine.

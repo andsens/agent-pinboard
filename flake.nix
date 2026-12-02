@@ -39,7 +39,7 @@
                 ./detach_windows.go
                 ./internal
                 # a test keeps the skill of the Claude Code bridge in step with the server instructions
-                ./claude-desktop/skills/pinboard/SKILL.md
+                ./claude-code/skills/pinboard/SKILL.md
               ];
             };
             # one dependency outside the standard library: docopt
@@ -75,19 +75,19 @@
             echo 'export const PACKAGED = true;' > $out/server/packaged.ts
           '';
           # The Claude Code plugin as a directory to load (CLAUDE_CODE_PLUGIN_DIRS, or --plugin-dir): the files of
-          # claude-desktop/, with the setting Binary defaulting to the core of the same flake
+          # claude-code/, with the setting Binary defaulting to the core of the same flake
           claude-plugin =
             pkgs.runCommand "pinboard-claude-plugin" { nativeBuildInputs = [ pkgs.jq ]; }
               ''
                 cp -r ${
                   lib.fileset.toSource {
-                    root = ./claude-desktop;
+                    root = ./claude-code;
                     fileset = lib.fileset.unions [
-                      ./claude-desktop/.claude-plugin/plugin.json
-                      ./claude-desktop/hooks
-                      ./claude-desktop/skills
-                      ./claude-desktop/types
-                      ./claude-desktop/README.md
+                      ./claude-code/.claude-plugin/plugin.json
+                      ./claude-code/hooks
+                      ./claude-code/skills
+                      ./claude-code/types
+                      ./claude-code/README.md
                     ];
                   }
                 } $out

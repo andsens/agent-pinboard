@@ -9,7 +9,7 @@
       "source": {
         "source": "git-subdir",
         "url": "https://github.com/andsens/pinboard",
-        "path": "claude-desktop",
+        "path": "claude-code",
         "ref": "stable"
       },
       "description": "A board where agents pin what needs the user: starts the core, gives each session its pinboard tools, delivers queued answers when idle"

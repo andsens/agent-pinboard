@@ -11,7 +11,7 @@ The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, it
 | `hooks/register.tsx` | The bridge: core, tools, delivery, the band and the pane |
 | `hooks/core.ts` | Finds the core, and downloads the core of a release into the cache |
 | `types/index.d.ts` | The plugin state the band and the pane read: the board of the session, what the pane unfolded |
-| `tests/pane.test.tsx` | The pane against a mocked core: `claude plugin test claude-desktop` |
+| `tests/pane.test.tsx` | The pane against a mocked core: `claude plugin test claude-code` |
 | `tests/bridge.test.ts` | Delivery, the session ID, the system-prompt section and the setting Port against a mocked engine, in the same run |
 | `tests/core.test.ts` | Finding and downloading the core against a mocked engine, in the same run |
 | `skills/pinboard/SKILL.md` | The server instructions as a skill, verbatim (`internal/server/server_test.go` checks), for sessions without the system-prompt section |
@@ -115,8 +115,8 @@ flake. Load it through `CLAUDE_CODE_PLUGIN_DIRS`, in the environment of Claude C
 
 ### From a checkout
 
-For main as it is, or to work on the plugin. Clone the repository and name its `claude-desktop/` folder in
-`CLAUDE_CODE_PLUGIN_DIRS`, as above (or start one session with `claude --plugin-dir <checkout>/claude-desktop`):
+For main as it is, or to work on the plugin. Clone the repository and name its `claude-code/` folder in
+`CLAUDE_CODE_PLUGIN_DIRS`, as above (or start one session with `claude --plugin-dir <checkout>/claude-code`):
 
 ```sh
 git clone https://github.com/andsens/pinboard
@@ -147,11 +147,11 @@ drop the marketplace, and stop the core. These files stay until deleted by hand:
 
 ## Developing
 
-Load the folder into a session with `claude --plugin-dir claude-desktop`, or name it in `CLAUDE_CODE_PLUGIN_DIRS`;
+Load the folder into a session with `claude --plugin-dir claude-code`, or name it in `CLAUDE_CODE_PLUGIN_DIRS`;
 either reloads the module after each change. Check it with:
 
 ```sh
-claude plugin validate claude-desktop
+claude plugin validate claude-code
 ```
 
 The core comes from `go build` in the repo root (`CGO_ENABLED=0` on NixOS, whose loader isn't at the path a cgo build

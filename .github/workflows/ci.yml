@@ -47,8 +47,8 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/claude" @anthropic-ai/claude-code
           PATH="$RUNNER_TEMP/claude/node_modules/.bin:$PATH"
-          claude plugin validate claude-desktop
-          claude plugin test claude-desktop
+          claude plugin validate claude-code
+          claude plugin test claude-code
 
   # The releases ship cores for Windows and macOS, and some failures show on one system only
   go:

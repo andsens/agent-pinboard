@@ -420,12 +420,12 @@ func TestExamplesFitTheSchema(t *testing.T) {
 // The Claude Code bridge carries the server instructions as a skill too, for sessions where a guard plugin keeps
 // them out of the system prompt; a change to the instructions goes into the skill too.
 func TestSkillCarriesInstructions(t *testing.T) {
-	skill, err := os.ReadFile("../../claude-desktop/skills/pinboard/SKILL.md")
+	skill, err := os.ReadFile("../../claude-code/skills/pinboard/SKILL.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(skill), instructions) {
-		t.Error("claude-desktop/skills/pinboard/SKILL.md should hold the server instructions verbatim")
+		t.Error("claude-code/skills/pinboard/SKILL.md should hold the server instructions verbatim")
 	}
 }
 
