@@ -832,8 +832,14 @@ export const register: Register = (on, options) => {
   })
 
   on('command.run', { command: 'pinboard-pane' }, async $ => {
+    // isPlaced says some surface draws the pane, not the one the command came from: the phone app draws none, and
+    // still heard "opened" while the desktop app held it (the user, 2026-12-02: "lol. No it didn't").
     const { isPlaced } = await openPane($)
-    return { text: isPlaced ? 'Pinboard pane opened.' : 'Pinboard pane opened; this surface does not draw it now.' }
+    return {
+      text: isPlaced
+        ? 'Pinboard pane opened in the apps that draw panes (the desktop app, a terminal in fullscreen); the phone app draws none.'
+        : 'No app attached draws the Pinboard pane right now.',
+    }
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
