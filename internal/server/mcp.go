@@ -338,9 +338,9 @@ func contentProps() obj {
 		"detail":  str("Markdown, shown folded under the summary: context, tradeoffs, what you tried. Raw text, not JSON-escaped: write real line breaks and plain quotes, since a \\n or \\\" shows as typed.", pinboard.DetailMax),
 		"links": array(object(obj{
 			"kind":   obj{"type": "string", "enum": pinboard.LinkKinds},
-			"target": str("issue: a br ID; commit: owner/repo@sha; file: path or path:line; message: a message ID of this session; transcript: a file path or session ID; url: an http(s) URL.", pinboard.LinkTargetMax),
+			"target": str("issue: an issue ID of your tracker, or the http(s) URL of the issue; commit: owner/repo@sha; file: path or path:line; message: a message ID of this session; transcript: a file path or session ID; url: an http(s) URL.", pinboard.LinkTargetMax),
 			"label":  str("", pinboard.LinkLabelMax),
-		}, "kind", "target"), "Point at your output, artifacts and files: the board opens a url, a commit on GitHub and the agent of a message or transcript; for the rest it shows or copies the target.", pinboard.LinksMax),
+		}, "kind", "target"), "Point at your output, artifacts and files. A press opens a url on every host; a commit on GitHub and the agent of a message or transcript open where the host can; the rest is shown or copied.", pinboard.LinksMax),
 		"options": array(object(obj{
 			"id":          str("Short stable ID, returned as the choice.", pinboard.OptionIDMax),
 			"label":       str("", pinboard.OptionLabelMax),

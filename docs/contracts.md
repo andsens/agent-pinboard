@@ -56,7 +56,7 @@ Kinds and targets:
 
 | `kind` | `target` |
 |---|---|
-| `issue` | a br issue ID (`bd-12`) |
+| `issue` | an issue ID of the tracker in use (`bd-12`), or the http(s) URL of the issue |
 | `commit` | `<owner>/<repo>@<sha>` |
 | `file` | `path` or `path:line` |
 | `message` | the ID of an earlier message in the transcript of the session, as the harness names it |
@@ -66,7 +66,7 @@ Kinds and targets:
 Links and attachments (on an approval) are how an agent points at its output, artifacts and files. A press on a link
 opens what the host can open and copies the rest: a `url`, and an `issue` or `commit` given as an http(s) URL, open
 outside; a `commit` as `<owner>/<repo>@<sha>` opens on GitHub; a `message` or `transcript` that names an agent of the
-host opens that agent; any other target (a file path, a br issue ID, a transcript file) goes to the clipboard
+host opens that agent; any other target (a file path, an issue ID, a transcript file) goes to the clipboard
 (section 9).
 
 ### Kinds
@@ -596,7 +596,7 @@ works; correct any of them.
 26. The board label is written through the paseo CLI, since the plugin SDK has no label write; without the CLI on the
     daemon the label stays as it is, and pills and panels still work from the board list of the core. Labels can't be
     removed through the CLI, so "no board" is an empty value.
-27. A host copies a link target it can't open (`file`, a br issue ID, a transcript path) to the clipboard.
+27. A host copies a link target it can't open (`file`, an issue ID, a transcript path) to the clipboard.
 28. Removed with free-form pins.
 29. The pill shows no counts (the user); the board header has them.
 30. Closed: decision classes are badges set by the agent (`blocker`, `default`, `later`) that leave pins in their

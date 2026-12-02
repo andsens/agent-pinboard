@@ -123,7 +123,7 @@ An unanswered pin stays until you get to it, and the agent is told to read nothi
 
 ## Where things live
 
-The core listens on `127.0.0.1` only, and refuses writes and MCP calls from a web page of any other origin. Boards are JSON files under
+The core listens on `127.0.0.1` only, and refuses every request from a web page of any other origin or with a `Host` header that names another host. Boards are JSON files under
 `$XDG_STATE_HOME/pinboard`, one per board. Nothing leaves the machine.
 
 ```

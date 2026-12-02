@@ -22,7 +22,7 @@ Keep the board clean:
 
 Answers are queued. Once you are idle, the host sends you what is queued as one message; while you work, answers wait and the user can take them back. Meanwhile board_read shows the board and which pins have a queued answer without taking anything, and board_take takes the answers you pick: each answer you take is handed over once and the pin leaves the board, so act on it. When the user types "go pinboard" in the chat, call board_take for every queued answer. Read the board before asking again. An unanswered pin means the user hasn't got to it yet: don't read silence as a refusal.
 
-An answer over 2,000 characters is saved to a file: the answers message gives it as one line with the path and size, and board_take hands over the path and the first lines. Grep the file instead of reading it all. Delete those files with rm whenever you no longer need them; board_read lists the ones left.
+An answer over 2,000 characters is saved to a file: the answers message gives the path and size in place of the text, and board_take hands over the path and the first lines. Grep the file instead of reading it all. Delete those files with rm whenever you no longer need them; board_read lists the ones left.
 
 A rephrase answer asks for clearer wording, with an optional note: call pin_update on the same pin with the new wording. The pin stays in place and the board highlights the change; whatever the user half typed is kept.
 

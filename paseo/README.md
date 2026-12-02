@@ -1,7 +1,6 @@
 # Paseo bridge
 
-The Paseo side of Pinboard (`docs/contracts.md`, section 9), as a Paseo plugin. Modelled on the
-beads-graph plugin.
+The Paseo side of Pinboard (`docs/contracts.md`, section 9), as a Paseo plugin.
 
 | Path | What |
 |---|---|
@@ -33,7 +32,7 @@ remote. The board comes from the plugin server (`board.watch`), and drafts and a
 core. Image attachments come through the plugin server too (`pin.attachment`); one that can't be drawn says so. A
 press on a link opens what Paseo can open: the agent of a `message` or `transcript` link that names an agent of this
 daemon, a `url`, an `issue` or `commit` given as an http(s) URL, and a `commit` as `owner/repo@sha` on GitHub.
-Everything else, such as a file path or a br issue ID, goes to the clipboard with a toast: the plugin SDK (0.18) has no
+Everything else, such as a file path or an issue ID, goes to the clipboard with a toast: the plugin SDK (0.18) has no
 call that opens a file of the host. The pill icon carries a dot while the board has a new pin or an update the user
 hasn't seen. The settings screen sits under Settings > Plugins.
 
@@ -52,7 +51,8 @@ minutes, with one log line per step.
 
 Queued answers go to the owner of the board without a Go button: when the owner is idle and the board has had no
 answer change for 3 seconds, the plugin flushes the queue and sends it as one message. While the owner runs, the
-answers wait in the core and can be taken back on the board.
+answers wait in the core and can be taken back on the board. When answers stay queued all the same, type
+`go pinboard` in the chat: the agent then takes every queued answer itself.
 
 ## Shared board rules
 
@@ -64,7 +64,7 @@ in `shared/board/` here. After a change to one of those files at the repo root, 
 
 ## Dev plugin
 
-As with `beads-graph-dev`, the checkout installs as a second plugin, `pinboard-dev`, beside the packaged
+The checkout installs as a second plugin, `pinboard-dev`, beside the packaged
 `pinboard`, and only one of the two is enabled at a time. From a checkout the plugin starts the core from that
 checkout. It uses the same state directory as the packaged plugin, so boards, pins and queues carry over. The core is
 built from the checkout inside `nix develop`, or is the binary in the setting Binary when that is set. A reload of the

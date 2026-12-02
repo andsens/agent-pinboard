@@ -37,14 +37,15 @@ What it does:
   MCP URL in the settings can't give. The session ID is read at every call and every poll: after `/clear` or a
   resume the process goes on under another one, and the tools, the pane and the delivery follow it. The board of the
   session before stays with that session ID. The server instructions reach the model as the skill `pinboard:pinboard`,
-  which it loads before pinning or asking the user anything, not as a system-prompt section: an organization guard
-  plugin (`cc-plugin-sec-default`) keeps plugins out of the system prompt. A Go test keeps the skill in step with the
+  which it loads before pinning or asking the user anything. The plugin adds no system-prompt section, since an
+  organization can run a guard plugin that keeps plugins out of the system prompt. A Go test keeps the skill in step with the
   instructions of the core. The tools are answered at `tool.call`, which skips the permission check: `tool.run`
   reaches a tool only by its exact name, and the names come from the core at run time.
 - **Delivery** (implicit Go): every second it reads `GET /api/boards` and finds the board the session owns. When the
   session runs no turn and the board has had no answer change for 3 seconds, it flushes the queue and submits the text
   as a prompt, which starts a turn of its own. When the submit fails or the prompt is refused (a hook, a limit of
-  the host) it unflushes and tries again after 30 seconds.
+  the host) it unflushes and tries again after 30 seconds. When answers stay queued all the same, type `go pinboard`
+  in the chat: the agent then takes every queued answer itself.
 - **Band**: above the prompt, while the session owns a board: "Pinboard", a dot while something on the board is unseen,
   the number of queued answers, and Open on the right, which opens the pane.
 - **Pane**: the board, drawn with the elements of the plugin API beside the chat (the desktop app, the terminal in
@@ -71,8 +72,9 @@ What it does:
 
 ## Installing
 
-There are three ways in. A marketplace install takes the newest release (in `/plugin` its version is the release);
-the Nix package and a checkout take the code of main, which runs ahead of the release.
+There are three ways in. A marketplace install takes the newest release (in `/plugin` its version is the release),
+and so does the Nix package from the flake input `github:andsens/pinboard`, which reads the default branch `stable`.
+A checkout takes the code of main, which runs ahead of the release.
 
 ### From the marketplace (the newest release)
 
@@ -121,6 +123,24 @@ A checkout downloads no core: the plugin starts `pinboard` from the PATH, or the
 with `nix build .#pinboard` in the checkout, or with `go build` (`CGO_ENABLED=0` on NixOS). A session in a terminal
 reloads the module after every save; the desktop app's sessions do so with `CLAUDE_CODE_PLUGIN_DIR_WATCH=1` set the same
 way as `CLAUDE_CODE_PLUGIN_DIRS`.
+
+## Stopping and uninstalling
+
+The core keeps running after the last session ends. It has no stop command and writes no PID file, so stop it by
+name: `pkill -x pinboard` on Linux and macOS, `taskkill /IM pinboard.exe /F` on Windows. That also stops a core the
+Paseo plugin started. Nothing is lost: boards and queued answers are on disk, and the next core reads them. While a
+session with the plugin is open, the plugin starts the core again within 30 seconds, so close those sessions or
+uninstall first.
+
+To uninstall, run `claude plugin uninstall pinboard@pinboard`, then `claude plugin marketplace remove pinboard` to
+drop the marketplace, and stop the core. These files stay until deleted by hand:
+
+- **State**: `$XDG_STATE_HOME/pinboard`, or `~/.local/state/pinboard` without that variable, on every platform
+  (`%USERPROFILE%\.local\state\pinboard` on Windows). It holds `boards/` (one JSON file per board, image attachments
+  in a folder per board), `answers/` (large answers saved as files) and `core.log`, the output of the core, which
+  only grows.
+- **Cached cores**: `pinboard/cores/` in the cache directory named under Core above, one folder per release. The
+  Paseo plugin uses the same cache.
 
 ## Developing
 

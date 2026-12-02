@@ -23,7 +23,7 @@ Keep the board clean:
 
 Answers are queued. Once you are idle, the host sends you what is queued as one message; while you work, answers wait and the user can take them back. Meanwhile board_read shows the board and which pins have a queued answer without taking anything, and board_take takes the answers you pick: each answer you take is handed over once and the pin leaves the board, so act on it. When the user types "go pinboard" in the chat, call board_take for every queued answer. Read the board before asking again. An unanswered pin means the user hasn't got to it yet: don't read silence as a refusal.
 
-An answer over 2,000 characters is saved to a file: the answers message gives it as one line with the path and size, and board_take hands over the path and the first lines. Grep the file instead of reading it all. Delete those files with rm whenever you no longer need them; board_read lists the ones left.
+An answer over 2,000 characters is saved to a file: the answers message gives the path and size in place of the text, and board_take hands over the path and the first lines. Grep the file instead of reading it all. Delete those files with rm whenever you no longer need them; board_read lists the ones left.
 
 A rephrase answer asks for clearer wording, with an optional note: call pin_update on the same pin with the new wording. The pin stays in place and the board highlights the change; whatever the user half typed is kept.
 
@@ -46,7 +46,7 @@ badge marks the pin without moving it: blocker when your work waits on the answe
 The answer reaches you in the answers message or with board_take, as the option ID with the option label and any text; with multiple, as choices with their labels. Don't ask the same thing in chat as well.
 
 Example:
-{"summary": "Store boards as one JSON file each, or in one SQLite database?", "options": [{"id": "files", "label": "One file per board", "description": "Atomic writes, readable by hand"}, {"id": "sqlite", "label": "SQLite"}], "detail": "One file per board matches beads-graph. SQLite gives transactions across boards, which nothing needs yet.", "links": [{"kind": "issue", "target": "bd-12"}]}`,
+{"summary": "Store boards as one JSON file each, or in one SQLite database?", "options": [{"id": "files", "label": "One file per board", "description": "Atomic writes, readable by hand"}, {"id": "sqlite", "label": "SQLite"}], "detail": "One file per board needs no dependency. SQLite gives transactions across boards, which nothing needs yet.", "links": [{"kind": "issue", "target": "bd-12"}]}`,
 
 	"pin_critical": `Report something you did that can't be quietly fixed and that the user must know about now. Pin it as soon as you notice, before you go on. Examples:
 - a secret or private detail let out: a token in a log or a URL, a private detail in a commit, a post or an issue
@@ -58,7 +58,7 @@ Say what happened and where in the summary; in detail, what is exposed or lost, 
 The pin stays until the user acknowledges it. pin_remove and pin_update refuse critical pins; pin a new one to add what you found out later.
 
 Example:
-{"summary": "Force-pushed a stale branch over main of pinboard, 3 commits gone from the remote.", "detail": "I pushed with --force from an old worktree. The lost commits are still in the reflog of the main checkout; I pushed nothing since.", "links": [{"kind": "commit", "target": "9928733", "label": "Last lost commit"}]}`,
+{"summary": "Force-pushed a stale branch over main of pinboard, 3 commits gone from the remote.", "detail": "I pushed with --force from an old worktree. The lost commits are still in the reflog of the main checkout; I pushed nothing since.", "links": [{"kind": "commit", "target": "example/pinboard@9928733", "label": "Last lost commit"}]}`,
 
 	"pin_status": `Pin a status the user should see at a glance: a test run, the state of workers, a long job. Keep one status pin per subject and overwrite it in place with pin_update as things move; an update of a status pin isn't highlighted, overwriting is what it is for. A finished status may stay on the board: it shows status pins in a section of their own, newest update first, and older ones scroll out of view. Remove one that turned out wrong. The user may dismiss it: that takes it off the board and sends you nothing, and your next pin_update of it pins it again as a fresh status.
 
@@ -67,7 +67,7 @@ A status pin asks nothing. When you need something from the user, use another ki
 Example:
 {"summary": "Workers: core 3/5 tests green, plugin building, bridge waiting on both.", "name": "Orchestrator"}`,
 
-	"pin_approval": `Pin an exact change that waits on a go from the user, with what it changes attached: a config change, a bind, a push, a deletion. The user approves or rejects it, each with optional text, sends a comment alone, or asks for a rephrase. A comment alone is neither approve nor reject: work out from it what the user wants.
+	"pin_approval": `Pin an exact change that waits on a go from the user, with what it changes attached: a config change, a migration, a push, a deletion. The user approves or rejects it, each with optional text, sends a comment alone, or asks for a rephrase. A comment alone is neither approve nor reject: work out from it what the user wants.
 
 Attachments (at most 5): diff or text with content (at most 32,000 characters each), or image with the absolute path of a PNG, JPEG, WebP or GIF of at most 5 MB, which the core reads when you pin and keeps with the board. Attach the diff itself.
 
@@ -76,14 +76,14 @@ One pin per topical change: unrelated changes get a pin each, so the user can ap
 Do the change only after an approve arrives (in the answers message or with board_take).
 
 Example, one change over two files:
-{"summary": "Bind ~/.local/state/pinboard into the sandbox so boards survive restarts.", "attachments": [{"name": "sandbox.nix", "type": "diff", "content": "--- a/sandbox.nix\n+++ b/sandbox.nix\n@@ -41,6 +41,7 @@\n   binds = [\n+    \"~/.local/state/pinboard\"\n   ];\n"}, {"name": "pinboard.nix", "type": "diff", "content": "--- a/pinboard.nix\n+++ b/pinboard.nix\n@@ -8,1 +8,1 @@\n-  stateDir = \"/tmp/pinboard\";\n+  stateDir = \"~/.local/state/pinboard\";\n"}]}`,
+{"summary": "Raise the upload limit from 10 MB to 50 MB, in the server config and the nginx proxy.", "attachments": [{"name": "config/server.yaml", "type": "diff", "content": "--- a/config/server.yaml\n+++ b/config/server.yaml\n@@ -12,1 +12,1 @@\n-max_upload_mb: 10\n+max_upload_mb: 50\n"}, {"name": "deploy/nginx.conf", "type": "diff", "content": "--- a/deploy/nginx.conf\n+++ b/deploy/nginx.conf\n@@ -8,1 +8,1 @@\n-  client_max_body_size 10m;\n+  client_max_body_size 50m;\n"}]}`,
 
-	"pin_task": `Pin something only the user can do: rebuild or switch the host, relaunch an app, push from the host, run a command outside your sandbox. Put the command in command (shown with a copy button). Set paste to true when you need the output back, and warning to say what to check before pasting (for example private paths).
+	"pin_task": `Pin something only the user can do: run a command with sudo, restart a service or an app, push to a remote you can't reach, sign in somewhere. Put the command in command (shown with a copy button). Set paste to true when you need the output back, and warning to say what to check before pasting (for example private paths).
 
 The user answers done, with the pasted output and text, or answers with text when they can't or did something else.
 
 Example:
-{"summary": "Rebuild and switch the host so the new Paseo plugin loads.", "command": "sudo nixos-rebuild switch --flake ~/Workspace/nixos#$(hostname)", "paste": true, "warning": "Check the output for private paths before pasting."}`,
+{"summary": "Restart PostgreSQL so the new max_connections takes effect.", "command": "sudo systemctl restart postgresql && systemctl status postgresql --no-pager", "paste": true, "warning": "Check the output for hostnames and paths before pasting."}`,
 
 	"pin_question": `Relay a question a worker sent you onto your own board, as an orchestrator. source names the worker: agent ID, name and transcript. Phrase it as for pin_decision, with options (and multiple, maxChoices, badge) where they help, and add in detail what the worker needs and what you'd answer.
 
@@ -112,9 +112,9 @@ Call it before asking the user again about anything on the board, and when you r
 
 	"board_take": `Take queued answers off your board. Without arguments it takes every answer; pins takes those of the listed pins, count at most that many, in board order (both together: at most count of the listed pins). Each answer comes once, in answers: pin, kind, summary, action, revision (of the answer), pinRevision, and choice with the option label (choices with labels for a pin with multiple), text, output and source where they apply. left counts the answers still queued; missing lists given pins without a queued answer.
 
-A large answer (text and output over 2,000 characters together) comes as file, size and head in place of text and output: the path of a plain text file on the host of the core, with sections "Text:" and "Output:", its size in bytes, and its first lines. Read or grep the file as you need it. With inline: true large answers come in full, for an agent that can't read files of that host. The answers message saves large answers to files the same way and gives each as one line with its path and size. You may delete answer files with rm whenever you no longer need them.
+A large answer (text and output over 2,000 characters together) comes as file, size and head in place of text and output: the path of a plain text file on the host of the core, with sections "Text:" and "Output:", its size in bytes, and its first lines. Read or grep the file as you need it. With inline: true large answers come in full, for an agent that can't read files of that host. The answers message saves large answers to files the same way and gives each as a line with its path and size in place of the quoted text and output; its Option lines and the revision note follow as for any answer. You may delete answer files with rm whenever you no longer need them.
 
-What you take is gone from the queue for good: act on each answer. Pins answered with answer, approve, reject, done, acknowledge or dismiss leave the board. A rephrase stays, with rephrase set, until you update the pin with pin_update. revision below pinRevision means the user answered an earlier wording.
+What you take is gone from the queue for good: act on each answer. Pins answered with answer, approve, reject, done, acknowledge or dismiss leave the board. A dismiss is the user taking the ask off the board unanswered, with whatever text they typed: the pin is gone, so don't wait for an answer to it. A rephrase stays, with rephrase set, until you update the pin with pin_update. revision below pinRevision means the user answered an earlier wording.
 
 When the user types "go pinboard" in the chat, call it without arguments.`,
 

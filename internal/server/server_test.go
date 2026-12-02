@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -319,6 +320,48 @@ func TestGuidanceLengths(t *testing.T) {
 		if !strings.Contains(opening, want) {
 			t.Errorf("the opening of the instructions should say %q", want)
 		}
+	}
+}
+
+// The example of each tool is a call the tool takes, with links in the form the schema asks for, and no guidance
+// text carries a home path or the tracker and setup of one user.
+func TestExamplesFitTheSchema(t *testing.T) {
+	ts, _ := start(t)
+	commit := regexp.MustCompile(`^[\w.-]+/[\w.-]+@[0-9a-f]{7,40}$`)
+	for _, name := range toolNames() {
+		d := Description(name)
+		for _, gone := range []string{"~/", "nixos", "sandbox.nix", "beads", "br ID"} {
+			if strings.Contains(d, gone) {
+				t.Errorf("%s: the description should not mention %q", name, gone)
+			}
+		}
+		i := strings.LastIndex(d, "\n{")
+		if i < 0 {
+			continue
+		}
+		var args struct {
+			Links []pinboard.Link `json:"links"`
+		}
+		if err := json.Unmarshal([]byte(d[i+1:]), &args); err != nil {
+			t.Errorf("%s: the example is not JSON: %v", name, err)
+			continue
+		}
+		for _, l := range args.Links {
+			if l.Kind == "commit" && !commit.MatchString(l.Target) {
+				t.Errorf("%s: commit link %q, the schema asks for owner/repo@sha", name, l.Target)
+			}
+		}
+		if out, isErr := tool(t, ts, "examples", name, json.RawMessage(d[i+1:])); isErr {
+			t.Errorf("%s: the tool refuses its own example: %v", name, out)
+		}
+	}
+	for _, text := range []string{Instructions(), Description("board_take")} {
+		if strings.Contains(text, "one line with") {
+			t.Error("a large answer in the answers message is a line followed by its Option lines and the revision note")
+		}
+	}
+	if !strings.Contains(Description("board_take"), "A dismiss is") {
+		t.Error("board_take should say what a dismiss means")
 	}
 }
 
