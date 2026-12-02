@@ -351,3 +351,25 @@ func TestEvents(t *testing.T) {
 		}
 	}
 }
+
+// The view is rebuilt under the same file names, so every file asks the browser to revalidate.
+func TestViewNoCache(t *testing.T) {
+	store, err := pinboard.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	web := t.TempDir()
+	if err := os.WriteFile(web+"/app.js", []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(New(store, web))
+	t.Cleanup(ts.Close)
+	res, err := http.Get(ts.URL + "/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if got := res.Header.Get("Cache-Control"); got != "no-cache" {
+		t.Fatalf("Cache-Control = %q, want no-cache", got)
+	}
+}

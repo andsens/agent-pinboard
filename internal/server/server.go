@@ -245,6 +245,9 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, placeholder)
 		return
 	}
+	// The view changes under the same file names on every build (dev mode rebuilds it in place), so the browser
+	// revalidates each file instead of keeping a copy it guesses is still fresh from Last-Modified.
+	w.Header().Set("Cache-Control", "no-cache")
 	http.FileServer(http.Dir(s.web)).ServeHTTP(w, r)
 }
 
