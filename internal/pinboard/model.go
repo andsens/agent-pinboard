@@ -56,7 +56,7 @@ var Actions = map[string][]string{
 	KindDecision: {"answer", "rephrase", "dismiss"},
 	KindLeak:     {"acknowledge"},
 	KindStatus:   {"dismiss"},
-	KindApproval: {"approve", "reject", "rephrase", "dismiss"},
+	KindApproval: {"approve", "reject", "rephrase"},
 	KindTask:     {"done", "answer", "rephrase", "dismiss"},
 	KindQuestion: {"answer", "rephrase", "dismiss"},
 	KindHTML:     {"answer", "rephrase", "dismiss"},

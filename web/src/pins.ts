@@ -44,7 +44,8 @@ const ICON: Record<Action, Icon> = {
   acknowledge: "x",
   dismiss: "x",
   approve: "check",
-  reject: "reject",
+  // Reject took the place of dismiss on approvals, so it gets the x where every other pin has dismiss.
+  reject: "x",
   done: "check",
   rephrase: "rephrase",
 };

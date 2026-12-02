@@ -8,7 +8,7 @@ export const ACTIONS: Record<Kind, Action[]> = {
   question: ["answer", "rephrase", "dismiss"],
   leak: ["acknowledge"],
   status: ["dismiss"],
-  approval: ["approve", "reject", "rephrase", "dismiss"],
+  approval: ["approve", "reject", "rephrase"],
   task: ["done", "answer", "rephrase", "dismiss"],
   html: ["answer", "rephrase", "dismiss"],
 };
