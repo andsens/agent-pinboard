@@ -169,7 +169,8 @@ type Pin struct {
 
 // Board JSON (contracts section 3). LastPin counts pin IDs so none is reused; FlushedAt is the time of the latest
 // flush. Dismissed holds the latest status pins the user dismissed, oldest first, so that pin_update can pin one
-// again.
+// again. Flushed holds the pins the latest flush took an answer from, as they were before it, so that unflush can
+// put back what a failed send lost; it is in the board file only, the API leaves it out.
 type Board struct {
 	ID        string     `json:"id"`
 	Owner     string     `json:"owner,omitempty"`
@@ -180,6 +181,7 @@ type Board struct {
 	LastPin   int        `json:"lastPin"`
 	Pins      []*Pin     `json:"pins"`
 	Dismissed []*Pin     `json:"dismissed,omitempty"`
+	Flushed   []*Pin     `json:"flushed,omitempty"`
 }
 
 // Summary is one board in GET /api/boards

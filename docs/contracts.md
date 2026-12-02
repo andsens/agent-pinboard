@@ -154,7 +154,7 @@ board ID does the same with no pin.
 **Claim**: an agent takes over a board with `board_claim` and the board ID (a session taking over from another
 session). The board moves to it whole, with every pin, draft and queued answer. The old owner owns no board from then
 on; the next pin of the old owner creates a new board. An agent that already owns a board with pins can't claim another one (tool
-error naming the board it owns); an empty board it owns is deleted on a claim.
+error naming the board it owns); an empty board it owns is deleted on a claim, and its answer files (section 4) stay.
 
 **Transfer**: the owner hands the board to another agent with `board_transfer` and the agent ID. The same rules apply
 to the receiving agent as for a claim. The bridge (section 9) and the API (`PUT /api/boards/{board}/owner`) can do
@@ -172,7 +172,7 @@ since removed, is dropped on load with a log line, and its number stays used. Fi
 sit in `$XDG_STATE_HOME/pinboard/answers/<board>/` (section 4).
 
 Boards stay until one is deleted with `DELETE /api/boards/{board}`; no board offers that now, so it takes a call to the
-API by hand. Deleting a board deletes its answer files too.
+API by hand. Deleting a board that way deletes its answer files too.
 
 ## 4. Answers and the queue
 
@@ -211,7 +211,7 @@ The user, 2026-12-01, on reading the queue:
 > message queue without requeuing.
 
 An answer is handed over once. What an agent took never comes back; only answers of a flush can be put back, with
-`unflush`, when the bridge fails to send them. The core keeps the pins of the latest flush in memory for that, so
+`unflush`, when the bridge fails to send them. The core keeps the pins of the latest flush in the board file for that (the API leaves them out), so
 unflush brings back pins the flush took off the board, in their place. An answer the agent took since, and one of a
 pin the agent removed or updated since, stays out.
 
@@ -241,7 +241,7 @@ that is `<pin id> <kind> "<summary>"` (with the relayed note as above), then `: 
 <path>`. The size is that of the file (`640 B`, `12.4 kB`), the fields those of `text` and `output` the answer
 has (`text and output`). The answers of the flush carry `file`, `size` and `head` in place of `text` and `output`. When the write fails the answer goes in full.
 
-When the send fails, `unflush` puts the answer back from the stash of the flush, in full, and deletes its file.
+When the send fails, `unflush` puts the answer back from the pins the flush kept, in full, and deletes its file.
 
 The user, 2026-12-02:
 
@@ -586,8 +586,9 @@ works; correct any of them.
     the reason of a `pin_remove` are one line each: a line break in one is refused.
 17. Image attachments are read from an absolute path; only the images of the current revision are kept.
 18. Removed with the view.
-19. The pins of the latest flush, kept for `unflush`, live in memory only: a restart of the core between a flush and its
-    unflush brings back nothing.
+19. The pins of the latest flush, kept for `unflush`, are in the board file under `flushed` until the next flush
+    replaces them, so an unflush after a restart of the core works as without one. A bridge that goes away between a
+    flush and its send unflushes nothing.
 20. Removed with free-form pins.
 21. An edited draft takes the current revision; only an untouched draft keeps the mark of an earlier wording.
 22. to 25. Removed with dev mode, free-form pins and the view.
@@ -606,4 +607,5 @@ works; correct any of them.
     setting overrides that when several checkouts are installed.
 34. An answer is large above 2,000 characters of `text` and `output` together, a constant of the core
     (`LargeAnswer`). The notice gives the size in bytes.
-35. Answer files stay until the agent deletes them or the board is deleted; nothing expires them for now.
+35. Answer files stay until the agent deletes them or the board is deleted through the API; nothing expires them for
+    now. Those of an emptied board that a claim deleted stay at their paths, and no `board_read` lists them.

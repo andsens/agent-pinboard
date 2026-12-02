@@ -877,7 +877,7 @@ func TestFailedSaveChangesNothing(t *testing.T) {
 	ok(t, s.PutAnswer(board, p6, Reply{Action: "done", Output: strings.Repeat("out\n", 600)}))
 	ok(t, s.PutDraft(board, p5, Reply{Choice: "b"}))
 	other, _ := pin(t, s, "agent-2", KindStatus, Content{Summary: "Other"})
-	// an earlier flush whose send failed, so the stash holds p1, p2 and p6 for the unflush below
+	// an earlier flush whose send failed, so the board keeps p1, p2 and p6 as flushed for the unflush below
 	_, flushed, err := s.Flush(board)
 	ok(t, err)
 	if n := must(s.Unflush(board, flushed)); n != 3 {
@@ -1130,4 +1130,79 @@ func TestMaxChoicesZeroIsRefused(t *testing.T) {
 	err := ParseContent(KindDecision, fields(t, map[string]any{"maxChoices": 0}), &Content{})
 	refused(t, err, "maxChoices: from 2")
 	ok(t, ParseContent(KindDecision, fields(t, map[string]any{"maxChoices": nil}), &Content{}))
+}
+
+// The pins of a flush are in the board file, so an unflush after a restart of the core restores them all
+func TestUnflushAfterRestart(t *testing.T) {
+	s, dir := open(t)
+	board, p1 := pin(t, s, me, KindDecision, decision("Answered"))
+	_, p2 := pin(t, s, me, KindTask, Content{Summary: "Rephrase"})
+	_, p3 := pin(t, s, me, KindTask, Content{Summary: "Long", Paste: true})
+	_, p4 := pin(t, s, me, KindDecision, decision("Taken after the restart"))
+	_, p5 := pin(t, s, me, KindDecision, decision("Open"))
+	big := strings.Repeat("out\n", 600)
+	ok(t, s.PutAnswer(board, p1, Reply{Action: "answer", Choice: "a"}))
+	ok(t, s.PutAnswer(board, p2, Reply{Action: "rephrase", Text: "clearer"}))
+	ok(t, s.PutAnswer(board, p3, Reply{Action: "done", Output: big}))
+	ok(t, s.PutAnswer(board, p4, Reply{Action: "rephrase", Text: "again"}))
+	_, answers, err := s.Flush(board)
+	ok(t, err)
+	if b := must(s.Get(board)); b.Flushed != nil {
+		t.Fatalf("the API shows the flushed pins: %+v", b.Flushed)
+	}
+
+	s = must(Open(dir))
+	if tk := must(s.Take(me, []string{p4}, 0, false)); len(tk.Answers) != 0 {
+		t.Fatalf("nothing is queued after the flush: %+v", tk.Answers)
+	}
+	must4(s.UpdatePin(me, p4, fields(t, map[string]any{"summary": "Clearer"})))
+	s = must(Open(dir))
+	if n := must(s.Unflush(board, answers)); n != 3 {
+		t.Fatalf("restored %d", n)
+	}
+	b := must(s.Get(board))
+	if got := strings.Join(pinIDs(b), " "); got != strings.Join([]string{p1, p2, p3, p4, p5}, " ") {
+		t.Fatalf("pins: %s", got)
+	}
+	if b.Pins[0].Answer.Choice != "a" || b.Pins[1].Answer.Action != "rephrase" || b.Pins[1].Rephrase != nil || b.Pins[2].Answer.Output != big || b.Pins[3].Answer != nil {
+		t.Fatalf("queue: %+v %+v %+v %+v", b.Pins[0], b.Pins[1], b.Pins[2], b.Pins[3])
+	}
+	if files, _ := os.ReadDir(filepath.Join(dir, "answers", board)); len(files) != 0 {
+		t.Fatalf("the unflush left %d answer files", len(files))
+	}
+	if data := must(os.ReadFile(filepath.Join(dir, "boards", board+".json"))); strings.Contains(string(data), `"flushed"`) {
+		t.Fatalf("the board file still holds flushed pins:\n%s", data)
+	}
+	// the next flush replaces what the one before kept, and a take clears it
+	_, _, err = s.Flush(board)
+	ok(t, err)
+	ok(t, s.PutAnswer(board, p2, Reply{Action: "rephrase", Text: "once more"}))
+	must(s.Take(me, nil, 0, true))
+	s = must(Open(dir))
+	if n := must(s.Unflush(board, answers)); n != 2 {
+		t.Fatalf("p2 was taken by the agent since: restored %d", n)
+	}
+}
+
+func TestClaimKeepsAnswerFilesOfTheEmptiedBoard(t *testing.T) {
+	s, dir := open(t)
+	old, _ := pin(t, s, "old", KindStatus, Content{Summary: "Theirs"})
+	board, p := pin(t, s, me, KindTask, Content{Summary: "Long", Paste: true})
+	ok(t, s.PutAnswer(board, p, Reply{Action: "done", Output: strings.Repeat("out\n", 600)}))
+	file := must(s.Take(me, nil, 0, false)).Answers[0].File
+	must(s.Claim(me, old))
+	if _, err := s.Get(board); err == nil {
+		t.Fatal("the emptied board should be deleted")
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("the answer file handed over should stay: %v", err)
+	}
+	ok(t, s.Delete(old))
+	board, p = pin(t, s, me, KindTask, Content{Summary: "Long", Paste: true})
+	ok(t, s.PutAnswer(board, p, Reply{Action: "done", Output: strings.Repeat("out\n", 600)}))
+	must(s.Take(me, nil, 0, false))
+	ok(t, s.Delete(board))
+	if _, err := os.Stat(filepath.Join(dir, "answers", board)); !os.IsNotExist(err) {
+		t.Fatalf("deleting a board deletes its answer files: %v", err)
+	}
 }
