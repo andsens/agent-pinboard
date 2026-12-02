@@ -3,6 +3,11 @@
 The Claude Code side of agent-pinboard, as a Claude Code plugin made of one hooks module: the counterpart of the Paseo
 bridge (`docs/contracts.md`, section 9) for sessions in Claude Code, the desktop app's Code tab included.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../docs/images/claude-desktop-dark.png">
+  <img src="../docs/images/claude-desktop-light.png" alt="A Claude Code session in the desktop app: the chat on the left with the Pinboard band above the prompt, the board of the session in the browser pane on the right" width="900">
+</picture>
+
 | Path | What |
 |---|---|
 | `.claude-plugin/plugin.json` | The manifest, with the settings: binary, port, view directory |

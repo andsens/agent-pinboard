@@ -1,93 +1,125 @@
 # agent-pinboard
 
-A board where agents pin what needs the user: decisions, leaks, status updates, approvals, tasks to do on the host,
-questions relayed from workers, and free-form HTML pins. The user answers pins on the board in any order. Answers
-queue until the agent is idle, then reach it as one message; until then the user can take each one back. The agent can
-also take answers off the board itself.
+A board beside the chat where coding agents pin what they need from you: decisions, approvals, commands to run,
+leaks, and the status of long work. You answer the pins in any order, and the agent gets the answers the next time
+it is idle.
 
-Parts:
+It runs on your machine as one small binary, with plugins for [Claude Code](#claude-code) and [Paseo](#paseo), and
+an MCP server for [any other agent](#any-mcp-client).
 
-- **core** (Go, `agent-pinboard serve`): keeps the boards under `$XDG_STATE_HOME/agent-pinboard`, serves the view, an
-  HTTP API with server-sent events, and the MCP server agents pin through.
-- **view** (`web/`): the board in the browser.
-- **Paseo bridge** (`paseo/`): starts the core, opens the board from a composer pill and sends the queued answers to
-  the agent once it is idle.
-- **Claude Code bridge** (`claude-desktop/`): the same for Claude Code sessions, as a plugin: starts the core, gives
-  each session the pinboard tools under its own session ID, sends the queued answers once the session is idle, and
-  opens the board in the desktop app's browser pane from a band above the prompt. Details in
-  [claude-desktop/README.md](claude-desktop/README.md).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/claude-desktop-dark.png">
+  <img src="docs/images/claude-desktop-light.png" alt="A Claude Code session in the desktop app: the chat on the left with the Pinboard band above the prompt, the board of the session in the browser pane on the right" width="900">
+</picture>
 
-The interfaces between them are in [docs/contracts.md](docs/contracts.md), with a fixture board in
-[docs/fixtures/board.json](docs/fixtures/board.json).
+## Why
 
-The core is built and tested with Go:
+An agent that works for an hour asks for things along the way. In a chat they come one at a time, in the order the
+agent thought of them, and each one scrolls out of view under the output that follows. Three questions at the end of
+a long reply get one answer. A command to run sits in a code block four screens up. An agent that waits on an answer
+stops, and one that doesn't wait guesses.
 
-```sh
-go build -o agent-pinboard .
-./agent-pinboard serve        # prints: listening http://127.0.0.1:<port>
-go test ./... && go vet ./...
-```
+With several agents at work it gets worse: every session has asks of its own, and finding out which one waits on you
+means reading each transcript.
 
-The view is TypeScript bundled by esbuild, in `web/` (details in [web/README.md](web/README.md)):
+The pinboard takes the asks out of the transcript. Each one is a pin that stays in place until it is dealt with, so
+the board always shows what is open. The agent keeps working while you answer what you can, in the order that suits
+you. Nothing interrupts a running turn: answers queue, you can take each one back until the agent has read it, and
+they arrive together as one message. The chat is left with explanations and results.
 
-```sh
-cd web
-npm ci
-npm run build        # web/dist, which serve finds when run from the repo root
-npm run typecheck && npm test
-```
+## What goes on a board
 
-Dev mode, for working on the view while agents use the board:
+| Pin | The agent uses it for | You can |
+|---|---|---|
+| **Decision** | A choice that blocks or steers the work, with options as shortcuts | Pick one or several options, type an answer, or both |
+| **Approval** | A change to sign off, with diffs, text or images attached | Approve, reject, or comment |
+| **Task** | Something only you can do, with a command to copy | Mark it done and paste the output back |
+| **Question** | A question from a worker agent, relayed by its orchestrator | Answer as for a decision |
+| **Leak** | A secret or private detail the agent let out | Acknowledge it; the agent can't remove it |
+| **Status** | The state of long work, overwritten in place | Dismiss it |
+| **Free-form** | Anything else, as sandboxed HTML with controls of its own | Use the controls |
 
-```sh
-./agent-pinboard serve --dev web    # builds web/dist, rebuilds on every change under web/src or web/static
-```
+Leaks sit at the top and status lines at the bottom. A pin can carry a badge: `blocker` when the work waits on it,
+`default` when the agent goes on with a stated default unless you object, `later` when it is needed before a point
+the agent names. On any ask you can request a rephrase, and the agent rewrites the pin in place.
 
-Open views reload themselves after each rebuild and come back to the same board, scroll position and expanded
-details. Without a core, `cd web && npm run dev` serves the view against the fixture board, with a stub host at
-`/dev/host.html` that plays the Paseo bridge side (delivery, open-link, open-session) and logs every message.
+## Quick start
 
-The Paseo bridge is TypeScript in `paseo/` (details in [paseo/README.md](paseo/README.md)):
+### Claude Code
 
-```sh
-cd paseo
-npm ci
-npm run typecheck && npm test && npm run build
-```
-
-## Nix
-
-The flake builds the parts:
+The repository is a plugin marketplace. From a shell:
 
 ```sh
-nix build .#agent-pinboard   # the core, with the view at share/agent-pinboard/web, where serve finds it
-nix build .#paseo-plugin     # the Paseo plugin, starting the agent-pinboard of the same flake
-nix build .#claude-plugin    # the Claude Code plugin, starting the agent-pinboard of the same flake
-nix flake check              # builds the core, the view and both plugins; the Go tests run in the core build
-nix develop                  # go, gopls and nodejs
+claude plugin install agent-pinboard --marketplace andsens/agent-pinboard
 ```
 
-`packages.<system>.paseo-plugin` is the directory a Paseo plugins option takes, as in
-`plugins.agent-pinboard = inputs.agent-pinboard.packages.${system}.paseo-plugin;`. In it,
-`server/default-binary.ts` names the store path of the core. `server/default-paseo.ts` stays `paseo`, a name on
-the PATH of the daemon; where the daemon has no `paseo` on its PATH, point the setting Paseo CLI at one, or replace
-that file with the path of a paseo CLI in a copy of the package.
+Or at the prompt of a session: `/plugin install agent-pinboard --marketplace andsens/agent-pinboard`. In the desktop
+app: **+** next to the prompt box, Plugins, Add marketplace with `andsens/agent-pinboard`, then Add plugin.
 
-## Releasing
+A release carries the core for Linux, macOS and Windows on x86 and arm, so nothing else needs installing. The
+binaries are not signed: macOS may quarantine the core and Windows SmartScreen may warn about it.
 
-A release is a tag `v<version>` pushed to GitHub; the tag is the only version, with nothing to bump first.
+Start a session and give the agent something that needs a choice. A band above the prompt shows the board once the
+first pin is up, and every board is at <http://127.0.0.1:8790/>. More in
+[claude-desktop/README.md](claude-desktop/README.md).
+
+### Paseo
+
+With Nix, the flake has the plugin as a package that brings its own core:
+
+```nix
+plugins.agent-pinboard = inputs.agent-pinboard.packages.${system}.paseo-plugin;
+```
+
+Every agent then gets the pinboard tools, and a session that owns a board has a Pinboard pill above its composer
+that opens the board in a panel beside the agent. Requires Paseo 0.18.0 or later. Installing from a checkout and the
+settings are in [paseo/README.md](paseo/README.md).
+
+### Any MCP client
+
+Start the core and point the agent at its MCP server (streamable HTTP), with an ID of your choosing for the
+session. In a `.mcp.json`, for example:
 
 ```sh
-git tag v0.2.0 && git push origin v0.2.0
+nix run github:andsens/agent-pinboard -- serve --listen 127.0.0.1:8790
 ```
 
-The workflow `.github/workflows/release.yml` then runs `nix flake check` and `scripts/bundle-claude-plugin.sh`, which
-puts the Claude Code plugin together with the view and a core for Linux, macOS and Windows on x86 and arm
-(`cores/<os>-<arch>/`). It commits that bundle as a commit of its own, outside main and without a parent, tagged
-`release-<tag>`, so the binaries stay out of main's history. It points the plugin entry of
-`.claude-plugin/marketplace.json` on main at that commit (a `git-subdir` source with `ref` and `sha`, committed by the
-workflow), and makes a GitHub release with generated notes. Old `release-*` tags can be deleted once nothing installs
-them. Marketplace installs and
-`claude plugin update` see only released versions. `claude-desktop/.claude-plugin/plugin.json` has no `version`, so
-Claude Code takes the commit the marketplace pins as the version (its first 12 characters, shown in `/plugin`), and a
-new release is an update.
+```json
+{ "mcpServers": { "pinboard": { "type": "http", "url": "http://127.0.0.1:8790/mcp?agent=my-session" } } }
+```
+
+Open <http://127.0.0.1:8790/> for the boards. Without a plugin nothing sends the answers by itself: type
+`go pinboard` in the chat and the agent takes what is queued. Without Nix, build the core as in
+[docs/development.md](docs/development.md).
+
+## How answers reach the agent
+
+1. The first pin of a session creates its board. Each session has one board.
+2. An answer is queued on the board, where the pin shows it. Until the agent has it, you can take it back.
+3. Once the agent is idle and the board has been quiet for 3 seconds, the plugin sends the queue as one message.
+   While the agent works, the answers wait.
+4. The agent can also read the board and take the answers it picks. An answer is handed over once, and its pin
+   leaves the board.
+
+An unanswered pin stays until you get to it, and the agent is told to read nothing into the silence.
+
+## Where things live
+
+The core listens on `127.0.0.1` only, and refuses writes and MCP calls from a web page of any other origin. Boards are JSON files under
+`$XDG_STATE_HOME/agent-pinboard`, one per board. Nothing leaves the machine.
+
+```
+agent-pinboard serve [--listen <addr>] [--state <dir>] [--web <dir> | --dev <web-dir>] [--detach]
+```
+
+## Documentation
+
+- [docs/development.md](docs/development.md): building, testing, dev mode, the Nix flake, releasing.
+- [docs/contracts.md](docs/contracts.md): the pin model, the HTTP API, the MCP tools and the messages between the
+  view and a host.
+- [claude-desktop/README.md](claude-desktop/README.md), [paseo/README.md](paseo/README.md),
+  [web/README.md](web/README.md): the Claude Code plugin, the Paseo plugin and the view.
+
+## License
+
+[MIT](LICENSE)
