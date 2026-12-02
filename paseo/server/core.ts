@@ -1,6 +1,6 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
 import { createInterface } from "node:readline";
 
 /** How long the core may take to print its `listening` line. */
@@ -20,7 +20,7 @@ const HEALTH_TIMEOUT_MS = 2_000;
 export interface ServeConfig {
   /** The pinboard binary: a path (a leading `~` is the home directory), or a name on PATH; empty for the default. */
   binary: string;
-  /** `--state` (a leading `~` is the home directory); empty for the default of the core. */
+  /** `--state` (a leading `~` is the home directory); empty for `stateHome`. */
   state: string;
   /**
    * A Pinboard checkout to build and run a dev core from, for the dev plugin (a leading `~` is the home directory);
@@ -37,6 +37,22 @@ export interface ServeConfig {
 /** A path with a leading `~` or `~/` as the home directory; no shell expands it for a setting or a variable. */
 export function expandHome(path: string): string {
   return path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
+}
+
+/**
+ * The state directory of the core this plugin starts when the State setting is empty: `paseo` in the state directory
+ * of pinboard, found the way stateDir in main.go finds that one and stateHome in claude-code/hooks/core.ts its
+ * `claude-code`, from the same variables. Throws without the variable the system goes by.
+ */
+export function stateHome(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string {
+  if (platform === "win32") {
+    if (!env.LOCALAPPDATA) throw new Error("Pinboard: no state directory: LOCALAPPDATA is not set");
+    return win32.join(env.LOCALAPPDATA, "pinboard", "paseo");
+  }
+  const xdg = platform === "darwin" ? undefined : env.XDG_STATE_HOME;
+  if (xdg) return posix.join(xdg, "pinboard", "paseo");
+  if (!env.HOME) throw new Error("Pinboard: no state directory: HOME is not set");
+  return posix.join(env.HOME, platform === "darwin" ? "Library/Application Support" : ".local/state", "pinboard", "paseo");
 }
 
 /** The `--listen` address of a Port setting; throws on a value that is no port. */
@@ -82,8 +98,8 @@ export async function stopChild(
 
 /** The arguments of `pinboard serve` for a configuration (contract section 6). */
 export function serveArgs(config: ServeConfig): string[] {
-  const state = expandHome(config.state.trim());
-  return ["serve", "--listen", listenAddr(config.port), ...(state ? ["--state", state] : [])];
+  const state = expandHome(config.state.trim()) || stateHome();
+  return ["serve", "--listen", listenAddr(config.port), "--state", state];
 }
 
 /**

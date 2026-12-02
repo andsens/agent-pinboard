@@ -136,8 +136,10 @@ An unanswered pin stays until you get to it, and the agent is told to read nothi
 Each plugin runs a core of its own. A core listens on `127.0.0.1` only, on port 48790 for Paseo and 48791 for
 Claude Code unless the setting Port of the plugin names another, and refuses every request from a web page of any other origin or with a `Host` header that names another host. Boards are JSON files, one per board, under
 `$XDG_STATE_HOME/pinboard` (`~/.local/state/pinboard` without that variable), `~/Library/Application Support/pinboard`
-on macOS or `%LOCALAPPDATA%\pinboard` on Windows: those of Paseo agents in that state directory, those of Claude Code
-sessions in `claude-code/` inside it, which is the state directory of the Claude Code core. Nothing leaves the machine.
+on macOS or `%LOCALAPPDATA%\pinboard` on Windows: those of Paseo agents in `paseo/` there, those of Claude Code
+sessions in `claude-code/`. Each of the two is the state directory of one core. Nothing leaves the machine.
+Boards of 0.2.x lie in the directory above the two and are not moved: see Updating from 0.2.x in
+[paseo/README.md](paseo/README.md) and [claude-code/README.md](claude-code/README.md).
 
 A core writes its address to `core.json` in its state directory, and a session with a board has it in the
 environment as `PINBOARD_URL` ([docs/contracts.md](docs/contracts.md), section 6), which scripts read in place of a

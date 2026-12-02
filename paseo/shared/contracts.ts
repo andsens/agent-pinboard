@@ -121,7 +121,7 @@ export const pinboardSettings = defineSettings({
      * core of its release, downloaded.
      */
     binary: z.string().default(""),
-    /** `--state` for the core. Empty: the default of the core for the system. */
+    /** `--state` for the core. Empty: `paseo` in the state directory of pinboard for the system. */
     state: z.string().default(""),
     /**
      * The port the core listens on, on 127.0.0.1. Empty: 48790, so agents keep a working MCP URL across restarts and

@@ -6,7 +6,7 @@ import { EventEmitter } from "node:events";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { CoreServer, type Launch, baseOf, checkCore, launchOf, listenAddr, listeningUrl, mcpUrl, serveArgs, stopChild } from "../server/core";
+import { CoreServer, type Launch, baseOf, checkCore, launchOf, listenAddr, listeningUrl, mcpUrl, serveArgs, stateHome, stopChild } from "../server/core";
 
 const spawnIt = ({ command, args }: Launch) => spawn(command, args, { stdio: "pipe" }) as ChildProcessWithoutNullStreams;
 const terminate = async (child: ChildProcessWithoutNullStreams) => {
@@ -25,10 +25,42 @@ function script(body: string): string {
   return path;
 }
 
+// What an empty State setting gives: the directory of the system the tests run on. Only an argument here, never opened.
+const STATE = ["--state", stateHome()];
+
+describe("the state directory of the Paseo core", () => {
+  it("is paseo in the state directory of pinboard, by the convention of the system", () => {
+    // the table of TestStateDirByOS in main_test.go, and of stateHome in claude-code/tests/core.test.ts
+    const env = { LOCALAPPDATA: "C:\\Users\\u\\AppData\\Local", HOME: "/home/u", XDG_STATE_HOME: "/xdg" };
+    const home = { HOME: "/home/u" };
+    const cases: [NodeJS.Platform, NodeJS.ProcessEnv, string][] = [
+      ["win32", env, "C:\\Users\\u\\AppData\\Local\\pinboard\\paseo"],
+      ["darwin", env, "/home/u/Library/Application Support/pinboard/paseo"],
+      ["linux", env, "/xdg/pinboard/paseo"],
+      ["linux", home, "/home/u/.local/state/pinboard/paseo"],
+      ["freebsd", home, "/home/u/.local/state/pinboard/paseo"],
+      // an empty XDG_STATE_HOME counts as none; a relative one is used as it is, for the core to resolve
+      ["linux", { ...home, XDG_STATE_HOME: "" }, "/home/u/.local/state/pinboard/paseo"],
+      ["linux", { ...home, XDG_STATE_HOME: "xdg" }, "xdg/pinboard/paseo"],
+      // clean, as the core reports it
+      ["linux", { XDG_STATE_HOME: "/xdg//state/" }, "/xdg/state/pinboard/paseo"],
+      ["win32", { LOCALAPPDATA: "C:/Users/u/AppData/Local\\" }, "C:\\Users\\u\\AppData\\Local\\pinboard\\paseo"],
+    ];
+    for (const [platform, variables, want] of cases) {
+      expect(`${platform}: ${stateHome(platform, variables)}`).toBe(`${platform}: ${want}`);
+    }
+    expect(() => stateHome("win32", { HOME: "/home/u", USERPROFILE: "C:\\Users\\u" })).toThrow(/LOCALAPPDATA is not set/);
+    expect(() => stateHome("win32", { LOCALAPPDATA: "" })).toThrow(/LOCALAPPDATA is not set/);
+    expect(() => stateHome("darwin", { XDG_STATE_HOME: "/xdg" })).toThrow(/HOME is not set/);
+    expect(() => stateHome("linux", {})).toThrow(/HOME is not set/);
+    expect(() => stateHome("linux", { HOME: "" })).toThrow(/HOME is not set/);
+  });
+});
+
 describe("serve arguments and URLs", () => {
-  it("listens on port 48790, and passes --state only when set, also for a checkout", () => {
-    expect(serveArgs({ binary: "", state: "" })).toEqual(["serve", "--listen", "127.0.0.1:48790"]);
-    expect(serveArgs({ binary: "", state: "", port: "0" })).toEqual(["serve", "--listen", "127.0.0.1:0"]);
+  it("listens on port 48790, with the State setting as --state, also for a checkout", () => {
+    expect(serveArgs({ binary: "", state: "" })).toEqual(["serve", "--listen", "127.0.0.1:48790", ...STATE]);
+    expect(serveArgs({ binary: "", state: "  ", port: "0" })).toEqual(["serve", "--listen", "127.0.0.1:0", ...STATE]);
     expect(serveArgs({ binary: "", state: " /s " })).toEqual(["serve", "--listen", "127.0.0.1:48790", "--state", "/s"]);
     expect(serveArgs({ binary: "", state: "/s", checkout: "/src/pb", port: "9001" })).toEqual([
       "serve",
@@ -60,21 +92,21 @@ describe("serve arguments and URLs", () => {
     expect(() => listenAddr("abc")).toThrow(/is no port/);
   });
   it("starts the plugin core from the binary, and a dev core from the checkout", () => {
-    expect(launchOf({ binary: "", state: "" }, "/nix/pb", "/tmp/pb")).toEqual({ command: "/nix/pb", args: ["serve", "--listen", "127.0.0.1:48790"], group: false });
+    expect(launchOf({ binary: "", state: "" }, "/nix/pb", "/tmp/pb")).toEqual({ command: "/nix/pb", args: ["serve", "--listen", "127.0.0.1:48790", ...STATE], group: false });
     expect(launchOf({ binary: "/b/pb", state: "" }, "/nix/pb", "/tmp/pb")).toEqual({
       command: "/b/pb",
-      args: ["serve", "--listen", "127.0.0.1:48790"],
+      args: ["serve", "--listen", "127.0.0.1:48790", ...STATE],
       group: false,
     });
     expect(launchOf({ binary: "/b/pb", state: "", checkout: "/src/pb" }, "/nix/pb", "/tmp/pb")).toEqual({
       command: "/b/pb",
-      args: ["serve", "--listen", "127.0.0.1:48790"],
+      args: ["serve", "--listen", "127.0.0.1:48790", ...STATE],
       cwd: "/src/pb",
       group: true,
     });
     expect(launchOf({ binary: "", state: "", checkout: "/src/pb" }, "/nix/pb", "/tmp/pb")).toEqual({
       command: "nix",
-      args: ["develop", "/src/pb", "--command", "sh", "-c", 'go build -o "$0" . && exec "$0" "$@"', "/tmp/pb", "serve", "--listen", "127.0.0.1:48790"],
+      args: ["develop", "/src/pb", "--command", "sh", "-c", 'go build -o "$0" . && exec "$0" "$@"', "/tmp/pb", "serve", "--listen", "127.0.0.1:48790", ...STATE],
       cwd: "/src/pb",
       group: true,
     });

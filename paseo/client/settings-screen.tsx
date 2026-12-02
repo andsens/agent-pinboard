@@ -42,7 +42,7 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
           {input(
             "state",
             "State directory",
-            "Where the core keeps the boards (--state). Empty: the default of the core for the system.",
+            "Where the core keeps the boards (--state). Empty: paseo in the state directory of pinboard, ~/.local/state/pinboard/paseo on Linux.",
           )}
           {input(
             "port",

@@ -7,7 +7,7 @@
 - **shared board rules** (`shared/board/`): what each pin kind lets the user do, what counts as queued, and the labels
   a board shows, as TypeScript without a UI. The Paseo plugin keeps a copy in `paseo/shared/board/` (`npm run sync`
   in `paseo/`), and a test there fails while the copy is behind.
-- **Paseo bridge** (`paseo/`): starts a core of its own, opens the board from a composer pill and sends the queued answers to
+- **Paseo bridge** (`paseo/`): starts a core of its own, in `paseo/` of the state directory, opens the board from a composer pill and sends the queued answers to
   the agent once it is idle.
 - **Claude Code bridge** (`claude-code/`): the same for Claude Code sessions, as a plugin: starts a core of its own, in `claude-code/` of the
   state directory, gives
@@ -25,8 +25,9 @@ go build -o pinboard .
 go test ./... && go vet ./...
 ```
 
-One core serves a state directory at a time, so a bare `./pinboard serve` fails while the core of the Paseo plugin
-runs: it would take the same default state directory. `./pinboard stop --state <dir>` ends a core.
+One core serves a state directory at a time. A bare `./pinboard serve` takes the default state directory, which no
+plugin uses: the cores of the plugins keep theirs in `paseo/` and `claude-code/` inside it.
+`./pinboard stop --state <dir>` ends a core.
 
 ## Paseo bridge
 

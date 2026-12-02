@@ -171,10 +171,11 @@ sit in `answers/<board>/` in the state directory (section 4).
 
 One core serves a state directory at a time: a core holds the file `lock` there until its process ends (an advisory
 lock on the file on Linux and macOS, the file opened without sharing on Windows), and writes `core.json` there before
-it prints `listening` (section 6). The Paseo bridge keeps its core in the state directory above. The Claude Code
-bridge keeps its core in the subdirectory `claude-code` there, a state directory of its own with its own `boards/`,
-`answers/`, `lock`, `core.json` and `core.log`; a core reads no folder of its directory but `boards/` and `answers/`,
-so neither core sees the boards of the other.
+it prints `listening` (section 6). Each bridge keeps its core in a subdirectory of the state directory above, the
+Paseo bridge in `paseo` and the Claude Code
+bridge in `claude-code`: a state directory of its own with its own `boards/`,
+`answers/`, `lock` and `core.json`, and the `core.log` of a core started with `--detach`. A core reads no folder of its directory but `boards/` and `answers/`,
+so neither core sees the boards of the other, and a core started without `--state` sees those of neither.
 
 Boards stay until one is deleted with `DELETE /api/boards/{board}`; no board offers that now, so it takes a call to the
 API by hand. Deleting a board that way deletes its answer files too.
@@ -233,13 +234,13 @@ file (below); the pin leaves the board. In the flush text one line stands in pla
 and of the quoted text and output; the `Option:` lines and the revision note follow it as in any block. For example:
 
 ```
-p16 task "Run the tests": done, 12.4 kB of output in ~/.local/state/pinboard/answers/b-x/p16-r1.txt
+p16 task "Run the tests": done, 12.4 kB of output in ~/.local/state/pinboard/paseo/answers/b-x/p16-r1.txt
 ```
 
 that is `<pin id> <kind> "<summary>"` (with the relayed note as above), then `: <action>, <size> of <fields> in
 <path>`. The size is that of the file (`640 B`, `12.4 kB`), the fields those of `text` and `output` the answer
-has (`text and output`). The path lies in the state directory of the core that serves the board, so for a session
-of Claude Code under `…/pinboard/claude-code/answers/`. The answers of the flush carry `file`, `size` and `head` in place of `text` and `output`. When the write fails the answer goes in full.
+has (`text and output`). The path lies in the state directory of the core that serves the board, so under
+`…/pinboard/paseo/answers/` for a Paseo agent and `…/pinboard/claude-code/answers/` for a session of Claude Code. The answers of the flush carry `file`, `size` and `head` in place of `text` and `output`. When the write fails the answer goes in full.
 
 When the send fails, `unflush` puts the answer back from the pins the flush kept, in full, and deletes its file.
 
@@ -477,8 +478,8 @@ touched since the update.
 The bridge is a Paseo plugin in `paseo/`.
 
 - **Core**: starts `pinboard serve` on the daemon machine on first use (the binary set in the plugin settings,
-  else the one shipped with the plugin through Nix, else `pinboard` on `PATH`), with `--state` when the settings
-  name a directory, reads `listening <url>`, and stops it with the plugin, waiting until its process is gone. The
+  else the one shipped with the plugin through Nix, else `pinboard` on `PATH`), with `--state`: the directory the setting State
+  names, else `paseo` in the state directory of section 3, which the plugin finds by the same rules. It reads `listening <url>`, and stops it with the plugin, waiting until its process is gone. The
   core listens on a fixed port, `--listen 127.0.0.1:48790` by default, the same for the packaged and the dev plugin,
   so the MCP URL an open agent holds keeps working across restarts of the core, plugin reloads and the switch between
   the two. The setting Port changes it; `0` is a free port, where the core takes the port of `core.json` first

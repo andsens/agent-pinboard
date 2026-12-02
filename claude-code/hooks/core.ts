@@ -228,6 +228,7 @@ export function older(running: string | null | undefined, wanted: string | null 
  * The state directory of the core this plugin starts: `claude-code` in the state directory of pinboard, which
  * stateDir in main.go finds the same way from the same variables. `sysname` is the word of uname. The path is clean,
  * so the core reports it unchanged as the `state` of its health.
+ * The Paseo plugin finds its `paseo` there with stateHome in paseo/server/core.ts.
  */
 export async function stateHome($: EngineInterface, sysname: string): Promise<string> {
   if (sysname === 'Windows_NT') {

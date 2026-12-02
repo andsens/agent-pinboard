@@ -49,8 +49,16 @@ One core serves a state directory at a time. A start that finds another core on 
 `<dir> is served by the core at <url> (pid <n>, version <version>)` and the hint "Another core serves the state
 directory: the plugin is enabled under its other ID as well (pinboard and pinboard-dev), or a core was started by
 hand. Disable that plugin or stop that core", on the board and in `paseo plugin logs`.
-`pinboard stop [--state <dir>]` stops a core started by hand. The core
-of the Claude Code plugin is not in the way: it has a state directory of its own, `claude-code/` inside this one.
+`pinboard stop [--state <dir>]` stops a core started by hand.
+
+The state directory is the setting State (a leading `~` is the home directory). With the setting empty it is `paseo`
+in the state directory of pinboard: `$XDG_STATE_HOME/pinboard/paseo`, or `~/.local/state/pinboard/paseo` without that
+variable; `~/Library/Application Support/pinboard/paseo` on macOS and `%LOCALAPPDATA%\pinboard\paseo` on Windows.
+The plugin finds it by the rules of the core (`stateHome` in `server/core.ts`) and passes it as `--state`. It holds
+`boards/` (one JSON file per board, image attachments in a folder per board), `answers/` (large answers saved as
+files), `core.json`, and `lock`. The core of the Claude Code plugin is not in the way: it has a state directory of
+its own, `claude-code/` beside this one. A second daemon of the same user would start its core on the same directory
+and port, so give the plugin there a State and a Port of its own.
 
 The pills and the panel go by the owners in the board list of the core; the label is a mirror, written with
 `paseo agent update <agent> --label pinboard.board=<board>` because the plugin SDK (0.18) can't write labels.
@@ -62,6 +70,24 @@ Queued answers go to the owner of the board without a Go button: when the owner 
 answer change for 3 seconds, the plugin flushes the queue and sends it as one message. While the owner runs, the
 answers wait in the core and can be taken back on the board. When answers stay queued all the same, type
 `go pinboard` in the chat: the agent then takes every queued answer itself.
+
+## Updating from 0.2.x
+
+Up to 0.2.x the core of the plugin kept its state in the state directory of pinboard itself, with the boards of
+Claude Code sessions among those of Paseo agents. It now keeps it in `paseo/` there. The boards and answer files of
+earlier versions stay where they were and are not moved, so an agent starts without its earlier board and the pins
+on it. To keep them, stop the core with `paseo plugin disable pinboard`, move them and enable the plugin again. On
+Linux with the default path:
+
+```sh
+cd ~/.local/state/pinboard && mkdir -p paseo/boards paseo/answers
+mv -n boards/* paseo/boards/; mv -n answers/* paseo/answers/
+```
+
+On macOS the same, after `cd ~/Library/Application\ Support/pinboard`. A folder that is missing or empty has nothing
+to move, and `mv` says so. The boards of Claude Code sessions among them can go to `claude-code/boards/` the same
+way ([claude-code/README.md](../claude-code/README.md), Updating from 0.2.x), or stay where they are, where no core reads
+them. Answers sent before the move name the files by their old paths.
 
 ## Shared board rules
 
@@ -100,8 +126,8 @@ shows how it goes.
 
 A core started by hand works too: run `./pinboard serve` in the repo root and put the URL it prints in the setting
 Core URL. The plugin then starts no core, and follows that one once its `GET /api/health` answers as a pinboard core;
-else the board shows `Core URL <url> is no pinboard core`. While the core of the plugin still runs, the one started
-by hand needs a `--state` of its own, since one core serves a state directory. Write the URL with an IP address or `localhost`: the core refuses a request
+else the board shows `Core URL <url> is no pinboard core`. Without `--state` that core keeps its boards in the state
+directory of pinboard, apart from those of the plugin core in `paseo/` there. Write the URL with an IP address or `localhost`: the core refuses a request
 under any other host name, unless that name is the host of its `--listen`.
 
 ```sh

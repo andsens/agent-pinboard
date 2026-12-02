@@ -175,8 +175,8 @@ drop the marketplace, and stop the core. These files stay until deleted by hand:
 - **State**: `$XDG_STATE_HOME/pinboard/claude-code`, or `~/.local/state/pinboard/claude-code` without that variable;
   `~/Library/Application Support/pinboard/claude-code` on macOS and `%LOCALAPPDATA%\pinboard\claude-code` on Windows. It holds `boards/` (one JSON file per board, image attachments
   in a folder per board), `answers/` (large answers saved as files), `core.json` (the address, process ID and version
-  of the core), `lock` and `core.log`, the output of the core, which only grows. The folder above it is the state
-  directory of the core of the Paseo plugin.
+  of the core), `lock` and `core.log`, the output of the core, which only grows. The core of the Paseo plugin
+  keeps its state beside it, in `paseo/` of the folder above.
 - **Cached cores**: `pinboard/cores/` in the cache directory named under Core above, one folder per release. The
   Paseo plugin uses the same cache.
 
