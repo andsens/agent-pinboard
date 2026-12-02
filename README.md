@@ -45,8 +45,10 @@ claude plugin install pinboard --marketplace andsens/pinboard
 Or at the prompt of a session: `/plugin install pinboard --marketplace andsens/pinboard`. In the desktop
 app: **+** next to the prompt box, Plugins, Add marketplace with `andsens/pinboard`, then Add plugin.
 
-A release carries the core for Linux, macOS and Windows on x86 and arm, so nothing else needs installing. The
-binaries are not signed: macOS may quarantine the core and Windows SmartScreen may warn about it.
+On first start the plugin downloads the core of its release for Linux, macOS or Windows (x86 or arm) from GitHub
+and checks it against the release checksums, so nothing else needs installing. Where that can't work (no network, a
+platform without a core), point the setting Binary (`/plugin configure pinboard@pinboard`) at a `pinboard` binary.
+The binaries are not signed: macOS may quarantine the core and Windows SmartScreen may warn about it.
 
 Start a session and give the agent something that needs a choice. A band above the prompt shows the board once the
 first pin is up. More in

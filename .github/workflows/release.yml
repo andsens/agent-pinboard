@@ -1,11 +1,10 @@
 # Releases a tag v<version> pushed on a commit of main: git tag v<version> && git push origin v<version>
-# It bundles the Claude Code plugin with its cores into a commit of its own (outside main, without a parent, tagged
-# release-<tag>), makes a GitHub release of the tag with the cores as assets (scripts/bundle-plugins.sh), and points
-# the default branch stable at a commit on top of the tag that writes the version into the Paseo plugin
-# (paseo/server/version.ts) and points the marketplace at the bundle commit. That commit merges the previous stable,
-# so stable fast-forwards from release to release, and main stays untouched. A Paseo plugin installed from stable
-# downloads the core of its version from that release. The tag is the only version: plugin.json carries none, so
-# Claude Code takes the pinned commit as the version.
+# It makes a GitHub release of the tag with a core for every platform as assets (scripts/bundle-plugins.sh), and
+# points the default branch stable at a commit on top of the tag that writes the version into the Paseo plugin
+# (paseo/server/version.ts) and the Claude Code plugin (claude-desktop/.claude-plugin/plugin.json). That commit merges
+# the previous stable, so stable fast-forwards from release to release, and main stays untouched. Each plugin, as
+# installed from stable, downloads the core of its version from the release on first start. The marketplace entry
+# names the branch stable, and the version in plugin.json makes each release an update for Claude Code.
 name: Release
 
 on:
@@ -46,38 +45,28 @@ jobs:
       - name: Flake check
         run: nix flake check -L
 
-      - name: Bundle the Claude Code plugin and the release assets with the cores
-        run: nix develop -c scripts/bundle-plugins.sh "$RUNNER_TEMP/bundle"
+      - name: Build the release assets with the cores
+        run: nix develop -c scripts/bundle-plugins.sh "$RUNNER_TEMP/assets"
 
-      - name: Release commits
+      - name: Release commit
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # A commit with no parent, holding the Claude Code plugin with its cores alone, so the binaries stay out of main
-          base=$(git rev-parse --short HEAD)
-          tree=$(GIT_INDEX_FILE="$RUNNER_TEMP/bundle.index" git --work-tree="$RUNNER_TEMP/bundle/plugin" add -A -f . &&
-            GIT_INDEX_FILE="$RUNNER_TEMP/bundle.index" git write-tree)
-          bundle=$(git commit-tree "$tree" -m "Release $TAG: the Claude Code plugin with its cores, from $base")
-
-          # On top of the tag, for stable: the version of the Paseo plugin and the marketplace on the bundle commit
+          # On top of the tag, for stable: the version of the Paseo plugin and of the Claude Code plugin
           sed -i "s/^export const VERSION: string | null = .*;\$/export const VERSION: string | null = \"$TAG\";/" paseo/server/version.ts
           grep -qF "= \"$TAG\";" paseo/server/version.ts
-          jq --arg url "https://github.com/${{ github.repository }}" --arg ref "release-$TAG" --arg sha "$bundle" \
-            '(.plugins[] | select(.name == "pinboard") | .source) =
-               {source: "git-subdir", url: $url, path: "claude-desktop", ref: $ref, sha: $sha}' \
-            .claude-plugin/marketplace.json > marketplace.json
-          mv marketplace.json .claude-plugin/marketplace.json
-          git add paseo/server/version.ts .claude-plugin/marketplace.json
+          jq --arg version "${TAG#v}" '.version = $version' claude-desktop/.claude-plugin/plugin.json > plugin.json
+          mv plugin.json claude-desktop/.claude-plugin/plugin.json
+          git add paseo/server/version.ts claude-desktop/.claude-plugin/plugin.json
           # A merge of the tag and the previous stable with the tree of the tag plus these two files, so stable
           # fast-forwards from release to release while main stays untouched
           parents=(-p HEAD)
           if git rev-parse -q --verify origin/stable >/dev/null; then parents+=(-p origin/stable); fi
           stable=$(git commit-tree "$(git write-tree)" "${parents[@]}" -m "chore: Release $TAG")
-          git push -q origin "$bundle:refs/tags/release-$TAG"
           echo "STABLE=$stable" >> "$GITHUB_ENV"
 
       - name: GitHub release
-        run: gh release create "$TAG" --verify-tag --generate-notes --title "$TAG" "$RUNNER_TEMP"/bundle/assets/*
+        run: gh release create "$TAG" --verify-tag --generate-notes --title "$TAG" "$RUNNER_TEMP"/assets/*
 
       - name: Point stable at the release
         run: git push -q origin "$STABLE:refs/heads/stable"

@@ -72,21 +72,26 @@ git tag v0.2.0 && git push origin v0.2.0
 The tag starts `.github/workflows/release.yml`. It checks that main contains the tag, runs `nix flake check` and
 `scripts/bundle-plugins.sh`, which builds a core for Linux, macOS and Windows on x86 and arm. From that it makes:
 
-- a commit of its own with the Claude Code plugin (`claude-desktop/`) and the cores in
-  `cores/<os>-<arch>/`, outside main and without a parent, tagged `release-<tag>`, so the binaries stay out of the
-  history of main. Claude Code installs plugins from Git, so its plugin needs the cores in a commit.
 - a GitHub release of the tag with generated notes and the assets `pinboard-<os>-<arch>.tar.gz`
-  (`bin/pinboard[.exe]`, as in the Nix package) and `SHA256SUMS`.
+  (`bin/pinboard[.exe]`, as in the Nix package) and `SHA256SUMS`. The script fails on an asset over 4 MiB, the most
+  the Claude Code plugin reads in one piece.
 - a commit `chore: Release <tag>` for `stable`, the default branch on GitHub: the tree of the tag, with the tag
-  written into `paseo/server/version.ts` and the plugin entry of `.claude-plugin/marketplace.json` pointed at the
-  bundle commit (a `git-subdir` source with `ref` and `sha`). Its parents are the tag and the previous `stable`, so
-  `stable` fast-forwards from release to release while main stays as it is.
+  written into `paseo/server/version.ts` and the version (the tag without its `v`) into
+  `claude-desktop/.claude-plugin/plugin.json`. Its parents are the tag and the previous `stable`, so `stable`
+  fast-forwards from release to release while main stays as it is. `stable` moves only after the release exists.
 
-Paseo installs and updates from `stable`, and its plugin downloads the core of the version in `version.ts` from the
-release ([paseo/README.md](../paseo/README.md), Release install). The Claude Code marketplace and the flake input
-`github:andsens/pinboard` read `stable` as well. Marketplace installs and `claude plugin update` see only released
-versions. `claude-desktop/.claude-plugin/plugin.json` has no `version`, so Claude Code takes the commit the
-marketplace pins as the version (its first 12 characters, shown in `/plugin`), and a new release is an update. A
-failed run can be repeated after deleting the tag (`git push origin :refs/tags/<tag>`) and any `release-<tag>` it
-pushed. Old `release-*` tags can be
-deleted once nothing installs them.
+No binary goes into a commit. Both plugins, as installed from `stable`, download the core of their version from the
+release on first start, check it against `SHA256SUMS` and keep it in
+`$XDG_CACHE_HOME/pinboard/cores/<tag>/<os>-<arch>/`, which they share ([paseo/README.md](../paseo/README.md),
+Release install; [claude-desktop/README.md](../claude-desktop/README.md)). A checkout of main has no version in
+either file and never downloads.
+
+Paseo installs and updates from `stable`. The Claude Code marketplace and the flake input `github:andsens/pinboard`
+read `stable` as well: the plugin entry of `.claude-plugin/marketplace.json` is a `git-subdir` source with `ref`
+`stable` and no `sha`, since the release commit can't name its own hash. Claude Code takes the `version` of
+`plugin.json` as the version of the plugin, so `/plugin` shows the release, and `claude plugin update` sees each
+release as an update. A failed run can be repeated after deleting the tag (`git push origin :refs/tags/<tag>`).
+
+`scripts/test-claude-download.sh` runs the download of the Claude Code plugin for real against the assets served on
+127.0.0.1, with `PINBOARD_RELEASES_URL` in place of the GitHub releases and a headless `claude -p` in a config folder
+of its own. `claude plugin test claude-desktop` covers the same path against a mocked engine.

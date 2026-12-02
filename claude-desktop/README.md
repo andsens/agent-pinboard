@@ -9,8 +9,10 @@ The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, it
 |---|---|
 | `.claude-plugin/plugin.json` | The manifest, with the settings: binary, port |
 | `hooks/register.tsx` | The bridge: core, tools, delivery, the band and the pane |
+| `hooks/core.ts` | Finds the core, and downloads the core of a release into the cache |
 | `types/index.d.ts` | The plugin state the band and the pane read: the board of the session, what the pane unfolded |
 | `tests/pane.test.tsx` | The pane against a mocked core: `claude plugin test claude-desktop` |
+| `tests/core.test.ts` | Finding and downloading the core against a mocked engine, in the same run |
 | `skills/pinboard/SKILL.md` | The server instructions as a skill, verbatim (`internal/server/server_test.go` checks) |
 
 What it does:
@@ -18,9 +20,14 @@ What it does:
 - **Core**: at session start, when nothing answers on `127.0.0.1:48790` (setting Port), it starts `pinboard serve
   --listen 127.0.0.1:<port> --detach`. The core detaches itself (a session of its own; on Windows, no console), so it
   outlives the session and other sessions share it, with its output in `core.log` in its state directory. The binary is
-  the setting Binary when set (the Nix package sets it to its own core); else the one a release bundles in this folder
-  for the platform, `cores/<os>-<arch>/pinboard[.exe]` (`$CLAUDE_PLUGIN_ROOT`, from `$.process.hookEnv()`); else
-  `pinboard` on the PATH. A core that stops answering for 5 seconds is started again, at most every 30 seconds.
+  the setting Binary when set (the Nix package sets it to its own core). Else, in a copy from a release, which has
+  the version in `.claude-plugin/plugin.json`, the core of that release (`v<version>`): on first start the plugin
+  fetches `SHA256SUMS` and `pinboard-<os>-<arch>.tar.gz` from the GitHub release, checks the sum, unpacks the
+  archive with `tar` and moves the core, made executable, to
+  `$XDG_CACHE_HOME/pinboard/cores/<tag>/<os>-<arch>/bin/pinboard[.exe]` (`~/.cache` without it, `~/Library/Caches`
+  on macOS, `%LOCALAPPDATA%` on Windows), the cache the Paseo plugin uses too; later starts take it from there. A
+  failed download says why in a toast, with the setting Binary as the way out, and the next start tries again. Else,
+  in a checkout, which has no version, `pinboard` on the PATH; a checkout never downloads. A core that stops answering for 5 seconds is started again, at most every 30 seconds.
 - **Tools**: in place of an MCP server entry, the plugin reads `initialize` and `tools/list` from
   `<core>/mcp?agent=<session ID>` and registers each tool as `mcp__pinboard__<tool>`, answering the calls by
   forwarding them to the core with the same address, with only the properties of the input schema of the tool (the
@@ -55,9 +62,8 @@ What it does:
 
 ## Installing
 
-There are three ways in. A marketplace install takes the newest release; the Nix package and a checkout take the
-code of main, which runs ahead of the release (in `/plugin` the installed version is the commit the marketplace
-pins, its first 12 characters).
+There are three ways in. A marketplace install takes the newest release (in `/plugin` its version is the release);
+the Nix package and a checkout take the code of main, which runs ahead of the release.
 
 ### From the marketplace (the newest release)
 
@@ -78,9 +84,11 @@ In the desktop app, where `/plugin` doesn't run: + next to the prompt box, then 
 `andsens/pinboard`, then Add plugin. A plugin installed from a terminal at the user scope loads in the Code tab's
 sessions too.
 
-A release brings the core for Linux, macOS and Windows, each on x86 and arm, so nothing else needs installing. The
-binaries are not signed: macOS may quarantine the core and Windows SmartScreen may warn about it. The settings
-(Binary and Port) keep their defaults until `/plugin configure pinboard@pinboard`.
+On first start the plugin downloads the core of its release for Linux, macOS or Windows, each on x86 and arm, from
+the GitHub release (Core, above), so nothing else needs installing. Without network access to GitHub, or on another
+platform, set Binary to a `pinboard` binary with `/plugin configure pinboard@pinboard`. The binaries are not signed:
+macOS may quarantine the core and Windows SmartScreen may warn about it. The settings (Binary and Port) keep their
+defaults until `/plugin configure pinboard@pinboard`.
 
 Third-party marketplaces don't update by themselves: turn on auto-update for `pinboard` in `/plugin` > Marketplaces,
 or update with `claude plugin update pinboard@pinboard`, then `/reload-plugins`.
@@ -100,7 +108,7 @@ For main as it is, or to work on the plugin. Clone the repository and name its `
 git clone https://github.com/andsens/pinboard
 ```
 
-A checkout bundles no core: the plugin starts `pinboard` from the PATH, or the one the setting Binary names. Build it
+A checkout downloads no core: the plugin starts `pinboard` from the PATH, or the one the setting Binary names. Build it
 with `nix build .#pinboard` in the checkout, or with `go build` (`CGO_ENABLED=0` on NixOS). A session in a terminal
 reloads the module after every save; the desktop app's sessions do so with `CLAUDE_CODE_PLUGIN_DIR_WATCH=1` set the same
 way as `CLAUDE_CODE_PLUGIN_DIRS`.

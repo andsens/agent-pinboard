@@ -7,7 +7,7 @@
     "binary": {
       "type": "string",
       "title": "Binary",
-      "description": "The pinboard binary that starts the core when none answers on the port; empty for the one a release bundles, else pinboard on the PATH",
+      "description": "The pinboard binary that starts the core when none answers on the port; empty for the core of the release, downloaded on first start, or pinboard on the PATH in a checkout",
       "default": ""
     },
     "port": {
@@ -19,7 +19,9 @@
   },
   "network": {
     "hosts": [
-      "127.0.0.1"
+      "127.0.0.1",
+      "github.com",
+      "*.githubusercontent.com"
     ]
   }
 }

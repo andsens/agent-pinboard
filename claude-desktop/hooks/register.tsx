@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { ElementTable, EngineInterface, PluginOptions, Register } from 'claude-code'
 
 import type { Action, Answer, Board, BoardData, BoardView, Draft, Folds, Pin } from '../types'
+import { cacheHome, downloadCore, platform, releaseTag, releasesUrl } from './core'
 
 // Delivery waits this long after the last answer change (docs/contracts.md section 9).
 const QUIET_MS = 3000
@@ -44,6 +45,8 @@ const live = {
   core: 'http://127.0.0.1:48790',
   // The setting Binary; empty to find the core (resolveCore)
   binary: '',
+  // The core of the release once found or downloaded, while it is (resolveCore)
+  download: undefined as Promise<string | undefined> | undefined,
   sessionId: '',
   // The tools of the core, registered under this plugin once the core answered, each with the names of the
   // properties of its input schema: tool.call mixes engine fields (tool_use_id, the agent loop) into the input.
@@ -131,32 +134,30 @@ async function coreUp($: EngineInterface): Promise<boolean> {
   }
 }
 
-// The platform as the release bundles name it (cores/<os>-<arch>/), from uname's words; undefined for one it lacks.
-function platform(sysname: string, machine: string): { os: string; arch: string; exe: string } | undefined {
-  const os = { Linux: 'linux', Darwin: 'darwin', Windows_NT: 'windows' }[sysname]
-  const arch = { x86_64: 'amd64', amd64: 'amd64', AMD64: 'amd64', arm64: 'arm64', aarch64: 'arm64', ARM64: 'arm64' }[
-    machine
-  ]
-  if (os === undefined || arch === undefined) return undefined
-  return { os, arch, exe: os === 'windows' ? '.exe' : '' }
-}
-
-// The core to start: the setting Binary when set (the Nix package sets it to its own core), else the one a release
-// bundles in this plugin's folder for this platform, else pinboard on the PATH.
-async function resolveCore($: EngineInterface): Promise<string> {
+// The core to start: the setting Binary when set (the Nix package sets it to its own core); in a copy from a release
+// (a version in plugin.json), the core of that release, downloaded into the cache on first start (core.ts); else, in
+// a checkout, pinboard on the PATH. Undefined when the download failed, after a toast saying so.
+async function resolveCore($: EngineInterface): Promise<string | undefined> {
   if (live.binary !== '') return live.binary
-  try {
-    const root = (await $.process.hookEnv()).CLAUDE_PLUGIN_ROOT
-    const machine = await $.session.machine()
-    const p = platform(machine.sysname, machine.machine)
-    if (root && p) {
-      const binary = `${root}/cores/${p.os}-${p.arch}/pinboard${p.exe}`
-      if ((await $.fs.stat(binary)).kind === 'file') return binary
+  const tag = await releaseTag($)
+  if (tag === null) return 'pinboard'
+  live.download ??= (async () => {
+    try {
+      const machine = await $.session.machine()
+      const p = platform(machine.sysname, machine.machine)
+      if (p === undefined) throw new Error(`no release builds a core for ${machine.sysname} on ${machine.machine}`)
+      return await downloadCore($, { tag, platform: p, base: await releasesUrl($), cache: await cacheHome($, p.os) })
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err)
+      $.ui.toast(
+        `Pinboard: no core of ${tag}: ${reason.slice(0, 300)}. Set Binary in /plugin configure pinboard@pinboard to a pinboard binary`,
+      )
+      // the next start tries again
+      live.download = undefined
+      return undefined
     }
-  } catch {
-    // No bundled core: a plugin from the repository rather than a release.
-  }
-  return 'pinboard'
+  })()
+  return live.download
 }
 
 // Starts `pinboard serve --detach`: the core detaches itself (a session of its own; on Windows, no console)
@@ -165,6 +166,7 @@ async function startCore($: EngineInterface): Promise<boolean> {
   live.startedAt = await $.clock.now()
   const listen = live.core.replace(/^http:\/\//, '')
   const binary = await resolveCore($)
+  if (binary === undefined) return false
   const argv = [binary, 'serve', '--listen', listen, '--detach']
   try {
     const res = await $.process.run(argv)

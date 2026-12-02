@@ -134,7 +134,7 @@ board. A checkout never downloads anything, even when a Git install is enabled b
 `PINBOARD_RELEASES_URL` in the environment of the daemon replaces the base URL of the releases,
 `https://github.com/andsens/pinboard/releases/download`, for tests with fake releases. To try the path without
 publishing anything: make a bare clone with a commit that sets `VERSION` on a branch `stable` as its `HEAD`, serve the
-output of `scripts/bundle-plugins.sh <out>` (`<out>/assets/`) under `/<version>/` with `python3 -m http.server`, start
+output of `scripts/bundle-plugins.sh <out>` under `/<version>/` with `python3 -m http.server`, start
 a separate daemon with `PINBOARD_RELEASES_URL=http://127.0.0.1:<port> XDG_CACHE_HOME=<dir> paseo daemon run
 --home <home>` (with `daemon.listen` and the Port setting of the plugin in `<home>` set apart from the daemon in use),
 then `paseo plugin install --home <home> file://<clone>:paseo` and start an agent.

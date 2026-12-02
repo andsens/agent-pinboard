@@ -1,32 +1,32 @@
 #!/usr/bin/env bash
-# Builds what a release ships, a core for every platform:
-#   <out>/plugin/claude-desktop/  the Claude Code plugin, with the cores at cores/<os>-<arch>/pinboard[.exe]; it
-#                                 picks the core for the platform from there
-#   <out>/assets/                 the release assets: pinboard-<os>-<arch>.tar.gz each, with bin/pinboard[.exe] as
-#                                 in the Nix package, and SHA256SUMS over them. A Paseo plugin from a Git install
-#                                 downloads the asset of its platform from the release.
+# Builds the assets of a release, a core for every platform, into <out>: pinboard-<os>-<arch>.tar.gz each, with
+# bin/pinboard[.exe] as in the Nix package, and SHA256SUMS over them. The Paseo plugin and the Claude Code plugin of a
+# release download the asset of their platform from the release on first start. The Claude Code plugin reads an
+# asset in one piece of at most 4 MiB, so a larger asset fails the build.
 # Run from the repository root, with go on the PATH (nix develop).
 # Usage: scripts/bundle-plugins.sh <out>
 set -euo pipefail
 out=${1:?usage: $0 <out>}
-claude=$out/plugin/claude-desktop assets=$out/assets stage=$out/stage
+stage=$out/stage
+max=$((4 * 1024 * 1024))
 rm -rf "$out"
-mkdir -p "$claude" "$assets" "$stage"
-
-cp -r claude-desktop/. "$claude/"
-cp LICENSE "$claude/LICENSE"
+mkdir -p "$stage"
 
 for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
   os=${target%/*} arch=${target#*/} ext=
   [[ $os != windows ]] || ext=.exe
-  CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w" \
-    -o "$claude/cores/$os-$arch/pinboard$ext" .
   root=$stage/$os-$arch
   mkdir -p "$root/bin"
-  cp "$claude/cores/$os-$arch/pinboard$ext" "$root/bin/"
+  CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w" -o "$root/bin/pinboard$ext" .
   cp LICENSE "$root/"
+  asset=$out/pinboard-$os-$arch.tar.gz
   tar --format=ustar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
-    -C "$root" -c bin LICENSE | gzip -n > "$assets/pinboard-$os-$arch.tar.gz"
+    -C "$root" -c bin LICENSE | gzip -n > "$asset"
+  size=$(wc -c < "$asset")
+  if ((size > max)); then
+    echo "$asset has $size bytes, over the 4 MiB the Claude Code plugin downloads in one piece" >&2
+    exit 1
+  fi
 done
 rm -rf "$stage"
-(cd "$assets" && sha256sum -- *.tar.gz > SHA256SUMS)
+(cd "$out" && sha256sum -- *.tar.gz > SHA256SUMS)
