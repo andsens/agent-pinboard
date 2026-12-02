@@ -2,7 +2,6 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -10,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/andsens/agent-pinboard/internal/pinboard"
@@ -20,7 +18,7 @@ import (
 const usage = `agent-pinboard - a board where agents pin what needs the user
 
 Usage:
-  agent-pinboard serve [--listen <addr>] [--state <dir>] [--web <dir> | --dev <web-dir>]
+  agent-pinboard serve [--listen <addr>] [--state <dir>] [--web <dir> | --dev <web-dir>] [--detach]
   agent-pinboard -h | --help
 
 Options:
@@ -33,8 +31,12 @@ Options:
   --dev <web-dir>  Dev mode: serve <web-dir>/dist, rebuild it with npm run build
                    on every change under <web-dir>/src or <web-dir>/static, and
                    send event: reload to open views after each rebuild.
+  --detach         Run the core as a process of its own that outlives the
+                   caller (a new session; on Windows, no console), with its
+                   output appended to core.log in the state directory; exit
+                   once it listens, or with the end of the log when it fails.
 
-serve prints "listening <url>" as its first line on stdout.
+serve prints "listening <url>" as its first line on stdout, with --detach too.
 `
 
 func main() {
@@ -53,6 +55,7 @@ func main() {
 	state := fs.String("state", "", "")
 	web := fs.String("web", "", "")
 	devDir := fs.String("dev", "", "")
+	detached := fs.Bool("detach", false, "")
 	fs.Parse(os.Args[2:])
 	if fs.NArg() > 0 {
 		fs.Usage()
@@ -64,6 +67,20 @@ func main() {
 	if *web != "" && *devDir != "" {
 		fs.Usage()
 		os.Exit(2)
+	}
+	if *detached {
+		var args []string
+		for _, a := range os.Args[1:] {
+			if a != "--detach" && a != "-detach" {
+				args = append(args, a)
+			}
+		}
+		line, _, err := detach(*state, args)
+		if err != nil {
+			log.Fatalf("agent-pinboard: %v", err)
+		}
+		fmt.Println(line)
+		return
 	}
 	var dev *server.Dev
 	if *devDir != "" {
@@ -102,7 +119,7 @@ func listenRetry(addr string, wait time.Duration) (net.Listener, error) {
 		if err == nil {
 			return ln, nil
 		}
-		if !errors.Is(err, syscall.EADDRINUSE) {
+		if !addrInUse(err) {
 			return nil, err
 		}
 		if time.Now().After(deadline) {

@@ -2,10 +2,58 @@ package main
 
 import (
 	"net"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+// With AGENT_PINBOARD_TEST_MAIN set, the test binary is the core, so detach can start it as itself.
+func TestMain(m *testing.M) {
+	if os.Getenv("AGENT_PINBOARD_TEST_MAIN") != "" {
+		main()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func TestDetachStartsACoreThatOutlivesIt(t *testing.T) {
+	t.Setenv("AGENT_PINBOARD_TEST_MAIN", "1")
+	state := t.TempDir()
+	line, pid, err := detach(state, []string{"serve", "--listen", "127.0.0.1:0", "--state", state})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := os.FindProcess(pid); err == nil {
+		t.Cleanup(func() { p.Kill() })
+	}
+	url, ok := strings.CutPrefix(line, "listening ")
+	if !ok {
+		t.Fatalf("line %q, want listening <url>", line)
+	}
+	res, err := http.Get(url + "/api/boards")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Errorf("GET /api/boards: %s", res.Status)
+	}
+	if b, _ := os.ReadFile(filepath.Join(state, "core.log")); !strings.Contains(string(b), line) {
+		t.Errorf("core.log should hold %q, has %q", line, b)
+	}
+}
+
+func TestDetachReportsACoreThatExits(t *testing.T) {
+	t.Setenv("AGENT_PINBOARD_TEST_MAIN", "1")
+	state := t.TempDir()
+	_, _, err := detach(state, []string{"serve", "--listen", "not an address", "--state", state})
+	if err == nil || !strings.Contains(err.Error(), "the core exited") {
+		t.Errorf("err %v, want the core exited with the end of its log", err)
+	}
+}
 
 func TestListenRetryWaitsForAFreedPort(t *testing.T) {
 	held, err := net.Listen("tcp", "127.0.0.1:0")

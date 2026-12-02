@@ -52,6 +52,11 @@
               fileset = lib.fileset.unions [
                 ./go.mod
                 ./main.go
+                ./addrinuse.go
+                ./addrinuse_windows.go
+                ./detach.go
+                ./detach_unix.go
+                ./detach_windows.go
                 ./internal
                 # a test keeps the CSP of free-form frames in step with the view
                 ./web/src/frame.ts

@@ -1,4 +1,5 @@
-# A v* tag publishes: the marketplace on main points the Claude Code plugin at the tag, and a GitHub release names it.
+# A v* tag publishes: the Claude Code plugin with a core for every platform goes into a release commit of its own
+# (outside main, tagged release-<tag>), the marketplace on main points at it, and a GitHub release names the tag.
 # The tag is the only version: plugin.json carries none, so Claude Code takes the pinned commit as the version.
 name: Release
 
@@ -29,15 +30,27 @@ jobs:
       - name: Flake check
         run: nix flake check -L
 
-      - name: Point the marketplace at the tag
+      - name: Bundle the plugin with the cores
+        run: nix develop -c scripts/bundle-claude-plugin.sh "$RUNNER_TEMP/bundle"
+
+      - name: Release commit
         run: |
-          sha=$(git rev-parse "$TAG^{commit}")
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # A commit with no parent, holding the bundle alone, so the binaries stay out of main
+          export GIT_INDEX_FILE="$RUNNER_TEMP/bundle.index"
+          git --work-tree="$RUNNER_TEMP/bundle" add -A -f .
+          tree=$(git write-tree)
+          commit=$(git commit-tree "$tree" -m "Release $TAG: the Claude Code plugin with its cores, from $(git rev-parse --short "$TAG^{commit}")")
+          git push -q origin "$commit:refs/tags/release-$TAG"
+          echo "RELEASE_SHA=$commit" >> "$GITHUB_ENV"
+
+      - name: Point the marketplace at the release commit
+        run: |
           for _ in 1 2 3; do
             git fetch -q origin main
             git checkout -q -B main origin/main
-            jq --arg url "https://github.com/${{ github.repository }}" --arg ref "$TAG" --arg sha "$sha" \
+            jq --arg url "https://github.com/${{ github.repository }}" --arg ref "release-$TAG" --arg sha "$RELEASE_SHA" \
               '(.plugins[] | select(.name == "agent-pinboard") | .source) =
                  {source: "git-subdir", url: $url, path: "claude-desktop", ref: $ref, sha: $sha}' \
               .claude-plugin/marketplace.json > marketplace.json

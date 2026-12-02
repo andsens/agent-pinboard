@@ -412,8 +412,12 @@ The server instructions cover:
 The core listens on `127.0.0.1` with a port it picks, or the one given with `--listen <addr>` (a port that is taken
 is tried again for 5 seconds, then the core exits naming it), and prints
 `listening <url>` as the first line on stdout, so a bridge that starts it can read the URL. Command line:
-`agent-pinboard serve [--listen <addr>] [--state <dir>] [--web <dir> | --dev <web-dir>]`, `--state` replacing
-`$XDG_STATE_HOME/agent-pinboard` and `--web` naming the directory of the built view. Without `--web` the core looks for
+`agent-pinboard serve [--listen <addr>] [--state <dir>] [--web <dir> | --dev <web-dir>] [--detach]`, `--state`
+replacing `$XDG_STATE_HOME/agent-pinboard` and `--web` naming the directory of the built view. `--detach` runs the
+core as a process of its own that outlives the caller (a new session; on Windows, no console and a process group of
+its own), its output appended to `core.log` in the state directory; the caller prints the core's `listening` line and
+exits 0 once the core listens, or exits 1 with the end of the log when the core exits first. A busy port is tried
+again for 5 seconds on Windows too. Without `--web` the core looks for
 `../share/agent-pinboard/web` beside the binary (where a Nix package puts it), then `web/dist` in the working
 directory, each holding an `index.html`; without either, `GET /` serves a short page saying the view isn't built.
 

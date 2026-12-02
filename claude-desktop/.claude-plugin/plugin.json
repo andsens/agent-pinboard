@@ -7,8 +7,8 @@
     "binary": {
       "type": "string",
       "title": "Binary",
-      "description": "The agent-pinboard binary that starts the core when none answers on the port",
-      "default": "agent-pinboard"
+      "description": "The agent-pinboard binary that starts the core when none answers on the port; empty for the one a release bundles, else agent-pinboard on the PATH",
+      "default": ""
     },
     "port": {
       "type": "number",
@@ -19,7 +19,7 @@
     "web": {
       "type": "string",
       "title": "View directory",
-      "description": "The built view for serve --web; empty lets the core find its own",
+      "description": "The built view for serve --web; empty for the one bundled with the core, or the core finds its own",
       "default": ""
     }
   },

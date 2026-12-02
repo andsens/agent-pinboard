@@ -25,7 +25,8 @@ type McpContent = { type: string; text?: string }
 // Module state: starts over on a reload, which is fine, since everything is read again from the core.
 const live = {
   core: 'http://127.0.0.1:8790',
-  binary: 'agent-pinboard',
+  // The setting Binary; empty to find the core (resolveCore)
+  binary: '',
   web: '',
   sessionId: '',
   // The tools of the core, registered under this plugin once the core answered, each with the names of the
@@ -111,38 +112,57 @@ async function coreUp($: EngineInterface): Promise<boolean> {
   }
 }
 
-// Starts `agent-pinboard serve` detached from the session, so it outlives a restart of Claude Code,
-// with its output in the state directory of the core. Waits up to 5 seconds for it to answer.
+// The platform as the release bundles name it (cores/<os>-<arch>/), from uname's words; undefined for one it lacks.
+function platform(sysname: string, machine: string): { os: string; arch: string; exe: string } | undefined {
+  const os = { Linux: 'linux', Darwin: 'darwin', Windows_NT: 'windows' }[sysname]
+  const arch = { x86_64: 'amd64', amd64: 'amd64', AMD64: 'amd64', arm64: 'arm64', aarch64: 'arm64', ARM64: 'arm64' }[
+    machine
+  ]
+  if (os === undefined || arch === undefined) return undefined
+  return { os, arch, exe: os === 'windows' ? '.exe' : '' }
+}
+
+// The core to start: the setting Binary when set (the Nix package sets it to its own core), else the one a release
+// bundles in this plugin's folder for this platform, else agent-pinboard on the PATH. A bundled core gets the view
+// bundled beside it.
+async function resolveCore($: EngineInterface): Promise<{ binary: string; web: string }> {
+  if (live.binary !== '') return { binary: live.binary, web: live.web }
+  try {
+    const root = (await $.process.hookEnv()).CLAUDE_PLUGIN_ROOT
+    const machine = await $.session.machine()
+    const p = platform(machine.sysname, machine.machine)
+    if (root && p) {
+      const binary = `${root}/cores/${p.os}-${p.arch}/agent-pinboard${p.exe}`
+      if ((await $.fs.stat(binary)).kind === 'file') return { binary, web: live.web || `${root}/web` }
+    }
+  } catch {
+    // No bundled core: a plugin from the repository rather than a release.
+  }
+  return { binary: 'agent-pinboard', web: live.web }
+}
+
+// Starts `agent-pinboard serve --detach`: the core detaches itself (a session of its own; on Windows, no console)
+// and outlives Claude Code, with its output in core.log in its state directory, and the call returns once it listens.
 async function startCore($: EngineInterface): Promise<boolean> {
   live.startedAt = await $.clock.now()
   const listen = live.core.replace(/^http:\/\//, '')
-  const argv = [
-    'sh',
-    '-c',
-    'd="${XDG_STATE_HOME:-$HOME/.local/state}/agent-pinboard"; mkdir -p "$d"; ' +
-      'setsid -f "$@" >>"$d/core.log" 2>&1 </dev/null',
-    'sh',
-    live.binary,
-    'serve',
-    '--listen',
-    listen,
-    ...(live.web ? ['--web', live.web] : []),
-  ]
+  const { binary, web } = await resolveCore($)
+  const argv = [binary, 'serve', '--listen', listen, '--detach', ...(web ? ['--web', web] : [])]
   try {
     const res = await $.process.run(argv)
     if (res.exitCode !== 0) {
-      $.ui.toast(`Pinboard: could not start ${live.binary}: ${res.stderr.trim().slice(0, 200)}`)
+      $.ui.toast(`Pinboard: could not start ${binary}: ${(res.stderr || res.stdout).trim().slice(-300)}`)
       return false
     }
   } catch (err) {
-    $.ui.toast(`Pinboard: could not start ${live.binary}: ${String(err).slice(0, 200)}`)
+    $.ui.toast(`Pinboard: could not start ${binary}: ${String(err).slice(0, 200)}`)
     return false
   }
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 8; i++) {
     if (await coreUp($)) return true
     await $.clock.sleep(250)
   }
-  $.ui.toast(`Pinboard: ${live.binary} started but ${live.core} doesn't answer; see core.log in its state directory`)
+  $.ui.toast(`Pinboard: ${binary} listens but ${live.core} doesn't answer; see core.log in its state directory`)
   return false
 }
 

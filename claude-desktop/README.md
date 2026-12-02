@@ -13,10 +13,12 @@ bridge (`docs/contracts.md`, section 9) for sessions in Claude Code, the desktop
 What it does:
 
 - **Core**: at session start, when nothing answers on `127.0.0.1:8790` (setting Port), it starts
-  `agent-pinboard serve --listen 127.0.0.1:<port>` (setting Binary, default `agent-pinboard` on the PATH; setting
-  View directory adds `--web`), detached with `setsid`, so the core outlives the session and other sessions share it.
-  Its output goes to `core.log` in the state directory of the core. A core that stops answering for 5 seconds is
-  started again, at most every 30 seconds.
+  `agent-pinboard serve --listen 127.0.0.1:<port> --detach`. The core detaches itself (a session of its own; on
+  Windows, no console), so it outlives the session and other sessions share it, with its output in `core.log` in its
+  state directory. The binary is the setting Binary when set (the Nix package sets it to its own core); else the one a
+  release bundles in this folder for the platform, `cores/<os>-<arch>/agent-pinboard[.exe]` with the view in `web/`
+  (`$CLAUDE_PLUGIN_ROOT`, from `$.process.hookEnv()`); else `agent-pinboard` on the PATH. The setting View directory
+  adds `--web`. A core that stops answering for 5 seconds is started again, at most every 30 seconds.
 - **Tools**: in place of an MCP server entry, the plugin reads `initialize` and `tools/list` from
   `<core>/mcp?agent=<session ID>` and registers each tool as `mcp__agent-pinboard__<tool>`, answering the calls by
   forwarding them to the core with the same address, with only the properties of the input schema of the tool (the
@@ -56,8 +58,12 @@ claude plugin install agent-pinboard --marketplace andsens/agent-pinboard
 ```
 
 In the desktop app, where `/plugin` doesn't run: + next to the prompt box, then Plugins, Add marketplace with
-`andsens/agent-pinboard`, then Add plugin. Installed this way, the plugin needs a core: `agent-pinboard` on the PATH,
-or the setting Binary pointed at one.
+`andsens/agent-pinboard`, then Add plugin. A release brings the core for Linux, macOS and Windows, each on x86 and
+arm, so nothing else needs installing. The binaries are not signed: macOS may quarantine the core and Windows
+SmartScreen may warn about it.
+
+Third-party marketplaces don't update by themselves: turn on auto-update for `pinboard` in `/plugin` > Marketplaces,
+or update with `claude plugin update agent-pinboard@pinboard`, then `/reload-plugins`.
 
 With Nix, `packages.<system>.claude-plugin` is the plugin as a directory, with Binary defaulting to the core of the
 same flake. Load it through `CLAUDE_CODE_PLUGIN_DIRS`, in the environment of Claude Code or the `env` block of
