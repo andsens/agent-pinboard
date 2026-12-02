@@ -12,6 +12,10 @@ Parts:
 - **view** (`web/`): the board in the browser.
 - **Paseo bridge** (`paseo/`): starts the core, opens the board from a composer pill and sends the queued answers to
   the agent once it is idle.
+- **Claude Code bridge** (`claude-desktop/`): the same for Claude Code sessions, as a plugin: starts the core, gives
+  each session the pinboard tools under its own session ID, sends the queued answers once the session is idle, and
+  opens the board in the desktop app's browser pane from a band above the prompt. Details in
+  [claude-desktop/README.md](claude-desktop/README.md).
 
 The interfaces between them are in [docs/contracts.md](docs/contracts.md), with a fixture board in
 [docs/fixtures/board.json](docs/fixtures/board.json).

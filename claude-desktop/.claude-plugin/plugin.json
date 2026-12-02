@@ -1,0 +1,31 @@
+{
+  "name": "agent-pinboard",
+  "version": "0.1.0",
+  "description": "The pinboard in Claude Code: starts the core, gives the session its pinboard tools, delivers queued answers when idle, and opens the board from a band above the prompt",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "binary": {
+      "type": "string",
+      "title": "Binary",
+      "description": "The agent-pinboard binary that starts the core when none answers on the port",
+      "default": "agent-pinboard"
+    },
+    "port": {
+      "type": "number",
+      "title": "Port",
+      "description": "The port of the core on 127.0.0.1, the same as the Paseo bridge uses",
+      "default": 8790
+    },
+    "web": {
+      "type": "string",
+      "title": "View directory",
+      "description": "The built view for serve --web; empty lets the core find its own",
+      "default": ""
+    }
+  },
+  "network": {
+    "hosts": [
+      "127.0.0.1"
+    ]
+  }
+}

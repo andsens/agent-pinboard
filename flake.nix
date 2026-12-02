@@ -55,6 +55,8 @@
                 ./internal
                 # a test keeps the CSP of free-form frames in step with the view
                 ./web/src/frame.ts
+                # and the skill of the Claude Code bridge in step with the server instructions
+                ./claude-desktop/skills/pinboard/SKILL.md
               ];
             };
             # no dependencies outside the standard library

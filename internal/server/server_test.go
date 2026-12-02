@@ -182,6 +182,18 @@ func TestGuidanceLengths(t *testing.T) {
 	}
 }
 
+// The Claude Code bridge carries the server instructions as a skill, for sessions where a guard plugin keeps it out
+// of the system prompt; a change to the instructions goes into the skill too.
+func TestSkillCarriesInstructions(t *testing.T) {
+	skill, err := os.ReadFile("../../claude-desktop/skills/pinboard/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(skill), instructions) {
+		t.Error("claude-desktop/skills/pinboard/SKILL.md should hold the server instructions verbatim")
+	}
+}
+
 // The pin_html description tells agents the CSP the view puts in the frame, the value cap of the core and the shape
 // of the answer they get back.
 func TestPinHTMLGuidanceMatchesView(t *testing.T) {

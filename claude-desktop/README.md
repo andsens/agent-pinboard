@@ -1,0 +1,50 @@
+# Claude Code bridge
+
+The Claude Code side of agent-pinboard, as a Claude Code plugin made of one hooks module: the counterpart of the Paseo
+bridge (`docs/contracts.md`, section 9) for sessions in Claude Code, the desktop app's Code tab included.
+
+| Path | What |
+|---|---|
+| `.claude-plugin/plugin.json` | The manifest, with the settings: binary, port, view directory |
+| `hooks/register.tsx` | The bridge: core, tools, delivery, the band |
+| `types/index.d.ts` | The plugin state the band reads: the board of the session |
+| `skills/pinboard/SKILL.md` | The server instructions as a skill, verbatim (`internal/server/server_test.go` checks) |
+
+What it does:
+
+- **Core**: at session start, when nothing answers on `127.0.0.1:8790` (setting Port), it starts
+  `agent-pinboard serve --listen 127.0.0.1:<port>` (setting Binary, default `agent-pinboard` on the PATH; setting
+  View directory adds `--web`), detached with `setsid`, so the core outlives the session and other sessions share it.
+  Its output goes to `core.log` in the state directory of the core. A core that stops answering for 5 seconds is
+  started again, at most every 30 seconds.
+- **Tools**: in place of an MCP server entry, the plugin reads `initialize` and `tools/list` from
+  `<core>/mcp?agent=<session ID>` and registers each tool as `mcp__agent-pinboard__<tool>`, answering the calls by
+  forwarding them to the core with the same address, with only the properties of the input schema of the tool (the
+  call event carries fields of the engine too). So every session gets the board of its own session ID, which a static
+  MCP URL in the settings can't give. The server instructions go into the system prompt as a section of their own.
+  Where an organization guard plugin keeps plugins out of the prompt (`cc-plugin-sec-default` sends `prompt.compose`
+  on past this one), they reach the model as the skill `agent-pinboard:pinboard`, which it loads before pinning or
+  asking the user anything; a Go test keeps the skill in step with the instructions of the core. The tools are answered at `tool.call`, which skips the permission check: `tool.run` reaches a tool only by its
+  exact name, and the names come from the core at run time.
+- **Delivery** (implicit Go): every second it reads `GET /api/boards` and finds the board the session owns. When the
+  session runs no turn and the board has had no answer change for 3 seconds, it flushes the queue and submits the text
+  as a prompt, which starts a turn of its own. When the submit fails it unflushes and tries again after 30 seconds.
+- **Band**: above the prompt, while the session owns a board: "Pinboard", a dot while something on the board is
+  unseen, the number of queued answers, and Open, which opens the board in the desktop app's browser pane through the
+  `Claude_Browser` MCP server. A plugin can't draw an `http://` link on the desktop surface or embed the view, hence
+  the browser pane. Where that server refuses, Open copies the URL and says why in a toast.
+
+Not done: the board is not named after the session, as section 9 has the Paseo bridge do, since the plugin API gives no
+session title.
+
+## Developing
+
+Load the folder into a session with `claude --plugin-dir claude-desktop`, or name it in `CLAUDE_CODE_PLUGIN_DIRS`;
+either reloads the module after each change. Check it with:
+
+```sh
+claude plugin validate claude-desktop
+```
+
+The core comes from `go build` in the repo root (`CGO_ENABLED=0` on NixOS, whose loader isn't at the path a cgo build
+names) or from `nix build .#agent-pinboard`; point the setting Binary at it when it isn't on the PATH.
