@@ -68,7 +68,7 @@ const live = {
   // The updatedAt of the board the pane holds: a board whose row says otherwise is read again.
   boardUpdatedAt: '',
   // What the user typed in the pane and the core doesn't have yet, by pin ID; the poll saves it as the draft.
-  typed: new Map<string, { text?: string; output?: string }>(),
+  typed: new Map<string, Partial<Draft>>(),
   dirty: new Set<string>(),
 }
 
@@ -347,7 +347,17 @@ async function loadBoard($: EngineInterface, id: string) {
   if (!res.ok) return
   const data = JSON.parse(res.text) as Board
   live.boardUpdatedAt = data.updatedAt
+  // A change of drafts alone isn't drawn again: the pane draws what was typed already (draftOf), and a redraw while
+  // the user types, after each draft the poll saves, flashed the focus ring of the field.
+  const shown = await read($, boardData)
+  if (shown !== null && sameButDrafts(shown, data)) return
   await update($, boardData, () => data)
+}
+
+function sameButDrafts(a: Board, b: Board): boolean {
+  const strip = (x: Board) =>
+    JSON.stringify({ ...x, updatedAt: '', pins: x.pins.map(({ draft: _, updatedAt: __, ...p }) => p) })
+  return strip(a) === strip(b)
 }
 
 // A write of the core API, docs/contracts.md section 7. An error goes to the pane's top line; a write that works
@@ -399,11 +409,9 @@ async function saveDrafts($: EngineInterface, id: string) {
     if (!pin || pin.answer) continue
     const d = { ...draftOf(pin), revision: pin.revision }
     const empty = !d.text && !d.output && d.choice === undefined && (d.choices ?? []).length === 0 && d.value === undefined
-    if (await write($, empty ? 'DELETE' : 'PUT', `${pinPath(pin)}/draft`, empty ? undefined : d)) {
-      // The core has it now; keep what was typed meanwhile.
-      const typed = live.typed.get(pinId)
-      if (typed && !live.dirty.has(pinId)) live.typed.delete(pinId)
-    }
+    // What was typed stays in live.typed until the answer is sent: a saved draft doesn't redraw the pane
+    // (sameButDrafts), so the board the pane holds may carry an older draft.
+    await write($, empty ? 'DELETE' : 'PUT', `${pinPath(pin)}/draft`, empty ? undefined : d)
   }
 }
 
@@ -620,7 +628,11 @@ function options($: EngineInterface, c: Ctx, pin: Pin) {
     if (next.has(id)) next.delete(id)
     else if (!full) next.add(id)
     else return
-    await write($, 'PUT', `${pinPath(pin)}/draft`, { ...draftOf(pin), revision: pin.revision, choices: [...next] })
+    const choices = [...next]
+    // Drawn from here: a saved draft alone doesn't redraw the pane (sameButDrafts), and the ticks must show.
+    live.typed.set(pin.id, { ...(live.typed.get(pin.id) ?? {}), choices })
+    await $.ui.invalidate('ui.render')
+    await write($, 'PUT', `${pinPath(pin)}/draft`, { ...draftOf(pin), revision: pin.revision, choices })
   }
   return (
     <Box flexDirection="column">
