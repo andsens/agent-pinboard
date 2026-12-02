@@ -169,7 +169,8 @@ function actionsEl(pin: Pin, d: Draft | undefined, ctx: PinContext): HTMLElement
     return row;
   }
   const text = !!d?.text?.trim();
-  if (!NO_FIELD.has(pin.kind) && !FIELD_SHOWN.has(pin.kind)) {
+  // A task has its own reply icon, which opens the field when it is empty, so a note icon beside it would do the same.
+  if (!NO_FIELD.has(pin.kind) && !FIELD_SHOWN.has(pin.kind) && pin.kind !== "task") {
     const open = showField(pin, d, ctx);
     row.append(
       iconButton(
