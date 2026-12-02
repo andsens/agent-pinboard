@@ -2,7 +2,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"sync"
 	"time"
 
@@ -118,7 +121,7 @@ func main() {
 		log.Fatalf("pinboard: %v", err)
 	}
 	// The lock comes first: the core before this one has written all it will write
-	if err := lockWait(a.State, 5*time.Second); err != nil {
+	if err := lockWait(a.State, lockRetry); err != nil {
 		log.Fatalf("pinboard: %v", err)
 	}
 	ln, err := listen(a.Listen, a.State)
@@ -129,7 +132,9 @@ func main() {
 	if err != nil {
 		log.Fatalf("pinboard: %v", err)
 	}
-	if err := writeCoreFile(a.State, coreFile{"http://" + ln.Addr().String(), os.Getpid(), server.BuildVersion()}); err != nil {
+	host, _, _ := net.SplitHostPort(a.Listen)
+	id := rand.Text()
+	if err := writeCoreFile(a.State, coreFile{"http://" + reachable(host, ln.Addr()), os.Getpid(), server.BuildVersion(), id}); err != nil {
 		log.Fatalf("pinboard: %v", err)
 	}
 	fmt.Printf("listening http://%s\n", ln.Addr())
@@ -137,7 +142,6 @@ func main() {
 	if !loopback(ln.Addr()) {
 		log.Printf("pinboard: listening on %s, which other machines can reach, and the core asks nobody who they are", ln.Addr())
 	}
-	host, _, _ := net.SplitHostPort(a.Listen)
 	srv := httpServer(nil)
 	var once sync.Once
 	stopped := make(chan error, 1)
@@ -151,7 +155,7 @@ func main() {
 			}()
 		})
 	}
-	core := server.New(store, host, a.State, exit)
+	core := server.New(store, host, a.State, id, exit)
 	srv.Handler = core
 	// Shutdown waits for every connection with a request, and an event stream never ends by itself
 	srv.RegisterOnShutdown(core.CloseEvents)
@@ -165,16 +169,41 @@ func main() {
 	log.Print("pinboard: exiting on request")
 }
 
-// exitWait is how long requests in flight get to finish after POST /api/exit. It is less than the 5 seconds a core
+// exitWait is how long requests in flight get to finish after POST /api/exit. It is less than the lockRetry a core
 // that starts waits for the lock.
 const exitWait = 3 * time.Second
 
+const (
+	// lockRetry is how long a core that starts tries a lock that is taken
+	lockRetry = 5 * time.Second
+	// portRetry is how long it tries a port that is taken
+	portRetry = 5 * time.Second
+	// probeWait is what a holder of the port that says nothing costs a probe
+	probeWait = 2 * time.Second
+)
+
 // coreFile is core.json in the state directory: where the core that serves the directory listens, or the last one
-// did. The core writes it and never removes it.
+// did. The core writes it and never removes it. ID is the random ID of that core, which its health repeats.
 type coreFile struct {
 	URL     string `json:"url"`
 	PID     int    `json:"pid"`
 	Version string `json:"version"`
+	ID      string `json:"id"`
+}
+
+// reachable is addr as this machine connects to it: for a wildcard address the loopback address, since Windows
+// connects to no wildcard address. host is the host of --listen, which names the family: Go listens on both for
+// either wildcard and reports [::].
+func reachable(host string, addr net.Addr) string {
+	tcp, ok := addr.(*net.TCPAddr)
+	if !ok || !tcp.IP.IsUnspecified() {
+		return addr.String()
+	}
+	loop := "127.0.0.1"
+	if ip := net.ParseIP(host); ip != nil && ip.To4() == nil {
+		loop = "::1"
+	}
+	return net.JoinHostPort(loop, strconv.Itoa(tcp.Port))
 }
 
 func readCoreFile(state string) (c coreFile, ok bool) {
@@ -188,14 +217,24 @@ func writeCoreFile(state string, c coreFile) error {
 	if err := os.WriteFile(path+".new", append(data, '\n'), 0o600); err != nil {
 		return err
 	}
-	return os.Rename(path+".new", path)
+	// Windows refuses the rename while another program has either file open (a reader of core.json, a scanner)
+	err := os.Rename(path+".new", path)
+	for range 10 {
+		if err == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+		err = os.Rename(path+".new", path)
+	}
+	return err
 }
 
-// probe is the client that asks a core of a core.json: 2 seconds for a holder of the port that says nothing
-var probe = http.Client{Timeout: 2 * time.Second}
+// probe is the client that asks a core of a core.json
+var probe = http.Client{Timeout: probeWait}
 
-// liveCore is the core that serves state by core.json, with the version it reports. A file without a core behind
-// it, another program on the port and a core of another directory all give ok false.
+// liveCore is the core that serves state by core.json, with the version it reports: the one whose health has the ID
+// of the file. A file without a core behind it, a file without an ID, another program on the port and another core
+// there all give ok false.
 func liveCore(state string) (c coreFile, ok bool) {
 	if c, ok = readCoreFile(state); !ok {
 		return c, false
@@ -205,12 +244,12 @@ func liveCore(state string) (c coreFile, ok bool) {
 		return c, false
 	}
 	defer res.Body.Close()
-	var health struct{ Name, Version, State string }
+	var health struct{ Name, Version, ID string }
 	if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&health) != nil {
 		return c, false
 	}
 	c.Version = health.Version
-	return c, health.Name == "pinboard" && health.State == state
+	return c, health.Name == "pinboard" && c.ID != "" && health.ID == c.ID
 }
 
 // lockWait takes the lock of the state directory, which the process then holds until it ends: one core serves a
@@ -245,20 +284,25 @@ func listen(addr, state string) (net.Listener, error) {
 			}
 		}
 	}
-	return listenRetry(addr, 5*time.Second)
+	return listenRetry(addr, portRetry)
 }
 
-// stop asks the core that serves state to exit, whatever its version, and says what it stopped.
+// stop asks the core that serves state to exit, whatever its version, and says what it stopped. The exit names the
+// ID of the core, so a core that took the port since the probe stays.
 func stop(state string) (string, error) {
 	c, ok := liveCore(state)
 	if !ok {
 		return "", fmt.Errorf("no core serves %s", state)
 	}
-	res, err := probe.Post(c.URL+"/api/exit", "application/json", nil)
+	body, _ := json.Marshal(map[string]string{"id": c.ID})
+	res, err := probe.Post(c.URL+"/api/exit", "application/json", bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}
 	res.Body.Close()
+	if res.StatusCode == http.StatusConflict {
+		return "", fmt.Errorf("no core serves %s", state)
+	}
 	if res.StatusCode != http.StatusAccepted {
 		return "", fmt.Errorf("the core at %s refused to exit: %s", c.URL, res.Status)
 	}

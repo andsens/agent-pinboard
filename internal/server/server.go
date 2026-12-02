@@ -32,17 +32,19 @@ type Server struct {
 	mux    *http.ServeMux
 	host   string
 	state  string
+	id     string
 	exit   func()
 }
 
 // New wires a store to the HTTP handlers. host is the host the core listens on, a name requests may carry as Host.
-// state is the state directory of the store as an absolute path. exit starts the shutdown of the core and returns at
-// once.
-func New(store *pinboard.Store, host, state string, exit func()) *Server {
-	s := &Server{store: store, events: newHub(), mux: http.NewServeMux(), host: strings.ToLower(host), state: state, exit: exit}
+// state is the state directory of the store as an absolute path. id is the random ID of this core, which core.json
+// names too. exit starts the shutdown of the core and returns at once.
+func New(store *pinboard.Store, host, state, id string, exit func()) *Server {
+	s := &Server{store: store, events: newHub(), mux: http.NewServeMux(), host: strings.ToLower(host), state: state, id: id, exit: exit}
 	store.OnChange = s.events.changed
 	m := s.mux
-	// For probes: says which program holds the port, in which version and on which state; touches no board
+	// For probes: says which program holds the port, in which version, on which state and which core it is; touches
+	// no board
 	m.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, s.health()) })
 	m.HandleFunc("POST /api/exit", s.exitCore)
 	m.HandleFunc("GET /api/boards", s.listBoards)
@@ -74,12 +76,13 @@ type health struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
 	State   string `json:"state"`
+	ID      string `json:"id"`
 }
 
-func (s *Server) health() health { return health{"pinboard", BuildVersion(), s.state} }
+func (s *Server) health() health { return health{"pinboard", BuildVersion(), s.state, s.id} }
 
-// exitCore ends the core for a caller on this machine. A body names the version the caller saw, so a core that
-// replaced that one in the meantime stays; no body ends any version.
+// exitCore ends the core for a caller on this machine. A body names the version or the ID the caller saw, or both,
+// so a core that replaced that one in the meantime stays; no body ends any core.
 func (s *Server) exitCore(w http.ResponseWriter, r *http.Request) {
 	if remote, err := netip.ParseAddrPort(r.RemoteAddr); err != nil || !remote.Addr().Unmap().IsLoopback() {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "exit is for callers on this machine"})
@@ -93,6 +96,7 @@ func (s *Server) exitCore(w http.ResponseWriter, r *http.Request) {
 	if len(bytes.TrimSpace(data)) > 0 {
 		var body struct {
 			Version string `json:"version"`
+			ID      string `json:"id"`
 		}
 		d := json.NewDecoder(bytes.NewReader(data))
 		d.DisallowUnknownFields()
@@ -100,7 +104,7 @@ func (s *Server) exitCore(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "body: " + err.Error()})
 			return
 		}
-		if body.Version != BuildVersion() {
+		if body.Version == "" && body.ID == "" || body.Version != "" && body.Version != BuildVersion() || body.ID != "" && body.ID != s.id {
 			writeJSON(w, http.StatusConflict, s.health())
 			return
 		}

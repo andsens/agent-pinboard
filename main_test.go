@@ -545,29 +545,189 @@ func TestStopEndsADetachedCore(t *testing.T) {
 	}
 }
 
-// What core.json names is asked to exit only when it is the core of that directory.
+// What core.json names is asked to exit only when it is the core that wrote the file: its health has the ID of the
+// file, whatever state it reports.
 func TestStopLeavesOtherHoldersOfThePort(t *testing.T) {
-	for _, name := range []string{"other", "pinboard"} {
+	for _, c := range []struct{ what, name, fileID, healthID string }{
+		{"another program", "other", "one", "one"},
+		{"a core with another ID", "pinboard", "one", "two"},
+		{"a core.json without an ID", "pinboard", "", ""},
+	} {
 		state := t.TempDir()
 		asked := make(chan string, 4)
-		// another program, and a pinboard that serves another directory
 		other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path != "/api/health" {
 				asked <- r.Method + " " + r.URL.Path
 			}
-			json.NewEncoder(w).Encode(map[string]string{"name": name, "version": "1.0.0", "state": state + "-other"})
+			json.NewEncoder(w).Encode(map[string]string{"name": c.name, "version": "1.0.0", "state": state, "id": c.healthID})
 		}))
 		defer other.Close()
-		if err := writeCoreFile(state, coreFile{other.URL, 1, "1.0.0"}); err != nil {
+		if err := writeCoreFile(state, coreFile{other.URL, 1, "1.0.0", c.fileID}); err != nil {
 			t.Fatal(err)
 		}
 		if code, out := runCore(t, "stop", "--state", state); code != 1 || out != "pinboard: no core serves "+state+"\n" {
-			t.Errorf("stop with %q on the port: exit code %d, %q", name, code, out)
+			t.Errorf("stop with %s on the port: exit code %d, %q", c.what, code, out)
 		}
 		select {
 		case req := <-asked:
-			t.Errorf("stop with %q on the port sent it %s", name, req)
+			t.Errorf("stop with %s on the port sent it %s", c.what, req)
 		default:
 		}
+	}
+}
+
+// The port of a stale core.json belongs to the core of another directory now: that core is not the core of this
+// directory and stays.
+func TestStopLeavesTheCoreOfAnotherState(t *testing.T) {
+	other := startCore(t, "127.0.0.1:0", t.TempDir())
+	url := other.url(t)
+	state := t.TempDir()
+	if err := writeCoreFile(state, coreFile{url, 1, server.BuildVersion(), "stale"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := liveCore(state); ok {
+		t.Errorf("the core of another directory at %s counts as the core of %s", url, state)
+	}
+	if code, out := runCore(t, "stop", "--state", state); code != 1 || out != "pinboard: no core serves "+state+"\n" {
+		t.Errorf("stop: exit code %d, %q", code, out)
+	}
+	if code, out := post(t, url+"/api/exit", `{"id":"stale"}`); code != 409 {
+		t.Errorf("exit with the ID of another core: %d %s, want 409", code, out)
+	}
+	select {
+	case err := <-other.exited:
+		t.Fatalf("the core of the other directory ended (%v)", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+// stop names the ID it probed, so a core that took the port after the probe stays.
+func TestStopNamesTheIDOfTheCore(t *testing.T) {
+	state := t.TempDir()
+	bodies := make(chan string, 1)
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/exit" {
+			b, _ := io.ReadAll(r.Body)
+			bodies <- string(b)
+			w.WriteHeader(http.StatusConflict)
+		}
+		json.NewEncoder(w).Encode(map[string]string{"name": "pinboard", "version": "1.0.0", "id": "one"})
+	}))
+	defer core.Close()
+	if err := writeCoreFile(state, coreFile{core.URL, 1, "1.0.0", "one"}); err != nil {
+		t.Fatal(err)
+	}
+	// 409: the core on the port is another one by now
+	if code, out := runCore(t, "stop", "--state", state); code != 1 || out != "pinboard: no core serves "+state+"\n" {
+		t.Errorf("stop: exit code %d, %q", code, out)
+	}
+	select {
+	case body := <-bodies:
+		if body != `{"id":"one"}` {
+			t.Errorf("stop posted %q, want the ID of core.json", body)
+		}
+	default:
+		t.Error("stop posted no exit")
+	}
+}
+
+func getHealth(t *testing.T, url string) (h struct{ Name, Version, State, ID string }) {
+	t.Helper()
+	res, err := http.Get(url + "/api/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if err := json.NewDecoder(res.Body).Decode(&h); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+// core.json and health name the same ID, and each core has its own.
+func TestCoreFileAndHealthShareAnID(t *testing.T) {
+	state := t.TempDir()
+	core := startCore(t, "127.0.0.1:0", state)
+	first := getHealth(t, core.url(t)).ID
+	if got := readCore(t, state).ID; got == "" || got != first {
+		t.Errorf("core.json has the ID %q, health %q, want one ID in both", got, first)
+	}
+	core.kill()
+	core = startCore(t, "127.0.0.1:0", state)
+	second := getHealth(t, core.url(t)).ID
+	if got := readCore(t, state).ID; got != second || second == first {
+		t.Errorf("the next core: core.json has the ID %q, health %q, the core before had %q", got, second, first)
+	}
+}
+
+// The core of a directory is recognised under every spelling of the directory, by a second serve and by stop.
+func TestStateSpelledAnotherWay(t *testing.T) {
+	state := t.TempDir()
+	core := startCore(t, "127.0.0.1:0", state)
+	url := core.url(t)
+	sep := string(filepath.Separator)
+	spellings := []string{state + sep + "." + sep, filepath.Join(state, "..", filepath.Base(state)) + sep}
+	if link := filepath.Join(t.TempDir(), "link"); os.Symlink(state, link) == nil {
+		spellings = append(spellings, link)
+	}
+	for _, spelled := range spellings {
+		started := time.Now()
+		code, out := runCore(t, "serve", "--listen", "127.0.0.1:0", "--state", spelled)
+		if code != 1 || !strings.Contains(out, " is served by the core at "+url+" ") {
+			t.Errorf("serve --state %s: exit code %d, %q, want 1 and the core at %s", spelled, code, out, url)
+		}
+		if d := time.Since(started); d > 3*time.Second {
+			t.Errorf("serve --state %s took %s to find the core", spelled, d)
+		}
+	}
+	for _, spelled := range spellings {
+		if code, out := runCore(t, "stop", "--state", spelled); code != 0 || !strings.Contains(out, " at "+url+" exits ") {
+			t.Fatalf("stop --state %s: exit code %d, %q", spelled, code, out)
+		}
+		core.exits(t, 5*time.Second)
+		core = startCore(t, "127.0.0.1:0", state)
+		url = core.url(t)
+	}
+}
+
+// A core on a wildcard address writes a loopback URL of the same family, which stop reaches on every system.
+func TestWildcardListenWritesALoopbackURL(t *testing.T) {
+	for listen, host := range map[string]string{"0.0.0.0:0": "127.0.0.1", "[::]:0": "[::1]"} {
+		if ln, err := net.Listen("tcp", host+":0"); err != nil {
+			t.Logf("%s: no such address here: %v", host, err)
+			continue
+		} else {
+			ln.Close()
+		}
+		state := t.TempDir()
+		core := startCore(t, listen, state)
+		_, port, _ := net.SplitHostPort(strings.TrimPrefix(core.url(t), "http://"))
+		want := "http://" + host + ":" + port
+		if got := readCore(t, state).URL; got != want {
+			t.Errorf("--listen %s: core.json names %s, want %s", listen, got, want)
+		}
+		if code, out := runCore(t, "stop", "--state", state); code != 0 || !strings.Contains(out, " at "+want+" exits ") {
+			t.Errorf("--listen %s: stop: exit code %d, %q", listen, code, out)
+		}
+		core.exits(t, 5*time.Second)
+	}
+}
+
+// A program that only has the lock file open holds no lock.
+func TestOpenLockFileIsNoLock(t *testing.T) {
+	state := t.TempDir()
+	f, err := os.OpenFile(filepath.Join(state, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	core := startCore(t, "127.0.0.1:0", state)
+	select {
+	case line := <-core.line:
+		if !strings.HasPrefix(line, "listening ") {
+			t.Errorf("the core printed %q, stderr %q, want it to listen", line, core.stderr.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the core printed no listening line")
 	}
 }

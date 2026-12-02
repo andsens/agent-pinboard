@@ -24,7 +24,7 @@ func start(t *testing.T) (*httptest.Server, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(New(store, "core.example", dir, func() {}))
+	ts := httptest.NewServer(New(store, "core.example", dir, "core-id", func() {}))
 	t.Cleanup(ts.Close)
 	return ts, dir
 }
@@ -213,7 +213,7 @@ func TestInstructionsNameNoAddress(t *testing.T) {
 func TestHealth(t *testing.T) {
 	ts, dir := start(t)
 	state, _ := json.Marshal(dir)
-	want := `{"name":"pinboard","version":"` + BuildVersion() + `","state":` + string(state) + "}\n"
+	want := `{"name":"pinboard","version":"` + BuildVersion() + `","state":` + string(state) + `,"id":"core-id"}` + "\n"
 	if code, out := do(t, "GET", ts.URL+"/api/health", "", ""); code != 200 || out != want {
 		t.Errorf("GET /api/health: %d %q, want 200 %q", code, out, want)
 	}
@@ -225,7 +225,7 @@ func TestExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	exits := 0
-	srv := New(store, "", "/state", func() { exits++ })
+	srv := New(store, "", "/state", "core-id", func() { exits++ })
 	post := func(remote, origin, body string) (int, string) {
 		req := httptest.NewRequest("POST", "http://127.0.0.1/api/exit", strings.NewReader(body))
 		req.RemoteAddr = remote
@@ -236,7 +236,7 @@ func TestExit(t *testing.T) {
 		srv.ServeHTTP(rec, req)
 		return rec.Code, rec.Body.String()
 	}
-	health := `{"name":"pinboard","version":"` + BuildVersion() + `","state":"/state"}` + "\n"
+	health := `{"name":"pinboard","version":"` + BuildVersion() + `","state":"/state","id":"core-id"}` + "\n"
 	for _, c := range []struct {
 		name, remote, origin, body string
 		code                       int
@@ -244,12 +244,17 @@ func TestExit(t *testing.T) {
 		exits                      int
 	}{
 		{"another version", "127.0.0.1:1", "", `{"version":"` + BuildVersion() + `-older"}`, 409, health, 0},
-		{"a body without a version", "127.0.0.1:1", "", `{}`, 409, health, 0},
+		{"a body without a version or an ID", "127.0.0.1:1", "", `{}`, 409, health, 0},
+		{"another ID", "127.0.0.1:1", "", `{"id":"other-id"}`, 409, health, 0},
+		{"the version of the core with another ID", "127.0.0.1:1", "", `{"version":"` + BuildVersion() + `","id":"other-id"}`, 409, health, 0},
+		{"the ID of the core with another version", "127.0.0.1:1", "", `{"version":"` + BuildVersion() + `-older","id":"core-id"}`, 409, health, 0},
 		{"a body that is no JSON", "127.0.0.1:1", "", `now`, 400, "", 0},
 		{"a page elsewhere", "127.0.0.1:1", "http://evil.example", "", 403, "", 0},
 		{"another machine", "192.0.2.7:1", "", "", 403, "", 0},
 		{"another machine by IPv6", "[2001:db8::7]:1", "", "", 403, "", 0},
 		{"the version of the core", "127.0.0.1:1", "", `{"version":"` + BuildVersion() + `"}`, 202, health, 1},
+		{"the ID of the core", "127.0.0.1:1", "", `{"id":"core-id"}`, 202, health, 1},
+		{"the version and the ID of the core", "127.0.0.1:1", "", `{"version":"` + BuildVersion() + `","id":"core-id"}`, 202, health, 1},
 		{"no body", "[::1]:1", "", "", 202, health, 1},
 		{"no body over mapped IPv4", "[::ffff:127.0.0.1]:1", "", "", 202, health, 1},
 	} {
@@ -266,7 +271,7 @@ func TestCloseEventsEndsTheStreams(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := New(store, "", "", func() {})
+	srv := New(store, "", "", "", func() {})
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 	for _, when := range []string{"open", "opened afterwards"} {
