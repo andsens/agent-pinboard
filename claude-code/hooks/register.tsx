@@ -2,17 +2,17 @@ import { atom, read, update } from 'claude-code'
 import type { ElementTable, EngineInterface, PluginOptions, Register } from 'claude-code'
 
 import type { Action, Answer, Board, BoardData, BoardView, Draft, Folds, Link, Pin } from '../types'
-import { cacheHome, downloadCore, platform, releaseTag, releasesUrl } from './core'
+import { ask, cacheHome, coreUrl, downloadCore, oldCoreRuns, older, platform, probe, releaseTag, releasesUrl, stateHome } from './core'
+import type { Core } from './core'
 
 // Delivery waits this long after the last answer change (docs/contracts.md section 7).
 const QUIET_MS = 3000
 const RETRY_MS = 30000
-// A core that doesn't answer for this many polls in a row is started again, at most once per RETRY_MS.
+// A core that doesn't answer for this many polls in a row is looked for again, and started at most once per RETRY_MS.
 const DOWN_POLLS = 5
 // A pin that left the board stays drawn until the pane has had no press, typing, focus change or scroll for this long
 // (docs/contracts.md section 6).
 const LINGER_MS = 2000
-const DEFAULT_PORT = 48790
 const PLUGIN = 'pinboard'
 // The board is named after the session title (docs/contracts.md section 7), read this often; failed name writes
 // wait from NAME_BACKOFF_MIN_MS, doubling up to NAME_BACKOFF_MAX_MS, as the Paseo bridge does.
@@ -46,7 +46,15 @@ type McpContent = { type: string; text?: string }
 
 // Module state: starts over on a reload, which is fine, since everything is read again from the core.
 const live = {
-  core: 'http://127.0.0.1:48790',
+  // The base URL of the core in use, empty while there is none, the version of its build, and the state directory
+  // this plugin keeps its core in (ensure).
+  core: '',
+  version: '',
+  state: '',
+  // The tools below are those of the core in use; a core of another version has them registered again.
+  registered: false,
+  // The core on the old shared port was pointed out, or a start found none to point out.
+  oldCoreChecked: false,
   // The setting Binary; empty to find the core (resolveCore)
   binary: '',
   // The core of the release once found or downloaded, while it is (resolveCore)
@@ -135,22 +143,8 @@ async function nameBoard($: EngineInterface, row: BoardRow, now: number) {
   }
 }
 
-// Port 0, a free port on every start in the Paseo bridge, is no port here: sessions find the core they share by its
-// port, so a core on a port of its own choosing would be started again and again.
-const validPort = (port: unknown): port is number =>
-  typeof port === 'number' && Number.isInteger(port) && port > 0 && port < 65536
-
 function configure(options: PluginOptions) {
-  live.core = `http://127.0.0.1:${validPort(options.port) ? options.port : DEFAULT_PORT}`
   if (typeof options.binary === 'string' && options.binary !== '') live.binary = options.binary
-}
-
-async function coreUp($: EngineInterface): Promise<boolean> {
-  try {
-    return (await $.http.fetch(`${live.core}/api/boards`)).ok
-  } catch {
-    return false
-  }
 }
 
 // The core to start: the setting Binary when set (the Nix package sets it to its own core); in a copy from a release
@@ -179,30 +173,89 @@ async function resolveCore($: EngineInterface): Promise<string | undefined> {
   return live.download
 }
 
-// Starts `pinboard serve --detach`: the core detaches itself (a session of its own; on Windows, no console)
-// and outlives Claude Code, with its output in core.log in its state directory, and the call returns once it listens.
-async function startCore($: EngineInterface): Promise<boolean> {
-  live.startedAt = await $.clock.now()
-  const listen = live.core.replace(/^http:\/\//, '')
-  const binary = await resolveCore($)
-  if (binary === undefined) return false
-  const argv = [binary, 'serve', '--listen', listen, '--detach']
+// The version of the core this plugin would start, for the comparison with the one that runs: the tag of the release
+// when the core comes from it, else what the binary says of itself. Undefined for a binary from before `--version`.
+async function wantedVersion($: EngineInterface): Promise<string | undefined> {
+  const tag = live.binary === '' ? await releaseTag($) : null
+  if (tag !== null) return tag
   try {
-    const res = await $.process.run(argv)
-    if (res.exitCode !== 0) {
-      $.ui.toast(`Pinboard: could not start ${binary}: ${(res.stderr || res.stdout).trim().slice(-300)}`)
-      return false
-    }
+    const res = await $.process.run([live.binary || 'pinboard', '--version'])
+    return res.exitCode === 0 ? res.stdout : undefined
+  } catch {
+    return undefined
+  }
+}
+
+const liveCore = async ($: EngineInterface): Promise<Core | undefined> => {
+  const url = await coreUrl($, live.state)
+  return url === undefined ? undefined : probe($, url, live.state)
+}
+
+// Starts `pinboard serve --detach` on a free port: the core detaches itself (a session of its own; on Windows, no
+// console) and outlives Claude Code, with its output in core.log in its state directory, and the call returns once
+// it listens. Whatever the start says, the probe decides: one that lost the state directory to the start of another
+// session fails, and finds the core of that session.
+async function startCore($: EngineInterface): Promise<Core | undefined> {
+  const binary = await resolveCore($)
+  if (binary === undefined) return undefined
+  let failure = ''
+  try {
+    const res = await $.process.run([binary, 'serve', '--listen', '127.0.0.1:0', '--state', live.state, '--detach'])
+    if (res.exitCode !== 0) failure = (res.stderr || res.stdout).trim().slice(-300)
   } catch (err) {
-    $.ui.toast(`Pinboard: could not start ${binary}: ${String(err).slice(0, 200)}`)
-    return false
+    failure = String(err).slice(0, 200)
   }
-  for (let i = 0; i < 8; i++) {
-    if (await coreUp($)) return true
-    await $.clock.sleep(250)
+  const core = await liveCore($)
+  if (core === undefined) {
+    $.ui.toast(`Pinboard: could not start ${binary}: ${failure || `no core answers for ${live.state}; see core.log there`}`)
   }
-  $.ui.toast(`Pinboard: ${binary} listens but ${live.core} doesn't answer; see core.log in its state directory`)
-  return false
+  return core
+}
+
+// One release only: a detached core from before each host had a core of its own may still run on the old port,
+// and nothing but the user can stop it.
+async function pointOutOldCore($: EngineInterface, sysname: string) {
+  if (live.oldCoreChecked) return
+  live.oldCoreChecked = true
+  if (!(await oldCoreRuns($))) return
+  const stop = sysname === 'Windows_NT' ? 'taskkill /IM pinboard.exe /F' : 'pkill -x pinboard'
+  $.ui.toast(
+    `Pinboard: a core of an earlier version still runs on port 48790, with the boards of earlier sessions. Claude Code has a core of its own now; stop the old one with: ${stop}`,
+  )
+}
+
+// Finds the core of this plugin and makes it the one in use: the live core its state directory names; the core of
+// this plugin in its place when that one is older; a new one when none runs. A replace and a start happen at most
+// once per RETRY_MS. False while there is no core.
+async function ensure($: EngineInterface): Promise<boolean> {
+  const { sysname } = await $.session.machine()
+  live.state ||= await stateHome($, sysname)
+  const now = await $.clock.now()
+  const mayStart = now - live.startedAt >= RETRY_MS
+  let core = await liveCore($)
+  if (core && mayStart && older(core.version, await wantedVersion($)) === true) {
+    // The core exits only while it still is the version probed. Whatever it answers, the start follows: it waits for
+    // the state directory, or fails beside a core that stayed, which is then used.
+    await ask($, `${core.url}/api/exit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: core.version }),
+    })
+    core = undefined
+  }
+  if (core === undefined) {
+    if (!mayStart) return false
+    live.startedAt = now
+    if ((await coreUrl($, live.state)) === undefined) await pointOutOldCore($, sysname)
+    core = await startCore($)
+    if (core === undefined) return false
+  }
+  if (core.version !== live.version) live.registered = false
+  live.core = core.url
+  live.version = core.version
+  // For scripts of the session: commands started from here on see it. A managed session may refuse the write.
+  await $.env.set('PINBOARD_URL', core.url).catch(() => {})
+  return true
 }
 
 async function mcp($: EngineInterface, method: string, params: Record<string, unknown>) {
@@ -236,6 +289,7 @@ async function registerTools($: EngineInterface) {
     const props = (tool.inputSchema?.properties ?? {}) as Record<string, unknown>
     live.tools.set(tool.name, new Set(Object.keys(props)))
   }
+  live.registered = true
 }
 
 async function callTool($: EngineInterface, name: string, args: Record<string, unknown>) {
@@ -265,21 +319,21 @@ async function poll($: EngineInterface) {
     }
     let res
     try {
-      res = await $.http.fetch(`${live.core}/api/boards`)
+      if (live.core !== '') res = await $.http.fetch(`${live.core}/api/boards`)
     } catch {
       res = undefined
     }
     if (!res?.ok) {
       live.downPolls += 1
-      if (live.downPolls >= DOWN_POLLS && now - live.startedAt >= RETRY_MS) {
+      if (live.downPolls >= DOWN_POLLS) {
         live.downPolls = 0
-        await startCore($)
+        await ensure($)
       }
       return
     }
     live.downPolls = 0
     if (live.unflush && now >= live.retryAt) await unflush($)
-    if (live.tools.size === 0) await registerTools($)
+    if (!live.registered) await registerTools($)
 
     const rows = (JSON.parse(res.text) as { boards: BoardRow[] }).boards
     const row = rows.find(b => b.owner === live.sessionId)
@@ -938,19 +992,29 @@ function boardPane($: EngineInterface, c: Ctx, data: Board, error: string, place
   )
 }
 
+// Inside a Paseo agent that has a board from the Paseo plugin, which says so with PINBOARD_URL, this plugin does
+// nothing: no core, tools, poll, command or prompt section. A PINBOARD_URL that names the core of this plugin is its
+// own, from before a reload.
+async function standsDown($: EngineInterface): Promise<boolean> {
+  const url = await $.env.get('PINBOARD_URL')
+  if (!(await $.env.get('PASEO_AGENT_ID')) || !url) return false
+  try {
+    return url !== (await coreUrl($, await stateHome($, (await $.session.machine()).sysname)))
+  } catch {
+    return true
+  }
+}
+
 export const register: Register = (on, options) => {
   configure(options)
 
   on('session.start', async ($, e, next) => {
-    if (options.port !== undefined && !validPort(options.port)) {
-      $.ui.toast(`Pinboard: the setting Port takes a port from 1 to 65535; the core is on ${DEFAULT_PORT}`)
-    }
-    if ((await coreUp($)) || (await startCore($))) {
-      try {
-        await registerTools($)
-      } catch {
-        // poll registers them once the core answers MCP.
-      }
+    if (await standsDown($)) return next(e)
+    // Without a core, or with one that doesn't answer MCP yet, poll looks again and registers the tools then.
+    try {
+      if (await ensure($)) await registerTools($).catch(() => {})
+    } catch (err) {
+      $.ui.toast(`Pinboard: no core: ${String(err).slice(0, 200)}`)
     }
     $.clock.every(1000, () => poll($))
     // Not /pinboard: that is the plugin's skill, /pinboard:pinboard, and the engine refuses a command of the

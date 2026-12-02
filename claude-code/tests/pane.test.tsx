@@ -3,6 +3,8 @@ import type { TestBody } from 'claude-code/testing'
 
 const NOW = Date.parse('2026-12-02T12:00:00Z')
 const T = '2026-12-02T11:55:00Z'
+const STATE = '/state/pinboard/claude-code'
+const CORE = 'http://127.0.0.1:41001'
 
 const BOARD = {
   id: 'b-test01',
@@ -89,6 +91,14 @@ async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], pi
     },
   }
   const reply = (status: number, text = '') => ({ value: { status, ok: status < 300, headers: {}, text } })
+  // The core.json of the state directory names the core, which is live.
+  mock.env(on, { XDG_STATE_HOME: '/state' })
+  on('env.set', () => ({ value: {} }))
+  on('session.machine', () => ({
+    value: { sysname: 'Linux', release: '6.18.0', machine: 'x86_64', packageManagers: [], runtimes: [] },
+  }))
+  on('fs.read', (_, e) => ({ value: JSON.stringify(e.path === `${STATE}/core.json` ? { url: CORE, pid: 1, version: '0.3.0' } : { name: 'pinboard' }) }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '0.3.0\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   on('session.id', () => ({ value: 's1' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: { command: 'pinboard-pane' } }))
@@ -101,7 +111,8 @@ async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], pi
   })
   on('http.fetch', (_, e) => {
     const method = e.init?.method ?? 'GET'
-    const url = e.url.replace('http://127.0.0.1:48790', '')
+    const url = e.url.replace(CORE, '')
+    if (url === '/api/health') return reply(200, JSON.stringify({ name: 'pinboard', version: '0.3.0', state: STATE }))
     reqs.push({ url, method, body: typeof e.init?.body === 'string' ? e.init.body : undefined })
     if (url.startsWith('/mcp')) return reply(200, JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [] } }))
     if (url === '/api/boards') {

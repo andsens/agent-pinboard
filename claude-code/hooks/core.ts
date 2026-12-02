@@ -179,3 +179,137 @@ async function removeTree($: EngineInterface, path: string, sep: string): Promis
     // gone already, or left for the next download to ignore
   }
 }
+
+// Whether a running core is older than the one this plugin would start.
+
+// Semantic Versioning 2.0.0 with an optional leading v: major, minor, patch, the pre-release, then ignored build metadata.
+const ID = '(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)'
+const SEMVER = new RegExp(
+  `^v?(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-(${ID}(?:\\.${ID})*))?(?:\\+[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*)?$`,
+)
+
+const text = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+// Numbers without leading zeros, as digits: the longer one is larger, so a timestamp needs no arithmetic.
+const numeric = (a: string, b: string) => a.length - b.length || text(a, b)
+
+/** The order of two parsed versions by semver precedence: negative, zero or positive. */
+function precedence(a: RegExpExecArray, b: RegExpExecArray): number {
+  for (const i of [1, 2, 3]) {
+    const order = numeric(a[i]!, b[i]!)
+    if (order !== 0) return order
+  }
+  // a release is above its pre-releases
+  if (a[4] === undefined || b[4] === undefined) return Number(a[4] === undefined) - Number(b[4] === undefined)
+  const x = a[4].split('.')
+  const y = b[4].split('.')
+  for (let i = 0; i < x.length && i < y.length; i++) {
+    const digits = [/^\d+$/.test(x[i]!), /^\d+$/.test(y[i]!)]
+    // a numeric identifier is below an alphanumeric one
+    const order =
+      digits[0] && digits[1] ? numeric(x[i]!, y[i]!) : digits[0] !== digits[1] ? (digits[0] ? -1 : 1) : text(x[i]!, y[i]!)
+    if (order !== 0) return order
+  }
+  return x.length - y.length
+}
+
+/**
+ * Whether the version of a running core is strictly below the wanted one, by semver precedence: a leading `v` and
+ * `+metadata` don't count, a Go pseudo-version lies below its release, and the `0.0.0-<date>-<rev>` of a Nix build
+ * lies below every release. Undefined when it can't be told, as either side is missing or no semver; the caller then
+ * uses the core as it is.
+ */
+export function older(running: string | null | undefined, wanted: string | null | undefined): boolean | undefined {
+  const a = SEMVER.exec(running?.trim() ?? '')
+  const b = SEMVER.exec(wanted?.trim() ?? '')
+  return a && b ? precedence(a, b) < 0 : undefined
+}
+
+/**
+ * The state directory of the core this plugin starts: `claude-code` in the state directory of pinboard, which
+ * stateDir in main.go finds the same way from the same variables. `sysname` is the word of uname. The path is clean,
+ * so the core reports it unchanged as the `state` of its health.
+ */
+export async function stateHome($: EngineInterface, sysname: string): Promise<string> {
+  if (sysname === 'Windows_NT') {
+    const local = await $.env.get('LOCALAPPDATA')
+    if (!local) throw new Error('LOCALAPPDATA is not set')
+    return `${local.replace(/[\\/]+$/, '')}\\pinboard\\claude-code`.replace(/\//g, '\\')
+  }
+  const home = await $.env.get('HOME')
+  const xdg = sysname === 'Darwin' ? undefined : await $.env.get('XDG_STATE_HOME')
+  if (!xdg && !home) throw new Error('HOME is not set')
+  const base = xdg || `${home}/${sysname === 'Darwin' ? 'Library/Application Support' : '.local/state'}`
+  return `${base}/pinboard/claude-code`.replace(/\/+/g, '/')
+}
+
+/** How long a core has to answer a probe: `$.http.fetch` itself waits 30 s on a program that accepts and stays silent. */
+export const PROBE_MS = 2000
+
+/** A request with `PROBE_MS` to answer in; undefined when nothing listens or the answer takes longer. */
+export async function ask(
+  $: EngineInterface,
+  url: string,
+  init?: Parameters<EngineInterface['http']['fetch']>[1],
+): Promise<{ status: number; text: string } | undefined> {
+  const stop = new AbortController()
+  try {
+    return await Promise.race([
+      $.http.fetch(url, init),
+      $.clock.sleep(PROBE_MS, { signal: stop.signal }).then(() => undefined),
+    ])
+  } catch {
+    return undefined
+  } finally {
+    stop.abort()
+  }
+}
+
+const field = (value: unknown, key: string): unknown =>
+  typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined
+
+const json = (text: string): unknown => {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
+/** The URL in the `core.json` of a state directory, which each core writes once it listens; undefined without one. */
+export async function coreUrl($: EngineInterface, dir: string): Promise<string | undefined> {
+  try {
+    const url = field(json(await $.fs.read(`${dir}${dir.startsWith('/') ? '/' : '\\'}core.json`)), 'url')
+    return typeof url === 'string' ? url : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** A core that runs: its base URL, without a trailing slash, and the version of its build. */
+export type Core = { url: string; version: string }
+
+/**
+ * The core at `url` when it is live for the state directory `dir`: `GET /api/health` answers 200 within `PROBE_MS`
+ * with the name `pinboard` and `dir` as its state. A `core.json` outlives its core, so the port it names may be
+ * closed, or belong to another program or to the core of another state directory by now.
+ */
+export async function probe($: EngineInterface, url: string, dir: string): Promise<Core | undefined> {
+  const res = await ask($, `${url}/api/health`)
+  const health = res?.status === 200 ? json(res.text) : undefined
+  if (field(health, 'name') !== 'pinboard' || field(health, 'state') !== dir) return undefined
+  const version = field(health, 'version')
+  return { url, version: typeof version === 'string' ? version : '' }
+}
+
+/** Where every core listened before each host had a core of its own. */
+export const OLD_CORE = 'http://127.0.0.1:48790'
+
+/**
+ * Whether a core from before `core.json` still runs at `OLD_CORE`: its health is a bare 204 and it lists boards. Such
+ * a core holds the state directory of pinboard without a lock and has no exit request.
+ */
+export async function oldCoreRuns($: EngineInterface): Promise<boolean> {
+  if ((await ask($, `${OLD_CORE}/api/health`))?.status !== 204) return false
+  const res = await ask($, `${OLD_CORE}/api/boards`)
+  return res?.status === 200 && Array.isArray(field(json(res.text), 'boards'))
+}

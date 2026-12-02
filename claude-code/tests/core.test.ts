@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
+import { ask, coreUrl, oldCoreRuns, older, probe, stateHome } from '../hooks/core'
 
 // The core of a release, found and downloaded at session start, against a mocked engine: a release at a fake base
 // URL, a cache folder in memory and tar answered by the test. scripts/test-claude-download.sh runs the same path for real.
@@ -9,6 +10,8 @@ const ASSET = 'pinboard-linux-amd64.tar.gz'
 // The engine hands a fetched body over as the UTF-8 of the text a hook answers, so the fake archive is text.
 const ARCHIVE = 'a fake tar.gz'
 const CACHE = '/cache/pinboard/cores/v1.2.3/linux-amd64'
+const STATE = '/state/pinboard/claude-code'
+const CORE = 'http://127.0.0.1:41001'
 
 const sha256 = async (text: string) =>
   [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))]
@@ -17,11 +20,13 @@ const sha256 = async (text: string) =>
 
 type World = { version?: string; sums: string; files: Set<string>; runs: string[][]; fetched: string[]; toasts: string[] }
 
-// The engine beneath the plugin with no core on the port: the plugin finds its core and starts it.
+// The engine beneath the plugin with no core for its state directory: the plugin finds its binary and starts it.
 async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], world: World) {
   mock.clock(on, { now: Date.parse('2026-12-02T12:00:00Z') })
-  mock.env(on, { PINBOARD_RELEASES_URL: `${BASE}/`, XDG_CACHE_HOME: '/cache', HOME: '/home/u' })
+  mock.env(on, { PINBOARD_RELEASES_URL: `${BASE}/`, XDG_CACHE_HOME: '/cache', XDG_STATE_HOME: '/state', HOME: '/home/u' })
+  on('env.set', () => ({ value: {} }))
   const reply = (status: number, text = '') => ({ value: { status, ok: status < 300, headers: {}, text } })
+  const served = () => world.runs.some(argv => argv[1] === 'serve')
   on('session.id', () => ({ value: 's1' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: { command: 'pinboard-pane' } }))
@@ -34,9 +39,10 @@ async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], wo
     return { value: undefined }
   })
   on('http.fetch', (_, e) => {
-    // the core answers once a serve ran
-    if (e.url.startsWith('http://127.0.0.1:48790')) {
-      if (!world.runs.some(argv => argv[1] === 'serve')) return reply(502)
+    // the core answers once a serve ran; before, nothing listens and the engine rejects
+    if (e.url.startsWith(CORE) || e.url.startsWith('http://127.0.0.1:48790')) {
+      if (!e.url.startsWith(CORE) || !served()) throw new Error(`$.http.fetch(${e.url}) failed: ECONNREFUSED`)
+      if (e.url.endsWith('/api/health')) return reply(200, JSON.stringify({ name: 'pinboard', version: '1.2.3', state: STATE }))
       return reply(200, e.url.includes('/mcp') ? JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [] } }) : '{"boards":[]}')
     }
     world.fetched.push(e.url)
@@ -45,6 +51,7 @@ async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], wo
     return reply(404)
   })
   on('fs.read', (_, e) => {
+    if (e.path === `${STATE}/core.json` && served()) return { value: JSON.stringify({ url: CORE, pid: 1, version: '1.2.3' }) }
     if (e.path.endsWith('/.claude-plugin/plugin.json')) {
       return { value: JSON.stringify({ name: 'pinboard', ...(world.version ? { version: world.version } : {}) }) }
     }
@@ -92,7 +99,9 @@ test('a copy from a release downloads the core of its version, checks it and sta
     `${CACHE}/bin/pinboard`,
     'serve',
     '--listen',
-    '127.0.0.1:48790',
+    '127.0.0.1:0',
+    '--state',
+    STATE,
     '--detach',
   ])
 })
@@ -123,4 +132,171 @@ test('the setting Binary wins over the release', { options: { binary: '/opt/pinb
   await start($, on, w)
   expect(w.fetched).toEqual([])
   expect(w.runs.find(argv => argv[1] === 'serve')?.[0]).toBe('/opt/pinboard')
+})
+
+// The version order and the probe of a core URL, as plain functions over a fetch the test answers.
+
+// Ascending by semver precedence.
+const ASCENDING = [
+  '0.0.0-20261201120000-abc1234', // the Nix stamp, by date
+  '0.0.0-20261202120000-abc1234',
+  '0.0.0',
+  '0.2.1-alpha',
+  '0.2.1-alpha.1',
+  '0.2.1-alpha.beta', // a numeric identifier is below an alphanumeric one
+  '0.2.1-beta.2',
+  '0.2.1-beta.11', // numeric identifiers by value
+  '0.2.1-rc.1',
+  '0.2.1',
+  '0.2.2-0.20261202120000-abcdef123456', // a Go pseudo-version
+  '0.2.2',
+  '0.10.0',
+  '1.0.0',
+  '1.0.1-0.20261202120000-abcdef123456',
+]
+
+test('older orders releases, pre-releases, pseudo-versions and Nix stamps', () => {
+  for (let i = 0; i < ASCENDING.length; i++) {
+    for (let j = 0; j < ASCENDING.length; j++) {
+      expect(`${ASCENDING[i]} < ${ASCENDING[j]}: ${older(ASCENDING[i], ASCENDING[j])}`).toBe(
+        `${ASCENDING[i]} < ${ASCENDING[j]}: ${i < j}`,
+      )
+    }
+  }
+})
+
+test('older ignores build metadata, a leading v and space around', () => {
+  expect(older('0.2.2+dirty', '0.2.2')).toBe(false)
+  expect(older('0.2.2', '0.2.2+dirty')).toBe(false)
+  expect(older('0.2.1+dirty', 'v0.2.2')).toBe(true)
+  expect(older('0.2.2-0.20261202120000-abcdef123456+dirty', '0.2.2')).toBe(true)
+  expect(older('v0.2.2', '0.2.2')).toBe(false)
+  expect(older('v0.2.1', ' 0.2.2\n')).toBe(true)
+})
+
+test("older can't tell when a side is no version", () => {
+  const garbage = [undefined, null, '', ' ', 'v', '(devel)', 'latest', '1.2', '1.2.3.4', '01.2.3', '1.2.3-01', '1.2.3-', '1.2.3-a..b', '1.2.3+', '1.2.3 4']
+  for (const g of garbage) {
+    expect(`${g}: ${older(g, '0.2.2')}, ${older('0.2.2', g)}, ${older(g, g)}`).toBe(`${g}: undefined, undefined, undefined`)
+  }
+})
+
+// An engine of nothing but what the functions under test call.
+type Reply = { status: number; text: string } | Error | 'silence'
+type Parts = { env?: Record<string, string>; files?: Record<string, string>; fetch?: (url: string) => Reply }
+function engine(parts: Parts) {
+  const asked: string[] = []
+  const wakes: (() => void)[] = []
+  const $ = {
+    env: { get: async (name: string) => parts.env?.[name] },
+    fs: {
+      read: async (path: string) => {
+        const text = parts.files?.[path]
+        if (text === undefined) throw new Error(`ENOENT: ${path}`)
+        return text
+      },
+    },
+    http: {
+      fetch: async (url: string) => {
+        asked.push(url)
+        const reply = parts.fetch?.(url) ?? new Error('ECONNREFUSED')
+        if (reply === 'silence') return new Promise<never>(() => {})
+        if (reply instanceof Error) throw reply
+        return { ...reply, ok: reply.status >= 200 && reply.status < 300, headers: {} }
+      },
+    },
+    // a sleep ends when the test passes the time
+    clock: { sleep: (_ms: number) => new Promise<void>(resolve => wakes.push(resolve)) },
+  } as unknown as Parameters<typeof probe>[0]
+  return { $, asked, pass: () => wakes.forEach(wake => wake()) }
+}
+
+test('the state directory is claude-code in the state directory of pinboard, by the convention of the system', async () => {
+  // the table of TestStateDirByOS in main_test.go
+  const env = { LOCALAPPDATA: 'C:\\Users\\u\\AppData\\Local', HOME: '/home/u', XDG_STATE_HOME: '/xdg' }
+  const home = { HOME: '/home/u' }
+  const cases: [string, Record<string, string>, string][] = [
+    ['Windows_NT', env, 'C:\\Users\\u\\AppData\\Local\\pinboard\\claude-code'],
+    ['Darwin', env, '/home/u/Library/Application Support/pinboard/claude-code'],
+    ['Linux', env, '/xdg/pinboard/claude-code'],
+    ['Linux', home, '/home/u/.local/state/pinboard/claude-code'],
+    ['FreeBSD', home, '/home/u/.local/state/pinboard/claude-code'],
+    // clean, as the core reports it
+    ['Linux', { XDG_STATE_HOME: '/xdg//state/' }, '/xdg/state/pinboard/claude-code'],
+    ['Windows_NT', { LOCALAPPDATA: 'C:/Users/u/AppData/Local\\' }, 'C:\\Users\\u\\AppData\\Local\\pinboard\\claude-code'],
+  ]
+  for (const [sysname, variables, want] of cases) {
+    expect(`${sysname}: ${await stateHome(engine({ env: variables }).$, sysname)}`).toBe(`${sysname}: ${want}`)
+  }
+  for (const sysname of ['Windows_NT', 'Darwin', 'Linux']) {
+    expect(await stateHome(engine({}).$, sysname).then(dir => dir, () => 'an error')).toBe('an error')
+  }
+})
+
+test('the URL of a core is read from the core.json of the state directory', async () => {
+  const file = JSON.stringify({ url: CORE, pid: 4242, version: '0.3.0' })
+  expect(await coreUrl(engine({ files: { [`${STATE}/core.json`]: file } }).$, STATE)).toBe(CORE)
+  expect(await coreUrl(engine({ files: { 'C:\\state\\core.json': file } }).$, 'C:\\state')).toBe(CORE)
+  for (const text of [undefined, '', '{"url": "http://127', 'null', '[]', '{}', '{"url": 41001}']) {
+    const files: Record<string, string> = text === undefined ? {} : { [`${STATE}/core.json`]: text }
+    expect(`${text}: ${await coreUrl(engine({ files }).$, STATE)}`).toBe(`${text}: undefined`)
+  }
+})
+
+const health = (body: unknown, status = 200): Reply => ({ status, text: typeof body === 'string' ? body : JSON.stringify(body) })
+
+test('probe finds a core live when its health names pinboard and the state directory', async () => {
+  const { $, asked } = engine({ fetch: () => health({ name: 'pinboard', version: '0.3.0', state: STATE }) })
+  expect(await probe($, CORE, STATE)).toEqual({ url: CORE, version: '0.3.0' })
+  expect(asked).toEqual([`${CORE}/api/health`])
+  // a core without a version is live, with a version that compares with none
+  expect(await probe(engine({ fetch: () => health({ name: 'pinboard', state: STATE }) }).$, CORE, STATE)).toEqual({ url: CORE, version: '' })
+})
+
+test('probe finds no live core behind anything else', async () => {
+  const dead: [string, Reply][] = [
+    ['a refused connection', new Error('ECONNREFUSED')],
+    ['another name', health({ name: 'grafana', version: '0.3.0', state: STATE })],
+    ['another state directory', health({ name: 'pinboard', version: '0.3.0', state: '/state/pinboard' })],
+    ['no state', health({ name: 'pinboard', version: '0.3.0' })],
+    ['a core from before health had a body', health('', 204)],
+    ['the right body under another status', health({ name: 'pinboard', version: '0.3.0', state: STATE }, 404)],
+    ['a page', health('<html>pinboard</html>')],
+    ['JSON null', health('null')],
+  ]
+  for (const [what, reply] of dead) {
+    expect(`${what}: ${JSON.stringify(await probe(engine({ fetch: () => reply }).$, CORE, STATE))}`).toBe(`${what}: undefined`)
+  }
+})
+
+test('a request that gets no answer in 2 seconds counts as unanswered', async () => {
+  const { $, pass } = engine({ fetch: () => 'silence' })
+  let done = false
+  const probing = probe($, CORE, STATE).then(core => {
+    done = true
+    return core
+  })
+  for (let i = 0; i < 20; i++) await Promise.resolve()
+  expect(done).toBe(false)
+  pass()
+  expect(await probing).toBeUndefined()
+  // and an answer in time is the answer
+  expect((await ask(engine({ fetch: () => health('late', 503) }).$, `${CORE}/x`))?.status).toBe(503)
+})
+
+test('a core from before core.json is one that answers health with a bare 204 and lists boards', async () => {
+  const old = (boards: Reply) => (url: string) => (url.endsWith('/api/health') ? health('', 204) : boards)
+  const { $, asked } = engine({ fetch: old(health({ boards: [] })) })
+  expect(await oldCoreRuns($)).toBe(true)
+  expect(asked).toEqual(['http://127.0.0.1:48790/api/health', 'http://127.0.0.1:48790/api/boards'])
+  const others: [string, (url: string) => Reply][] = [
+    ['nothing', () => new Error('ECONNREFUSED')],
+    ['a core of today', () => health({ name: 'pinboard', version: '0.3.0', state: '/state/pinboard' })],
+    ['a 204 without boards', old(health('not found', 404))],
+    ['a 204 with other JSON', old(health({ status: 'ok' }))],
+    ['a 204 that then goes away', old(new Error('ECONNREFUSED'))],
+  ]
+  for (const [what, fetch] of others) {
+    expect(`${what}: ${await oldCoreRuns(engine({ fetch }).$)}`).toBe(`${what}: false`)
+  }
 })

@@ -2,10 +2,11 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
 // The bridge beneath the pane against a mocked engine and a fake core: delivery of the queue, the session ID the
-// tools and the board go by, and the setting Port.
+// tools and the board go by.
 
 const NOW = Date.parse('2026-12-02T12:00:00Z')
-const CORE = 'http://127.0.0.1:48790'
+const STATE = '/state/pinboard/claude-code'
+const CORE = 'http://127.0.0.1:41001'
 
 type World = {
   session: string
@@ -43,6 +44,11 @@ const world = (over: Partial<World> = {}): World => ({
 async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], w: World) {
   const clock = mock.clock(on, { now: NOW })
   const reply = (status: number, text = '') => ({ value: { status, ok: status < 300, headers: {}, text } })
+  mock.env(on, { XDG_STATE_HOME: '/state' })
+  on('env.set', () => ({ value: {} }))
+  on('session.machine', () => ({
+    value: { sysname: 'Linux', release: '6.18.0', machine: 'x86_64', packageManagers: [], runtimes: [] },
+  }))
   on('session.id', () => ({ value: w.session }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: { command: 'pinboard-pane' } }))
@@ -58,18 +64,21 @@ async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], w:
     if (w.submit === 'fail') throw new Error('no session')
     return w.submit === 'drop' ? { drop: 'a hook refused it' } : { text: e.text }
   })
-  on('fs.read', () => ({ value: JSON.stringify({ name: 'pinboard' }) }))
+  // The core.json of the state directory names the core, and plugin.json no release.
+  on('fs.read', (_, e) => ({ value: JSON.stringify(e.path === `${STATE}/core.json` ? { url: CORE, pid: 1, version: '0.3.0' } : { name: 'pinboard' }) }))
   on('process.run', (_, e) => {
     w.runs.push([...e.argv])
     return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('http.fetch', (_, e) => {
-    if (!e.url.startsWith(CORE)) return reply(502)
+    // nothing listens elsewhere: the engine rejects
+    if (!e.url.startsWith(CORE)) throw new Error(`$.http.fetch(${e.url}) failed: ECONNREFUSED`)
     const method = e.init?.method ?? 'GET'
     const url = e.url.slice(CORE.length)
+    if (url === '/api/health') return reply(200, JSON.stringify({ name: 'pinboard', version: '0.3.0', state: STATE }))
     if (url.startsWith('/mcp')) {
       w.reqs.push(`MCP ${url} ${(JSON.parse(String(e.init?.body)) as { method: string }).method}`)
-      if (!w.mcp) return reply(502)
+      if (!w.mcp) throw new Error(`$.http.fetch(${e.url}) failed: ECONNREFUSED`)
       const tools = [{ name: 'pin_status', inputSchema: { type: 'object', properties: { summary: {} } } }]
       const result = { instructions: w.instructions, tools, content: [{ type: 'text', text: 'pinned' }] }
       return reply(200, JSON.stringify({ jsonrpc: '2.0', id: 1, result }))
@@ -215,16 +224,6 @@ test('after a /clear the tools and the board go by the new session ID', async ($
   // The board of s2 is read, and its queue, quiet for a minute, goes to the session 3 seconds after it was first seen.
   await seconds(clock, 4)
   expect(w.reqs.filter(r => !r.startsWith('MCP'))).toEqual(['GET /api/boards/b-two', 'POST /api/boards/b-two/flush'])
-})
-
-test('the setting Port 0 starts no core on a port of its own', { options: { port: 0 } }, async ($, on) => {
-  const w = world()
-  const clock = await start($, on, w)
-  await seconds(clock, 120)
-  // The core answers on the default port, so nothing is started, and the session is told.
-  expect(w.runs).toEqual([])
-  expect(w.reqs.some(r => r.startsWith('MCP /mcp?agent=s1'))).toBe(true)
-  expect(w.toasts.some(t => /Port/.test(t) && /48790/.test(t))).toBe(true)
 })
 
 test('what was typed on the board of one session is not saved on the board of the next', async ($, on) => {
