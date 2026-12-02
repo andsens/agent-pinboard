@@ -1,8 +1,9 @@
 import { dirname, join } from "node:path";
+import { expandHome } from "./core";
 
 /** Where to look for the paseo CLI. */
 export interface PaseoCliSources {
-  /** The Paseo CLI setting. */
+  /** The Paseo CLI setting (a leading `~` is the home directory). */
   setting: string;
   /** `server/default-paseo.ts`: `paseo`, a name on the PATH of the daemon. */
   fallback: string;
@@ -23,7 +24,7 @@ const BESIDE_APP = join("packages", "cli", "bin", "paseo");
  * the fallback (`paseo` on the PATH).
  */
 export function findPaseoCli(sources: PaseoCliSources): string {
-  const setting = sources.setting.trim();
+  const setting = expandHome(sources.setting.trim());
   if (setting) return setting;
   const env = sources.env?.trim();
   if (env && sources.executable(env)) return env;

@@ -13,6 +13,9 @@ type World = {
   boards: { id: string; owner: string; queued: number; unseen: number; updatedAt: string; answeredAt?: string; pins?: unknown[] }[]
   // What the engine makes of a submitted prompt: it enters, it is refused, or the call fails.
   submit: 'enter' | 'drop' | 'fail'
+  // The status the core answers a flush and an unflush with.
+  flush: number
+  unflush: number
   prompts: string[]
   reqs: string[]
   runs: string[][]
@@ -23,6 +26,8 @@ const world = (over: Partial<World> = {}): World => ({
   session: 's1',
   boards: [{ id: 'b-one', owner: 's1', queued: 1, unseen: 0, updatedAt: 'u1', answeredAt: new Date(NOW - 1000).toISOString() }],
   submit: 'enter',
+  flush: 200,
+  unflush: 200,
   prompts: [],
   reqs: [],
   runs: [],
@@ -70,10 +75,15 @@ async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], w:
     }
     w.reqs.push(`${method} ${url} ${typeof e.init?.body === 'string' ? e.init.body : ''}`.trim())
     if (url.endsWith('/flush') && board) {
+      if (w.flush !== 200) return reply(w.flush)
       board.queued = 0
       return reply(200, JSON.stringify({ text: 'Answers from the pinboard', answers: [{ pin: 'p1' }] }))
     }
-    if (url.endsWith('/unflush') && board) board.queued = 1
+    if (url.endsWith('/unflush') && board) {
+      if (w.unflush !== 200) return reply(w.unflush)
+      board.queued = 1
+      return reply(200, JSON.stringify({ restored: 1 }))
+    }
     return reply(204)
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -121,6 +131,33 @@ for (const submit of ['drop', 'fail'] as const) {
     expect(w.prompts.length).toBe(2)
   })
 }
+
+test('a failed unflush is tried again every 30 seconds, and the board is not flushed before it worked', async ($, on) => {
+  const w = world({ submit: 'drop', unflush: 500 })
+  const clock = await start($, on, w)
+  const flushes = () => w.reqs.filter(r => r.includes('flush')).map(r => r.split(' ')[1]!.replace(/^.*\//, ''))
+  await seconds(clock, 4)
+  expect(flushes()).toEqual(['flush', 'unflush'])
+  // A new answer on the board waits: a flush that takes it would replace what the core kept for the unflush.
+  w.boards[0]!.queued = 1
+  w.submit = 'enter'
+  await seconds(clock, 31)
+  expect(flushes()).toEqual(['flush', 'unflush', 'unflush'])
+  w.unflush = 200
+  await seconds(clock, 35)
+  expect(flushes()).toEqual(['flush', 'unflush', 'unflush', 'unflush', 'flush'])
+  expect(w.prompts.length).toBe(2)
+})
+
+test('a failed flush is tried again after 30 seconds', async ($, on) => {
+  const w = world({ flush: 500 })
+  const clock = await start($, on, w)
+  await seconds(clock, 20)
+  expect(w.reqs.filter(r => r.includes('/flush')).length).toBe(1)
+  w.flush = 200
+  await seconds(clock, 15)
+  expect(w.prompts.length).toBe(1)
+})
 
 test('after a /clear the tools and the board go by the new session ID', async ($, on) => {
   const w = world({

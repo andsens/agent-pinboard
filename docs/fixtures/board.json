@@ -10,7 +10,7 @@
       "id": "p1",
       "kind": "decision",
       "summary": "Where should boards be stored: one JSON file per board, or one SQLite database for all?",
-      "detail": "One file per board is easy to read and to back up, and matches beads-graph.\n\nSQLite gives transactions across boards, which nothing needs yet.",
+      "detail": "One file per board is easy to read, to back up and to mend by hand.\n\nSQLite gives transactions across boards, which nothing needs yet.",
       "links": [
         { "kind": "issue", "target": "bd-12", "label": "Boards persist across core restarts" }
       ],
@@ -55,20 +55,20 @@
     {
       "id": "p4",
       "kind": "approval",
-      "summary": "Bind ~/.local/state/pinboard into the sandbox so the core keeps boards across restarts.",
-      "detail": "The core runs inside the sandbox; without the bind the state directory is gone after every restart of the sandbox.",
+      "summary": "Raise the upload limit from 10 MB to 50 MB in the server config.",
+      "detail": "Uploads above the limit get a 413 now; the screen recordings of the support team are about 40 MB.",
       "from": { "agent": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55", "name": "Orchestrator" },
       "createdAt": "2026-12-01T19:20:44Z",
       "updatedAt": "2026-12-01T19:20:44Z",
       "revision": 1,
       "attachments": [
         {
-          "name": "sandbox.nix",
+          "name": "config/server.yaml",
           "type": "diff",
-          "content": "--- a/sandbox.nix\n+++ b/sandbox.nix\n@@ -41,6 +41,7 @@\n   binds = [\n     \"~/.local/state/beads-graph\"\n+    \"~/.local/state/pinboard\"\n   ];\n"
+          "content": "--- a/config/server.yaml\n+++ b/config/server.yaml\n@@ -12,1 +12,1 @@\n-max_upload_mb: 10\n+max_upload_mb: 50\n"
         },
         {
-          "name": "Board view after a restart",
+          "name": "Upload form with a 40 MB file",
           "type": "image",
           "size": 48213
         }
@@ -77,17 +77,17 @@
     {
       "id": "p5",
       "kind": "task",
-      "summary": "Rebuild and switch the host so the new Paseo plugin loads.",
+      "summary": "Restart PostgreSQL so the new max_connections takes effect.",
       "from": { "agent": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55", "name": "Orchestrator" },
       "createdAt": "2026-12-01T19:25:10Z",
       "updatedAt": "2026-12-01T19:25:10Z",
       "revision": 1,
-      "command": "sudo nixos-rebuild switch --flake ~/Workspace/nixos#$(hostname)",
+      "command": "sudo systemctl restart postgresql && systemctl status postgresql --no-pager",
       "paste": true,
-      "warning": "Check the output for private paths before pasting.",
+      "warning": "Check the output for hostnames and paths before pasting.",
       "draft": {
         "revision": 1,
-        "output": "building the system configuration..."
+        "output": "● postgresql.service - PostgreSQL database server"
       }
     },
     {

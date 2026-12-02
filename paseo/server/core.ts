@@ -20,7 +20,10 @@ export interface ServeConfig {
   binary: string;
   /** `--state` (a leading `~` is the home directory); empty for the default of the core. */
   state: string;
-  /** A Pinboard checkout to build and run a dev core from, for the dev plugin; empty or left out for the plugin core. */
+  /**
+   * A Pinboard checkout to build and run a dev core from, for the dev plugin (a leading `~` is the home directory);
+   * empty or left out for the plugin core.
+   */
   checkout?: string;
   /** The Port setting: empty for `DEFAULT_PORT`, `0` for a free port the core picks. */
   port?: string;
@@ -87,7 +90,7 @@ export function serveArgs(config: ServeConfig): string[] {
  */
 export function launchOf(config: ServeConfig, defaultBinary: string, devBinary: string): Launch {
   const args = serveArgs(config);
-  const checkout = config.checkout?.trim();
+  const checkout = expandHome(config.checkout?.trim() ?? "");
   const binary = expandHome(config.binary.trim());
   if (!checkout) return { command: binary || defaultBinary, args, group: false };
   if (binary) return { command: binary, args, cwd: checkout, group: true };

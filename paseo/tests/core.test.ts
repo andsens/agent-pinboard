@@ -43,6 +43,11 @@ describe("serve arguments and URLs", () => {
     expect(launchOf({ binary: "~/bin/pinboard", state: "" }, "/nix/pb", "/tmp/pb").command).toBe(join(home, "bin", "pinboard"));
     expect(launchOf({ binary: "~/bin/pinboard", state: "", checkout: "/src/pb" }, "/nix/pb", "/tmp/pb").command).toBe(join(home, "bin", "pinboard"));
   });
+  it("expands a leading ~ in the Checkout setting", () => {
+    const launch = launchOf({ binary: "", state: "", checkout: " ~/src/pb " }, "/nix/pb", "/tmp/pb");
+    expect(launch.cwd).toBe(join(homedir(), "src", "pb"));
+    expect(launch.args[1]).toBe(join(homedir(), "src", "pb"));
+  });
   it("reads the Port setting", () => {
     expect(listenAddr(undefined)).toBe("127.0.0.1:48790");
     expect(listenAddr(" ")).toBe("127.0.0.1:48790");

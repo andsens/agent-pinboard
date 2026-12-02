@@ -85,6 +85,33 @@ describe("deliverBoard", () => {
     });
     const result = await deliverBoard(BASE, "b-1", async () => Promise.reject(new Error("closed")), undefined, impl);
     expect(result.message).toBe("Sending to the agent failed: closed; putting the answers back failed too: 404 board gone");
+    // a board that is gone has no queue to put them in
+    expect(result.unflush).toBeUndefined();
+  });
+
+  it("hands back the answers it could not put back, and puts them back before anything else the next time", async () => {
+    let status = 500;
+    const { impl, calls } = fakeFetch({
+      "GET /api/boards/b-1": () => json({ id: "b-1", owner: "a1" }),
+      "POST /api/boards/b-1/flush": () => json(FLUSHED),
+      "POST /api/boards/b-1/unflush": () => (status === 200 ? json({ restored: 2 }) : json({ error: "disk full" }, status)),
+    });
+    const failed = await deliverBoard(BASE, "b-1", async () => Promise.reject(new Error("closed")), undefined, impl);
+    expect(failed.unflush).toEqual(FLUSHED.answers);
+    // while they are not back, nothing is flushed: a flush would replace what the core kept for them
+    calls.length = 0;
+    const send = vi.fn(async () => {});
+    expect(await deliverBoard(BASE, "b-1", send, undefined, impl, failed.unflush)).toEqual({
+      ok: false,
+      count: 0,
+      message: "Putting the answers of a failed send back failed: 500 disk full",
+      unflush: FLUSHED.answers,
+    });
+    expect(calls).toEqual(["POST /api/boards/b-1/unflush"]);
+    status = 200;
+    calls.length = 0;
+    expect(await deliverBoard(BASE, "b-1", send, undefined, impl, failed.unflush)).toEqual({ ok: true, count: 2, message: "" });
+    expect(calls).toEqual(["POST /api/boards/b-1/unflush", "GET /api/boards/b-1", "POST /api/boards/b-1/flush"]);
   });
 
   it("sends nothing when nothing was queued", async () => {
@@ -230,6 +257,39 @@ describe("Delivery", () => {
     expect(sends).toEqual(["b-1"]);
     await settle(1_000);
     expect(sends).toEqual(["b-1", "b-1"]);
+    delivery.stop();
+    vi.useRealTimers();
+  });
+
+  it("tries a failed unflush again, with nothing queued and an owner that is not idle", async () => {
+    vi.useFakeTimers({ now: T0 });
+    const answers = [{ pin: "p1" }];
+    const calls: (unknown[] | undefined)[] = [];
+    const delivery = new Delivery({
+      deliver: async (_board, _ready, unflush) => {
+        calls.push(unflush);
+        return calls.length < 3
+          ? { ok: false, count: 0, message: "closed", unflush: answers }
+          : { ok: true, count: 0, message: "The owner is busy." };
+      },
+      retryMs: 30_000,
+    });
+    delivery.replaceAgents([{ id: "a1", status: "idle" }]);
+    delivery.setBoards([b(1, -5_000)]);
+    await settle();
+    // the flush emptied the queue, and the owner closed
+    delivery.upsertAgent({ id: "a1", status: "closed" });
+    delivery.setBoards([b(0)]);
+    await settle(29_000);
+    expect(calls).toEqual([undefined]);
+    await settle(1_000);
+    expect(calls).toEqual([undefined, answers]);
+    await settle(30_000);
+    expect(calls).toEqual([undefined, answers, answers]);
+    // back in the queue: the board waits for its owner like any other
+    delivery.setBoards([b(1, 0)]);
+    await settle(60_000);
+    expect(calls).toHaveLength(3);
     delivery.stop();
     vi.useRealTimers();
   });

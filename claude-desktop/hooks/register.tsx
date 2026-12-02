@@ -61,6 +61,9 @@ const live = {
   sending: false,
   polling: false,
   retryAt: 0,
+  // The answers of a flush whose send failed and that the core didn't take back yet. Nothing is flushed while they
+  // wait: a flush that takes something replaces what the core keeps for the unflush (docs/contracts.md section 4).
+  unflush: undefined as { board: string; answers: unknown[] } | undefined,
   lastQueued: 0,
   queuedChangedAt: 0,
   downPolls: 0,
@@ -216,7 +219,7 @@ async function mcp($: EngineInterface, method: string, params: Record<string, un
 // session ID as the agent: the per-session MCP address the Paseo bridge sets in agent.open.before.
 async function registerTools($: EngineInterface) {
   // The server instructions in the answer reach the model as the skill pinboard:pinboard instead: an
-  // organization guard plugin (cc-plugin-sec-default) keeps plugins out of the system prompt.
+  // organization can run a guard plugin that keeps plugins out of the system prompt.
   await mcp($, 'initialize', {
     protocolVersion: '2025-06-18',
     capabilities: {},
@@ -274,6 +277,7 @@ async function poll($: EngineInterface) {
       return
     }
     live.downPolls = 0
+    if (live.unflush && now >= live.retryAt) await unflush($)
     if (live.tools.size === 0) await registerTools($)
 
     const rows = (JSON.parse(res.text) as { boards: BoardRow[] }).boards
@@ -298,9 +302,8 @@ async function poll($: EngineInterface) {
     }
     const answeredAt = row.answeredAt ? Date.parse(row.answeredAt) : 0
     const quietSince = Math.max(answeredAt, live.queuedChangedAt)
-    if (row.queued > 0 && !live.busy && !live.sending && now >= live.retryAt && now - quietSince >= QUIET_MS) {
-      await deliver($, row.id)
-    }
+    const idle = !live.busy && !live.sending && !live.unflush
+    if (row.queued > 0 && idle && now >= live.retryAt && now - quietSince >= QUIET_MS) await deliver($, row.id)
   } catch {
     // Core mid-restart or an odd answer: try again next tick.
   } finally {
@@ -313,7 +316,10 @@ async function deliver($: EngineInterface, id: string) {
   live.sending = true
   try {
     const res = await $.http.fetch(`${live.core}/api/boards/${id}/flush`, { method: 'POST' })
-    if (!res.ok) return
+    if (!res.ok) {
+      live.retryAt = (await $.clock.now()) + RETRY_MS
+      return
+    }
     const flushed = JSON.parse(res.text) as { text: string; answers: unknown[] }
     if (!flushed.text) return
     live.busy = true
@@ -327,15 +333,33 @@ async function deliver($: EngineInterface, id: string) {
     if (!entered) {
       live.busy = false
       live.retryAt = (await $.clock.now()) + RETRY_MS
-      await $.http.fetch(`${live.core}/api/boards/${id}/unflush`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ answers: flushed.answers }),
-      })
+      live.unflush = { board: id, answers: flushed.answers }
+      await unflush($)
     }
   } finally {
     live.sending = false
   }
+}
+
+// Puts the answers of a failed send back in the queue. A failure leaves them in live.unflush for the poll to try
+// again; a board that is gone has no queue to put them in.
+async function unflush($: EngineInterface) {
+  if (!live.unflush) return
+  const { board: id, answers } = live.unflush
+  let status = 0
+  try {
+    status = (
+      await $.http.fetch(`${live.core}/api/boards/${id}/unflush`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ answers }),
+      })
+    ).status
+  } catch {
+    // the core didn't answer
+  }
+  if ((status >= 200 && status < 300) || status === 404) live.unflush = undefined
+  else live.retryAt = (await $.clock.now()) + RETRY_MS
 }
 
 // Reads the board into the atom the pane draws.
@@ -651,7 +675,9 @@ function options($: EngineInterface, c: Ctx, pin: Pin) {
     // Drawn from here: a saved draft alone doesn't redraw the pane (sameButDrafts), and the ticks must show.
     live.typed.set(pin.id, { ...(live.typed.get(pin.id) ?? {}), choices, revision: pin.revision })
     await $.ui.invalidate('ui.render')
-    await write($, 'PUT', `${pinPath(pin)}/draft`, draftOf(pin))
+    // The pin as the board has it now: a take-back made the text of the answer the draft again.
+    const current = (await read($, boardData))?.pins.find(p => p.id === pin.id) ?? pin
+    await write($, 'PUT', `${pinPath(pin)}/draft`, draftOf(current))
   }
   return (
     <Box flexDirection="column">
@@ -821,7 +847,9 @@ function extras($: EngineInterface, c: Ctx, pin: Pin) {
 }
 
 function pinCard($: EngineInterface, c: Ctx, pin: Pin) {
-  const { Box } = c.el
+  const { Box, Text } = c.el
+  // A newer core may send a kind this pane doesn't know: no actions, options or fields, since no answer fits it.
+  const known = pin.kind in KIND_COLOR
   return (
     // A card of its own, its border in the colour of the kind: the border tells the kind and keeps it apart from the
     // next card.
@@ -830,17 +858,21 @@ function pinCard($: EngineInterface, c: Ctx, pin: Pin) {
       flexDirection="column"
       gap="xs"
       borderStyle="round"
-      borderColor={c.gone.has(pin.id) ? 'inactive' : KIND_COLOR[pin.kind]}
+      borderColor={c.gone.has(pin.id) || !known ? 'inactive' : KIND_COLOR[pin.kind]}
       paddingX={1}
     >
       <Box flexDirection="row" justifyContent="space-between" alignItems="flex-start" gap={1}>
         <Box flexDirection="column" flexGrow={1} flexShrink={1}>
           {summaryLine(c, pin)}
         </Box>
-        {actions($, c, pin)}
+        {known ? actions($, c, pin) : null}
       </Box>
       {pin.kind === 'decision' || pin.kind === 'question' ? options($, c, pin) : null}
-      {fields($, c, pin)}
+      {known ? (
+        fields($, c, pin)
+      ) : (
+        <Text dimColor>A "{pin.kind}" pin. This version of the board doesn't know the kind and can't answer it.</Text>
+      )}
       {extras($, c, pin)}
     </Box>
   )

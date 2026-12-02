@@ -308,7 +308,7 @@ of that kind are dropped on load (section 3). The user, 2026-12-02:
 
 The core serves an MCP server at `POST /mcp?agent=<agent ID>` on the address of the core. Transport: streamable HTTP,
 stateless; every request gets one JSON body back, notifications and responses `202 Accepted`; `GET /mcp` is `405`.
-Protocol versions as beads-graph: `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`, answering `initialize` with
+Protocol versions: `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`, answering `initialize` with
 the client version when it is one of these, else the newest.
 
 `?agent=` names the calling agent: the host bridge puts it in the URL (Paseo: the agent ID). The core finds the board
@@ -344,7 +344,7 @@ Every pin tool takes the common fields `summary` (required), `detail`, `links` a
 ### Guidance
 
 How agents use the board lives with the server, in the server instructions (`initialize`) and in the tool
-descriptions, as in beads-graph. Claude Code cuts both at 4,096 characters, so the instructions stay under 3,072
+descriptions. Claude Code cuts both at 4,096 characters, so the instructions stay under 3,072
 characters and every description under 3,840, checked by a test.
 
 The server instructions cover:
@@ -492,8 +492,7 @@ bridges draw the board themselves and talk to the core only over HTTP (section 7
 
 ## 9. Paseo bridge
 
-The bridge is a Paseo plugin in `paseo/`, shipped through the `plugins` option of agent-sandbox. It
-follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.ts`, `server/view-server.ts`).
+The bridge is a Paseo plugin in `paseo/`, shipped through the `plugins` option of agent-sandbox.
 
 - **Core**: starts `pinboard serve` on the daemon machine on first use (the binary set in the plugin settings,
   else the one shipped with the plugin through Nix, else `pinboard` on `PATH`), with `--state` when the settings
@@ -503,8 +502,8 @@ follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.
   setting Port changes it; `0` lets the core pick a free port on every start. The core listens on loopback only.
   The setting Core URL points the plugin at a core that runs elsewhere (a `pinboard serve` started by hand) instead:
   API and MCP server both come from there.
-- **Dev plugin**: the same `paseo/` installed from a checkout under another ID (`pinboard-dev`, as
-  beads-graph has `beads-graph-dev`), with the packaged plugin switched off. Paseo tells a plugin neither its
+- **Dev plugin**: the same `paseo/` installed from a checkout under another ID (`pinboard-dev`), with the packaged
+  plugin switched off. Paseo tells a plugin neither its
   directory nor its ID, so the plugin knows it runs from a checkout because `server/packaged.ts` says so (the Nix
   package replaces that file), and finds the checkout in the daemon config (`$PASEO_HOME/config.json`): the one enabled
   directory plugin whose manifest ID is `pinboard` and whose parent holds the Go module of the core. The setting
@@ -550,7 +549,8 @@ follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.
   no answer change for 3 seconds: the newest `answeredAt` of the board list, or a change of `queued` (a take-back)
   the bridge saw, whichever is later. It then reads the owner (`GET /api/boards/{board}`; a board without an owner is
   not flushed, nor one whose owner left idle meanwhile), calls `POST /api/boards/{board}/flush` and sends the `text`
-  to the owner with `agents.ref(owner).send(text)`. When the send fails it posts the answers back with `POST /api/boards/{board}/unflush` and tries again after 30 seconds or when the status of the owner changes. One
+  to the owner with `agents.ref(owner).send(text)`. When the send fails it posts the answers back with `POST /api/boards/{board}/unflush` and tries again after 30 seconds or when the status of the owner changes. An unflush
+  that fails is tried again every 30 seconds, and the board is not flushed until it worked or the board is gone. One
   send per board at a time; after a send the owner counts as busy until its status leaves `idle` (or 10 s
   passed), so a later answer can't reach it mid-turn. Agents in any other status (`running`, `initializing`,
   `error`, `closed`) and archived ones get nothing until they are idle.

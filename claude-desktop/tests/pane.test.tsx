@@ -111,7 +111,10 @@ async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], pi
     if (url === `/api/boards/${BOARD.id}` && method === 'GET') return reply(200, JSON.stringify(core.board))
     // As the core does: an answer stays on the pin and counts as seen, like a pin reported seen.
     const [, id, part] = /\/pins\/([^/]+)\/(answer|seen)$/.exec(url) ?? []
-    if (part && method !== 'DELETE') {
+    if (part === 'answer' && method === 'DELETE') {
+      // A taken-back answer is the draft again.
+      core.set(core.board.pins.map(({ answer, ...p }) => (p.id === id && answer ? { ...p, draft: { ...(answer as object), action: undefined } } : { ...p, ...(answer ? { answer } : {}) })))
+    } else if (part) {
       const answer = part === 'answer' ? { answer: JSON.parse(String(e.init?.body)) as unknown } : {}
       core.set(core.board.pins.map(p => (p.id === id ? { ...p, ...answer, unseen: false, changed: false } : p)))
     }
@@ -264,5 +267,27 @@ test('a pin that left the board stays, inert, until the pane was left alone for 
   expect(await ui.find({ key: 'p1-approve' })).toBeUndefined()
   expect(await ui.find({ key: 'p3-dismiss' })).toBeUndefined()
   expect(await ui.find({ key: 'p2-back' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a tick on a queued set takes the answer back and keeps its text in the draft', async ($, on) => {
+  const options = ['a', 'b'].map(id => ({ id, label: id.toUpperCase() }))
+  const answer = { revision: 1, action: 'answer', choices: ['a'], text: 'because' }
+  const { ui, reqs, writes } = await start($, on, [pin('p1', 'decision', { multiple: true, options, answer })])
+  await ui.press({ key: 'p1-opt-b' })
+  expect(writes()[0]).toBe('DELETE p1/answer')
+  expect(JSON.parse(reqs.find(r => r.method === 'PUT' && r.url.endsWith('/p1/draft'))?.body ?? '{}')).toEqual({
+    revision: 1,
+    choices: ['a', 'b'],
+    text: 'because',
+  })
+  await ui.unmount()
+})
+
+test('a pin of a kind the pane does not know takes no answer and says so', async ($, on) => {
+  const { ui } = await start($, on, [pin('p1', 'note')])
+  expect(await ui.find({ type: 'Text', text: /Pin p1/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /A "note" pin\. This version of the board doesn't know the kind and can't answer it\./ })).toBeDefined()
+  expect(await ui.find({ key: 'p1-text' })).toBeUndefined()
   await ui.unmount()
 })

@@ -163,10 +163,10 @@ export default function contribute(server: PluginServerContext) {
   // Implicit Go: the queue of a board goes to its owner once the owner is idle and the board quiet (contract
   // section 9).
   const delivery = new Delivery({
-    deliver: async (board, ready) => {
+    deliver: async (board, ready, unflush) => {
       const paseo = paseoApi;
-      if (!following || !paseo) return { ok: false, count: 0, message: "no core or no Paseo client yet" };
-      return deliverBoard(following.base, board, (agentId, text) => paseo.agents.ref(agentId).send(text), ready);
+      if (!following || !paseo) return { ok: false, count: 0, message: "no core or no Paseo client yet", unflush };
+      return deliverBoard(following.base, board, (agentId, text) => paseo.agents.ref(agentId).send(text), ready, fetch, unflush);
     },
     log,
   });

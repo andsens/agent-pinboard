@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Backoff, findPaseoCli } from "../server/paseo-cli";
 
@@ -11,6 +13,9 @@ describe("findPaseoCli", () => {
     expect(
       findPaseoCli({ setting: " /my/paseo ", fallback: "paseo", env: "/env/paseo", script: SCRIPT, executable: found("/env/paseo") }),
     ).toBe("/my/paseo");
+    expect(findPaseoCli({ setting: "~/bin/paseo", fallback: "paseo", env: undefined, script: undefined, executable: found() })).toBe(
+      join(homedir(), "bin", "paseo"),
+    );
   });
   it("then PASEO_CLI, when it exists", () => {
     const sources = { setting: "", fallback: "paseo", env: "/env/paseo", script: SCRIPT };

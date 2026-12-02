@@ -53,7 +53,7 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
           {input(
             "coreUrl",
             "Core URL",
-            "A core that runs elsewhere, such as a pinboard serve started by hand, to use instead of starting one: its API and MCP server. Agents get the new MCP address when they next open. Empty: start the binary.",
+            "A core that runs elsewhere, such as a pinboard serve started by hand, to use instead of starting one: its API and MCP server. Agents get the new MCP address when they next open. Its host is an IP address or localhost; the core refuses any other name but the host of its --listen. Empty: start the binary.",
             "http://127.0.0.1:8740/",
           )}
           {input(

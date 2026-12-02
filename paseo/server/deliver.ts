@@ -6,6 +6,8 @@ export interface SendResult {
   /** Answers sent. */
   count: number;
   message: string;
+  /** The answers of a flush whose send failed and that the core didn't take back: to hand in at the next try. */
+  unflush?: unknown[];
 }
 
 /**
@@ -27,8 +29,10 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
  * Sends the queue of a board to its owner (contract sections 4 and 9): reads the owner, takes the queue out with
  * `POST /api/boards/{board}/flush` and sends the flush text as one message; the core saves large answers to files and
  * the text names each in one line with its path. When the send fails, the answers go back with
- * `POST /api/boards/{board}/unflush`. A board without an owner, or whose owner `ready` turns down (it started a
- * turn in the meantime), is not flushed. Never throws: what came of it is in the result.
+ * `POST /api/boards/{board}/unflush`. When that fails too, the result carries them as `unflush`; handed in again,
+ * they are put back before anything else, and the board is not flushed until they are, since a flush that takes
+ * something replaces what the core keeps for the unflush. A board without an owner, or whose owner `ready` turns
+ * down (it started a turn in the meantime), is not flushed. Never throws: what came of it is in the result.
  */
 export async function deliverBoard(
   base: string,
@@ -36,9 +40,30 @@ export async function deliverBoard(
   send: (agentId: string, text: string) => Promise<void>,
   ready: (agentId: string) => boolean = () => true,
   fetchImpl: typeof fetch = fetch,
+  unflush?: unknown[],
 ): Promise<SendResult> {
   const path = (rest: string) => new URL(`api/boards/${encodeURIComponent(board)}${rest}`, base);
   const json = { "content-type": "application/json" };
+  /** Puts answers back: how many the core restored, or why not, with the answers when another try is worth it. */
+  const putBack = async (answers: unknown[]): Promise<{ restored: number } | { error: string; unflush?: unknown[] }> => {
+    try {
+      const res = await fetchImpl(path("/unflush"), { method: "POST", headers: json, body: JSON.stringify({ answers }) });
+      // a board that is gone has no queue to put them in
+      if (res.status === 404) return { error: `404 ${await errorOf(res)}` };
+      if (!res.ok) throw new Error(`${res.status} ${await errorOf(res)}`);
+      const restored = ((await res.json()) as { restored?: unknown }).restored;
+      return { restored: typeof restored === "number" ? restored : 0 };
+    } catch (error) {
+      return { error: message(error), unflush: answers };
+    }
+  };
+  if (unflush) {
+    const back = await putBack(unflush);
+    if ("unflush" in back) {
+      const text = `Putting the answers of a failed send back failed: ${back.error}`;
+      return { ok: false, count: 0, message: text, unflush: back.unflush };
+    }
+  }
   let owner: string | undefined;
   try {
     const res = await fetchImpl(path(""));
@@ -69,20 +94,14 @@ export async function deliverBoard(
     await send(owner, text);
     return { ok: true, count, message: "" };
   } catch (error) {
-    let back = "";
-    try {
-      const res = await fetchImpl(path("/unflush"), {
-        method: "POST",
-        headers: json,
-        body: JSON.stringify({ answers }),
-      });
-      if (!res.ok) throw new Error(`${res.status} ${await errorOf(res)}`);
-      const restored = ((await res.json()) as { restored?: unknown }).restored;
-      back = `; ${typeof restored === "number" ? restored : 0} answers are back in the queue`;
-    } catch (unflush) {
-      back = `; putting the answers back failed too: ${message(unflush)}`;
-    }
-    return { ok: false, count: 0, message: `Sending to the agent failed: ${message(error)}${back}` };
+    const back = await putBack(answers);
+    const note = "restored" in back ? `${back.restored} answers are back in the queue` : `putting the answers back failed too: ${back.error}`;
+    return {
+      ok: false,
+      count: 0,
+      message: `Sending to the agent failed: ${message(error)}; ${note}`,
+      ...("unflush" in back ? { unflush: back.unflush } : {}),
+    };
   }
 }
 
@@ -102,8 +121,11 @@ export interface StatusAgent {
 }
 
 export interface DeliveryOptions {
-  /** Sends the queue of a board to its owner; `ready` tells whether the owner may get it now. */
-  deliver(board: string, ready: (agentId: string) => boolean): Promise<SendResult>;
+  /**
+   * Sends the queue of a board to its owner; `ready` tells whether the owner may get it now, `unflush` are the
+   * answers the try before could not put back.
+   */
+  deliver(board: string, ready: (agentId: string) => boolean, unflush?: unknown[]): Promise<SendResult>;
   log?(message: string): void;
   retryMs?: number;
   sentGuardMs?: number;
@@ -117,7 +139,8 @@ export interface DeliveryOptions {
  * `answeredAt`, or a change of the queued count, such as a take-back, seen here). While the owner runs, the answers stay in the core, where the user can take them back; whatever queued
  * up meanwhile goes as one message at the next idle. One send per board at a time. After a send the owner counts as
  * busy until the agent list shows it left idle (or 10 s passed), so a second answer can't reach it mid-turn. A
- * failed send is tried again after a pause or when the status of the owner changes.
+ * failed send is tried again after a pause or when the status of the owner changes. Answers a failed send could not
+ * put back are tried again after the same pause, whatever the queue and the owner are by then.
  */
 export class Delivery {
   private boards: BoardSummary[] = [];
@@ -127,6 +150,8 @@ export class Delivery {
   private readonly sent = new Map<string, ReturnType<typeof setTimeout>>();
   /** Boards whose last send failed, waiting for the retry. */
   private readonly failed = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Per board: the answers of a failed send that are not back in the queue yet. */
+  private readonly unflush = new Map<string, unknown[]>();
   /** Per board: the queue as last seen and when this bridge saw it change (0: as found). */
   private readonly seen = new Map<string, { key: string; changedAt: number }>();
   /** Boards waiting for their quiet delay to pass. */
@@ -157,6 +182,7 @@ export class Delivery {
       else if (prev.key !== key) this.seen.set(b.id, { key, changedAt: this.now() });
     }
     for (const id of [...this.seen.keys()]) if (!ids.has(id)) this.seen.delete(id);
+    for (const id of [...this.unflush.keys()]) if (!ids.has(id)) this.unflush.delete(id);
     this.check();
   }
 
@@ -197,7 +223,7 @@ export class Delivery {
     if (status !== "idle") this.clearSent(agentId);
     // a new status is worth another try for a board whose send failed
     for (const b of this.boards) {
-      if (b.owner !== agentId) continue;
+      if (b.owner !== agentId || this.unflush.has(b.id)) continue;
       const timer = this.failed.get(b.id);
       if (timer) clearTimeout(timer);
       this.failed.delete(b.id);
@@ -213,8 +239,12 @@ export class Delivery {
   private check(): void {
     if (this.stopped) return;
     for (const b of this.boards) {
-      if (!b.owner || b.queued === 0) continue;
-      if (this.inFlight.has(b.id) || this.failed.has(b.id) || !this.ready(b.owner)) continue;
+      if (this.inFlight.has(b.id) || this.failed.has(b.id)) continue;
+      if (this.unflush.has(b.id)) {
+        this.start(b.id, b.owner ?? "");
+        continue;
+      }
+      if (!b.owner || b.queued === 0 || !this.ready(b.owner)) continue;
       const wait = this.quietUntil(b) - this.now();
       if (wait > 0) {
         this.waitQuiet(b.id, wait);
@@ -246,10 +276,12 @@ export class Delivery {
   private start(board: string, owner: string): void {
     this.inFlight.add(board);
     this.options
-      .deliver(board, this.ready)
-      .catch((error: unknown): SendResult => ({ ok: false, count: 0, message: message(error) }))
+      .deliver(board, this.ready, this.unflush.get(board))
+      .catch((error: unknown): SendResult => ({ ok: false, count: 0, message: message(error), unflush: this.unflush.get(board) }))
       .then((result) => {
         this.inFlight.delete(board);
+        if (result.unflush) this.unflush.set(board, result.unflush);
+        else this.unflush.delete(board);
         if (this.stopped) return;
         if (result.ok && result.count > 0) {
           this.log(`sent ${result.count} answers of ${board} to ${owner}`);

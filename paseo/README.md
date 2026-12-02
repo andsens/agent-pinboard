@@ -90,7 +90,8 @@ The first start may take a few minutes while `nix develop` fetches Go; `paseo pl
 shows how it goes.
 
 A core started by hand works too: run `./pinboard serve` in the repo root and put the URL it prints in the setting
-Core URL. The plugin then starts no core.
+Core URL. The plugin then starts no core. Write the URL with an IP address or `localhost`: the core refuses a request
+under any other host name, unless that name is the host of its `--listen`.
 
 ```sh
 nix shell nixpkgs#nodejs
