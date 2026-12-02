@@ -104,7 +104,7 @@ export const attachmentRpc = defineRpc({
   output: z.object({ type: z.string(), data: z.string() }),
 });
 
-/** The base URL of the core (the view is served at its root); starts the core on first use. */
+/** The base URL of the core for the user (the Public URL setting when set; the view is at its root); starts the core on first use. */
 export const coreUrlRpc = defineRpc({
   name: "core.url",
   input: z.object({}),
@@ -122,10 +122,21 @@ export const pinboardSettings = defineSettings({
     /** `--state` for the core. Empty: `$XDG_STATE_HOME/agent-pinboard`. */
     state: z.string().default(""),
     /**
-     * The port the core listens on, on 127.0.0.1. Empty: 8790, the same for agent-pinboard and agent-pinboard-dev, so
+     * The port the core listens on, on 127.0.0.1. Empty: 48790, the same for agent-pinboard and agent-pinboard-dev, so
      * agents keep a working MCP URL across restarts and the switch. `0`: a free port, new on every start.
      */
     port: z.string().default(""),
+    /**
+     * More addresses for the core to listen on besides 127.0.0.1, such as the address of a sandbox that a browser on
+     * the host reaches: hosts, which get the port of `port`, or host:port, separated by spaces or commas. Empty: only
+     * 127.0.0.1, so a core outside a sandbox stays closed to the network. Agents keep the 127.0.0.1 MCP URL.
+     */
+    listen: z.string().default(""),
+    /**
+     * The URL of the core in what the user opens: the board link in the MCP instructions, Open in browser and the
+     * frames of free-form pins on the native board. Empty: the 127.0.0.1 URL.
+     */
+    publicUrl: z.string().default(""),
     /**
      * A core that runs elsewhere, such as `agent-pinboard serve --dev web`, used instead of starting one. Its MCP
      * server, API and view are all taken from there.

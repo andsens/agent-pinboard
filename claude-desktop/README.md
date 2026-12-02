@@ -18,9 +18,10 @@ bridge (`docs/contracts.md`, section 9) for sessions in Claude Code, the desktop
 
 What it does:
 
-- **Core**: at session start, when nothing answers on `127.0.0.1:8790` (setting Port), it starts
-  `agent-pinboard serve --listen 127.0.0.1:<port> --detach`. The core detaches itself (a session of its own; on
-  Windows, no console), so it outlives the session and other sessions share it, with its output in `core.log` in its
+- **Core**: at session start, when nothing answers on `127.0.0.1:48790` (setting Port), it starts
+  `agent-pinboard serve --listen 127.0.0.1:<port> --detach`, with a further `--listen` for each of the setting Extra
+  addresses and `--public-url` for the setting Public URL, which the Browser and Open in browser buttons use too.
+  The core detaches itself (a session of its own; on Windows, no console), so it outlives the session and other sessions share it, with its output in `core.log` in its
   state directory. The binary is the setting Binary when set (the Nix package sets it to its own core); else the one a
   release bundles in this folder for the platform, `cores/<os>-<arch>/agent-pinboard[.exe]` with the view in `web/`
   (`$CLAUDE_PLUGIN_ROOT`, from `$.process.hookEnv()`); else `agent-pinboard` on the PATH. The setting View directory

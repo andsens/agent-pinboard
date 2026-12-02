@@ -60,7 +60,7 @@ A release carries the core for Linux, macOS and Windows on x86 and arm, so nothi
 binaries are not signed: macOS may quarantine the core and Windows SmartScreen may warn about it.
 
 Start a session and give the agent something that needs a choice. A band above the prompt shows the board once the
-first pin is up, and every board is at <http://127.0.0.1:8790/>. More in
+first pin is up, and every board is at <http://127.0.0.1:48790/>. More in
 [claude-desktop/README.md](claude-desktop/README.md).
 
 ### Paseo
@@ -81,14 +81,14 @@ Start the core and point the agent at its MCP server (streamable HTTP), with an 
 session. In a `.mcp.json`, for example:
 
 ```sh
-nix run github:andsens/agent-pinboard -- serve --listen 127.0.0.1:8790
+nix run github:andsens/agent-pinboard -- serve --listen 127.0.0.1:48790
 ```
 
 ```json
-{ "mcpServers": { "pinboard": { "type": "http", "url": "http://127.0.0.1:8790/mcp?agent=my-session" } } }
+{ "mcpServers": { "pinboard": { "type": "http", "url": "http://127.0.0.1:48790/mcp?agent=my-session" } } }
 ```
 
-Open <http://127.0.0.1:8790/> for the boards. Without a plugin nothing sends the answers by itself: type
+Open <http://127.0.0.1:48790/> for the boards. Without a plugin nothing sends the answers by itself: type
 `go pinboard` in the chat and the agent takes what is queued. Without Nix, build the core as in
 [docs/development.md](docs/development.md).
 

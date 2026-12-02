@@ -47,8 +47,20 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
           {input(
             "port",
             "Port",
-            "The port the core listens on, on 127.0.0.1. Agents keep the MCP address across restarts of the core while it stays the same. Empty: 8790, shared by agent-pinboard and agent-pinboard-dev. 0: a free port, new on every start.",
-            "8790",
+            "The port the core listens on, on 127.0.0.1. Agents keep the MCP address across restarts of the core while it stays the same. Empty: 48790, shared by agent-pinboard and agent-pinboard-dev. 0: a free port, new on every start.",
+            "48790",
+          )}
+          {input(
+            "listen",
+            "Extra addresses",
+            "More addresses the core listens on besides 127.0.0.1, such as the address of a sandbox that a browser on the host reaches: hosts, which get the port above, or host:port, separated by spaces or commas. Empty: only 127.0.0.1, which keeps a core outside a sandbox closed to the network.",
+            "169.254.1.2",
+          )}
+          {input(
+            "publicUrl",
+            "Public URL",
+            "The address of the core in what you open: board links from agents, Open in browser and free-form pins. Agents keep the 127.0.0.1 MCP address. Empty: the 127.0.0.1 address.",
+            "http://169.254.1.2:48790/",
           )}
           {input(
             "coreUrl",

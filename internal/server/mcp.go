@@ -107,7 +107,7 @@ func (s *Server) handle(raw json.RawMessage, agent, host string) any {
 			"protocolVersion": v,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "agent-pinboard", "title": "Agent pinboard", "version": version},
-			"instructions":    Instructions(host),
+			"instructions":    Instructions(host, s.public),
 		})
 	case "ping":
 		return rpcOK(m.ID, map[string]any{})

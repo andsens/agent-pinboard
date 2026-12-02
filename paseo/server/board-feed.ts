@@ -4,7 +4,10 @@ import type { BoardSummary } from "../shared/contracts";
 /** What a subscriber of `board.watch` gets: the board the agent owns, or null while it owns none. */
 export interface BoardFeedEvent {
   board: Board | null;
-  /** The base URL of the core the board came from; null before there is one. */
+  /**
+   * The base URL of the core the board came from, for what the user opens (the Public URL setting when set); null
+   * before there is one.
+   */
   base: string | null;
   error?: string;
 }
@@ -28,6 +31,8 @@ export class BoardFeed {
   private base: string | null = null;
   private boards: BoardSummary[] = [];
   private error: string | undefined;
+  /** The Public URL setting as a base, sent in place of `base` when set. */
+  private view = "";
 
   constructor(
     private readonly fetchBoard: (base: string, id: string) => Promise<Board | null>,
@@ -52,6 +57,13 @@ export class BoardFeed {
     for (const w of this.watchers) {
       if (moved || this.boardOf(w.agent, before) !== this.boardOf(w.agent, boards)) void this.refresh(w);
     }
+  }
+
+  /** The base URL that subscribers get in place of the one of the core; empty for that of the core. */
+  setView(view: string): void {
+    if (view === this.view) return;
+    this.view = view;
+    for (const w of this.watchers) void this.refresh(w);
   }
 
   /** The core has no boards to give: `error` says why. */
@@ -100,13 +112,13 @@ export class BoardFeed {
         }
         const id = this.boardOf(w.agent, this.boards);
         if (!id) {
-          this.send(w, { board: null, base });
+          this.send(w, { board: null, base: this.view || base });
           continue;
         }
         try {
           const board = await this.fetchBoard(base, id);
           // A list that moved on meanwhile asks again; a board that went (deleted) is no board.
-          if (!w.again) this.send(w, { board: board?.owner === w.agent ? board : null, base });
+          if (!w.again) this.send(w, { board: board?.owner === w.agent ? board : null, base: this.view || base });
         } catch (error) {
           this.log(`fetching board ${id}: ${error instanceof Error ? error.message : String(error)}`);
         }

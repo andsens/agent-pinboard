@@ -35,12 +35,18 @@ core: Paseo on desktop or in a browser on the daemon host. Elsewhere the pin, an
 drawn, says so and offers Open in browser, which opens the board in the view on the machine that runs the core. The pill icon carries a dot while the
 board has a new pin or an update the user hasn't seen. The settings screen sits under Settings > Plugins.
 
-The plugin server starts the core on the first RPC, subscription or agent launch, on `127.0.0.1:8790` (setting
+The plugin server starts the core on the first RPC, subscription or agent launch, on `127.0.0.1:48790` (setting
 Port; `0` for a free port on every start). Every interactive agent gets the MCP server `pinboard` at
 `<core>/mcp?agent=<agent ID>` in `agent.open.before`. The port stays the same across restarts of the core, plugin
 reloads and the switch to the dev plugin and back, so that URL keeps working in open agents. When another program
 holds the port, the core waits 5 seconds for it, then fails with an error naming the port, shown on the board and in
 `paseo plugin logs`.
+
+A core in a sandbox, such as a daemon in agent-sandbox, needs two more settings for a browser on the host: Extra
+addresses, the sandbox address (a port grant there lets the host reach it), and Public URL, the URL of the core at that
+address, for example `http://169.254.1.2:48790/`. The core then listens there too, takes requests from that origin,
+and the board links of agents, Open in browser and free-form pins use the public URL. Agents keep the loopback MCP URL.
+Both are empty by default, which keeps the core on loopback.
 
 The pills and the panel go by the owners in the board list of the core; the label is a mirror, written with
 `paseo agent update <agent> --label agent-pinboard.board=<board>` because the plugin SDK (0.18) can't write labels.

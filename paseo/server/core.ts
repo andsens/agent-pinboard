@@ -11,7 +11,7 @@ const STDERR_TAIL = 2_000;
  * The port the core listens on when the Port setting is empty. Fixed, so the MCP URL agents got stays valid across
  * restarts of the core, plugin reloads and the switch between agent-pinboard and agent-pinboard-dev (both use it).
  */
-export const DEFAULT_PORT = 8790;
+export const DEFAULT_PORT = 48790;
 
 export interface ServeConfig {
   /** The agent-pinboard binary: a path, or a name on PATH; empty for the default. */
@@ -25,6 +25,10 @@ export interface ServeConfig {
   checkout?: string;
   /** The Port setting: empty for `DEFAULT_PORT`, `0` for a free port the core picks. */
   port?: string;
+  /** The Extra addresses setting: hosts, or host:port, separated by spaces or commas, for more `--listen`s. */
+  listen?: string;
+  /** The Public URL setting: `--public-url`; empty for none. */
+  publicUrl?: string;
 }
 
 /** The `--listen` address of a Port setting; throws on a value that is no port. */
@@ -34,6 +38,18 @@ export function listenAddr(port: string | undefined): string {
   const n = /^\d+$/.test(text) ? Number(text) : NaN;
   if (!(n >= 0 && n <= 65535)) throw new Error(`agent-pinboard settings: Port ${JSON.stringify(text)} is no port (0 to 65535)`);
   return `127.0.0.1:${n}`;
+}
+
+/**
+ * The further `--listen` addresses of an Extra addresses setting: each a host, which gets the port of the Port
+ * setting, or a host:port. An IPv6 address goes in brackets.
+ */
+export function extraListenAddrs(listen: string | undefined, port: string | undefined): string[] {
+  const portOf = listenAddr(port).slice("127.0.0.1:".length);
+  return (listen ?? "")
+    .split(/[\s,]+/)
+    .filter((addr) => addr !== "")
+    .map((addr) => (/^(\[[^\]]*\]|[^:]*):\d+$/.test(addr) ? addr : `${addr}:${portOf}`));
 }
 
 /** How to start a core: the command, its arguments, where, and whether in a process group of its own. */
@@ -52,10 +68,13 @@ export type Terminate = (child: ChildProcessWithoutNullStreams) => Promise<void>
 export function serveArgs(config: ServeConfig): string[] {
   const state = config.state.trim();
   const checkout = config.checkout?.trim();
+  const publicUrl = config.publicUrl?.trim();
   return [
     "serve",
     "--listen",
     listenAddr(config.port),
+    ...extraListenAddrs(config.listen, config.port).flatMap((addr) => ["--listen", addr]),
+    ...(publicUrl ? ["--public-url", publicUrl] : []),
     ...(state ? ["--state", state] : []),
     ...(checkout ? ["--dev", "web"] : []),
   ];
@@ -96,6 +115,14 @@ export function baseOf(url: string): string {
   return u.toString();
 }
 
+/**
+ * The base URL of the core for what the user opens (Open in browser, the frame of a free-form pin): the Public URL
+ * setting when set, else `base`.
+ */
+export function publicBase(base: string, publicUrl: string | undefined): string {
+  return publicUrl?.trim() ? baseOf(publicUrl) : base;
+}
+
 /** The MCP URL of the core for one agent (contract section 6). */
 export function mcpUrl(base: string, agentId: string): string {
   const url = new URL("mcp", base);
@@ -111,7 +138,7 @@ interface Running {
 
 /**
  * One `agent-pinboard serve` process, started on first use and shared by everything in the plugin. A change of binary,
- * state directory or port restarts it; an exit clears it, so the next use starts a new one. `stop` ends it.
+ * state directory or addresses restarts it; an exit clears it, so the next use starts a new one. `stop` ends it.
  */
 export class CoreServer {
   private running: Running | null = null;
@@ -130,7 +157,7 @@ export class CoreServer {
       config.binary.trim() || this.defaultBinary,
       config.state.trim(),
       config.checkout?.trim() ?? "",
-      listenAddr(config.port),
+      serveArgs(config),
     ]);
     if (this.running && this.running.key !== key) await this.stop();
     if (!this.running) this.running = this.start(key, config);

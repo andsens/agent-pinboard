@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/andsens/agent-pinboard/internal/pinboard"
@@ -18,13 +19,37 @@ import (
 const usage = `agent-pinboard - a board where agents pin what needs the user
 
 Usage:
-  agent-pinboard serve [--listen <addr>] [--state <dir>] [--web <dir> | --dev <web-dir>] [--detach]
+  agent-pinboard serve [--listen <addr>]... [--public-url <url>] [--state <dir>]
+                       [--web <dir> | --dev <web-dir>] [--detach]
   agent-pinboard -h | --help
 
 Options:
-  --listen <addr>  Address to listen on [default: 127.0.0.1:0, a free port].
-                   A port that is taken is tried again for 5 seconds (a core
-                   that is stopping may still hold it).
+  --listen <addr>     Address to listen on [default: 127.0.0.1:0, a free port].
+                      A port that is taken is tried again for 5 seconds (a core
+                      that is stopping may still hold it). Repeat it to listen
+                      on more addresses: the first is the one serve prints.
+  --public-url <url>  The URL of the core in links meant for the user, such as
+                      the board link in the MCP instructions [default: the
+                      address the agent reached the core on]. Its origin is
+                      allowed, as is that of every further --listen address.
+  --state <dir>       State directory [default: $XDG_STATE_HOME/agent-pinboard].
+  --web <dir>         Directory of the built view [default:
+                      ../share/agent-pinboard/web beside the binary, else
+                      web/dist in the working directory].
+  --dev <web-dir>     Dev mode: serve <web-dir>/dist, rebuild it with npm run
+                      build on every change under <web-dir>/src or
+                      <web-dir>/static, and send event: reload to open views
+                      after each rebuild.
+  --detach            Run the core as a process of its own that outlives the
+                      caller (a new session; on Windows, no console), with its
+                      output appended to core.log in the state directory; exit
+                      once it listens, or with the end of the log when it fails.
+
+serve prints.
+  --public-url <url>  The URL of the core in links meant for the user, such as
+                   the board link in the MCP instructions [default: the
+                   address the agent reached the core on]. Its origin is
+                   allowed, as is that of every further --listen address.
   --state <dir>    State directory [default: $XDG_STATE_HOME/agent-pinboard].
   --web <dir>      Directory of the built view [default: ../share/agent-pinboard/web
                    beside the binary, else web/dist in the working directory].
@@ -51,7 +76,9 @@ func main() {
 	}
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, usage) }
-	listen := fs.String("listen", "127.0.0.1:0", "")
+	var listen addrs
+	fs.Var(&listen, "listen", "")
+	public := fs.String("public-url", "", "")
 	state := fs.String("state", "", "")
 	web := fs.String("web", "", "")
 	devDir := fs.String("dev", "", "")
@@ -94,21 +121,45 @@ func main() {
 	if err != nil {
 		log.Fatalf("agent-pinboard: %v", err)
 	}
-	ln, err := listenRetry(*listen, 5*time.Second)
-	if err != nil {
-		log.Fatalf("agent-pinboard: %v", err)
+	if len(listen) == 0 {
+		listen = addrs{"127.0.0.1:0"}
+	}
+	var lns []net.Listener
+	for _, addr := range listen {
+		ln, err := listenRetry(addr, 5*time.Second)
+		if err != nil {
+			log.Fatalf("agent-pinboard: %v", err)
+		}
+		lns = append(lns, ln)
 	}
 	srv := server.New(store, *web)
+	for _, ln := range lns[1:] {
+		if a, ok := ln.Addr().(*net.TCPAddr); ok && !a.IP.IsUnspecified() {
+			srv.AllowOrigin("http://" + ln.Addr().String())
+		}
+	}
+	if *public != "" {
+		srv.SetPublic(*public)
+	}
 	if dev != nil {
 		srv.EnableDev()
 		if err := dev.Watch(srv.Reload); err != nil {
 			log.Fatalf("agent-pinboard: %v", err)
 		}
 	}
-	fmt.Printf("listening http://%s\n", ln.Addr())
+	fmt.Printf("listening http://%s\n", lns[0].Addr())
 	os.Stdout.Sync()
-	log.Fatal(http.Serve(ln, srv))
+	for _, ln := range lns[1:] {
+		go func() { log.Fatal(http.Serve(ln, srv)) }()
+	}
+	log.Fatal(http.Serve(lns[0], srv))
 }
+
+// addrs collects the values of a flag given more than once
+type addrs []string
+
+func (a *addrs) String() string     { return strings.Join(*a, ",") }
+func (a *addrs) Set(v string) error { *a = append(*a, v); return nil }
 
 // listenRetry listens on addr, trying again for up to wait while the address is in use, so a core that starts while
 // the previous one still stops gets the same port.

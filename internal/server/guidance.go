@@ -31,13 +31,16 @@ Be short. The caps in the tool schemas are hard: the summary is one line that fi
 
 Each pin_* tool says when to use it, with an example; pin_html holds the callback API for free-form HTML pins.`
 
-// Instructions are the server instructions, with a link to the board at the address the agent reached the core on
-func Instructions(host string) string {
-	address := "<host:port of this server>"
-	if loopback(host, "") {
-		address = host
+// Instructions are the server instructions, with a link to the board at public, the URL of the core for the user,
+// or with public empty at the address the agent reached the core on
+func Instructions(host, public string) string {
+	base := "http://<host:port of this server>"
+	if public != "" {
+		base = public
+	} else if loopback(host, "") {
+		base = "http://" + host
 	}
-	return instructions + "\n\nTo point the user at your board in chat, link to http://" + address +
+	return instructions + "\n\nTo point the user at your board in chat, link to " + base +
 		"/?board=<board>, with the board ID from any pin_* or board_* answer."
 }
 

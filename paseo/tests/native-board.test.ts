@@ -137,6 +137,19 @@ describe("BoardFeed", () => {
     expect(events).toEqual([{ board: null, base: null, error: "no binary" }]);
   });
 
+  it("sends the public base in place of the core base once set, and fetches from the core base", async () => {
+    const fetchBoard = vi.fn(async () => board([pin("p1")]));
+    const feed = new BoardFeed(fetchBoard);
+    const events: { base: string | null }[] = [];
+    feed.add("a1", (e) => events.push(e));
+    feed.setBoards(BASE, [{ id: "b-1", owner: "a1", pins: 1, queued: 0 }]);
+    await settle();
+    feed.setView("http://169.254.1.2:48790/");
+    await settle();
+    expect(events.map((e) => e.base)).toEqual([BASE, "http://169.254.1.2:48790/"]);
+    expect(fetchBoard).toHaveBeenLastCalledWith(BASE, "b-1");
+  });
+
   it("stops sending to a watcher that left", async () => {
     const feed = new BoardFeed(async () => board([pin("p1")]));
     const push = vi.fn();
@@ -246,7 +259,7 @@ describe("pin UI shared with the view", () => {
 
 describe("pinPageUrl", () => {
   it("points at pin.html of the core with board, pin and theme", () => {
-    expect(pinPageUrl("http://127.0.0.1:8790", "b-1", "p2", "dark")).toBe("http://127.0.0.1:8790/pin.html?board=b-1&pin=p2&theme=dark");
-    expect(pinPageUrl("http://127.0.0.1:8790/x/?a=1", "b-1", "p2", "light")).toBe("http://127.0.0.1:8790/x/pin.html?board=b-1&pin=p2&theme=light");
+    expect(pinPageUrl("http://127.0.0.1:48790", "b-1", "p2", "dark")).toBe("http://127.0.0.1:48790/pin.html?board=b-1&pin=p2&theme=dark");
+    expect(pinPageUrl("http://127.0.0.1:48790/x/?a=1", "b-1", "p2", "light")).toBe("http://127.0.0.1:48790/x/pin.html?board=b-1&pin=p2&theme=light");
   });
 });

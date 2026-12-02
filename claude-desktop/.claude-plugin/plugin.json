@@ -14,7 +14,19 @@
       "type": "number",
       "title": "Port",
       "description": "The port of the core on 127.0.0.1, the same as the Paseo bridge uses",
-      "default": 8790
+      "default": 48790
+    },
+    "listen": {
+      "type": "string",
+      "title": "Extra addresses",
+      "description": "More addresses for a core this plugin starts to listen on besides 127.0.0.1, such as a sandbox address the host browser reaches: hosts, which get the port above, or host:port, separated by spaces or commas; empty for 127.0.0.1 only",
+      "default": ""
+    },
+    "publicUrl": {
+      "type": "string",
+      "title": "Public URL",
+      "description": "The core in what you open (Browser, Open in browser) and in board links from agents; empty for the 127.0.0.1 address",
+      "default": ""
     },
     "web": {
       "type": "string",

@@ -41,7 +41,11 @@ type McpContent = { type: string; text?: string }
 
 // Module state: starts over on a reload, which is fine, since everything is read again from the core.
 const live = {
-  core: 'http://127.0.0.1:8790',
+  core: 'http://127.0.0.1:48790',
+  // The setting Public URL, without a trailing slash: the core in what the user opens; empty for live.core
+  publicUrl: '',
+  // The setting Extra addresses: more --listen addresses for a core this plugin starts
+  listen: [] as string[],
   // The setting Binary; empty to find the core (resolveCore)
   binary: '',
   web: '',
@@ -119,10 +123,23 @@ async function nameBoard($: EngineInterface, row: BoardRow, now: number) {
 }
 
 function configure(options: PluginOptions) {
-  const port = typeof options.port === 'number' ? options.port : 8790
+  const port = typeof options.port === 'number' ? options.port : 48790
   live.core = `http://127.0.0.1:${port}`
+  live.publicUrl = typeof options.publicUrl === 'string' ? options.publicUrl.trim().replace(/\/+$/, '') : ''
+  live.listen =
+    typeof options.listen === 'string'
+      ? options.listen
+          .split(/[\s,]+/)
+          .filter(a => a !== '')
+          .map(a => (/^(\[[^\]]*\]|[^:]*):\d+$/.test(a) ? a : `${a}:${port}`))
+      : []
   if (typeof options.binary === 'string' && options.binary !== '') live.binary = options.binary
   if (typeof options.web === 'string') live.web = options.web
+}
+
+// The core in what the user opens: the Public URL setting, else the loopback address
+function viewBase(): string {
+  return live.publicUrl || live.core
 }
 
 async function coreUp($: EngineInterface): Promise<boolean> {
@@ -168,7 +185,16 @@ async function startCore($: EngineInterface): Promise<boolean> {
   live.startedAt = await $.clock.now()
   const listen = live.core.replace(/^http:\/\//, '')
   const { binary, web } = await resolveCore($)
-  const argv = [binary, 'serve', '--listen', listen, '--detach', ...(web ? ['--web', web] : [])]
+  const argv = [
+    binary,
+    'serve',
+    '--listen',
+    listen,
+    ...live.listen.flatMap(a => ['--listen', a]),
+    ...(live.publicUrl ? ['--public-url', live.publicUrl] : []),
+    '--detach',
+    ...(web ? ['--web', web] : []),
+  ]
   try {
     const res = await $.process.run(argv)
     if (res.exitCode !== 0) {
@@ -853,7 +879,7 @@ export const register: Register = (on, options) => {
       el,
       folds: await read($, folds),
       now: await $.clock.now(),
-      url: `${live.core}/?board=${data.id}`,
+      url: `${viewBase()}/?board=${data.id}`,
       surface: e.surface,
     }
     return boardPane($, c, data, await read($, paneError), e.props.placement)
@@ -887,7 +913,7 @@ export const register: Register = (on, options) => {
     if (view === null) return next(e)
 
     const { Box, Button, Text } = $.ui.resolve(e)
-    const url = `${live.core}/?board=${view.id}`
+    const url = `${viewBase()}/?board=${view.id}`
 
     return (
       <Box>

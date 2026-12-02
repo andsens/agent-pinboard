@@ -76,7 +76,7 @@ async function start(...[$, on]: Parameters<TestBody>) {
   on('mcp.call', () => ({ value: { isError: true, content: [] } }))
   on('http.fetch', (_, e) => {
     const method = e.init?.method ?? 'GET'
-    const url = e.url.replace('http://127.0.0.1:8790', '')
+    const url = e.url.replace('http://127.0.0.1:48790', '')
     reqs.push({ url, method, body: typeof e.init?.body === 'string' ? e.init.body : undefined })
     if (url.startsWith('/mcp')) return reply(200, JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [] } }))
     if (url === '/api/boards') {

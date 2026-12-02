@@ -13,7 +13,7 @@ import { BoardFeed } from "./server/board-feed";
 import { followBoards } from "./server/boards";
 import { getAttachment, getBoard, markSeen, putAnswer, putDraft } from "./server/core-api";
 import { findCheckout } from "./server/checkout";
-import { CoreServer, baseOf, mcpUrl } from "./server/core";
+import { CoreServer, baseOf, mcpUrl, publicBase } from "./server/core";
 import { DEFAULT_BINARY } from "./server/default-binary";
 import { DEFAULT_PASEO } from "./server/default-paseo";
 import { Delivery, deliverBoard } from "./server/deliver";
@@ -88,9 +88,10 @@ export default function contribute(server: PluginServerContext) {
 
   // From a checkout, the plugin is the dev plugin: its core is the checkout with serve --dev web (contract section 9).
   const serveConfig = async (values: Awaited<ReturnType<typeof readSettings>>) => {
-    if (PACKAGED) return { binary: values.binary, state: values.state, port: values.port };
+    const config = { binary: values.binary, state: values.state, port: values.port, listen: values.listen, publicUrl: values.publicUrl };
+    if (PACKAGED) return config;
     const checkout = values.checkout.trim() || (await findCheckout());
-    return { binary: values.binary, state: values.state, port: values.port, checkout };
+    return { ...config, checkout };
   };
 
   // The board label follows the owners the core reports; a label set by hand is a transfer (contract section 9).
@@ -203,6 +204,7 @@ export default function contribute(server: PluginServerContext) {
   const coreBase = async (): Promise<string> => {
     const values = await readSettings();
     const override = values.coreUrl.trim();
+    feed.setView(values.publicUrl.trim() ? baseOf(values.publicUrl) : "");
     if (!override) {
       // a dev core set before: the started core is used again
       const base = baseOf(await core.url(await serveConfig(values)));
@@ -276,7 +278,8 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(coreUrlRpc, async (_input, { paseo }) => {
     watch(paseo);
-    return { url: await coreBase() };
+    const base = await coreBase();
+    return { url: publicBase(base, (await readSettings()).publicUrl) };
   });
 
   // Every interactive agent gets the MCP server of the core on every launch, with the agent ID in the URL (contract

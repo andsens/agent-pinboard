@@ -119,6 +119,63 @@ func TestOriginCheck(t *testing.T) {
 	}
 }
 
+// A core reachable at another address (a sandbox address the host browser uses) allows that origin too, and
+// nothing more
+func TestOriginCheckAllowsPublicAndExtraOrigins(t *testing.T) {
+	store, err := pinboard.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := New(store, "")
+	srv.SetPublic("http://169.254.1.2:48790/")
+	srv.AllowOrigin("http://10.0.0.5:48790")
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+	ping := `{"jsonrpc":"2.0","id":1,"method":"ping"}`
+	for origin, want := range map[string]int{
+		"http://169.254.1.2:48790":  200,
+		"http://10.0.0.5:48790":     200,
+		"http://localhost:5173":     200,
+		"http://169.254.1.2:1":      403,
+		"http://169.254.1.2":        403,
+		"https://169.254.1.2:48790": 403,
+		"http://evil.example":       403,
+	} {
+		if code, _ := do(t, "POST", ts.URL+"/mcp", origin, ping); code != want {
+			t.Errorf("Origin %q: %d, want %d", origin, code, want)
+		}
+	}
+}
+
+// The board link in the instructions goes to the public URL when there is one, else to the loopback address the
+// agent reached the core on
+func TestInstructionsBoardLink(t *testing.T) {
+	for _, c := range []struct{ host, public, want string }{
+		{"127.0.0.1:48790", "", "link to http://127.0.0.1:48790/?board=<board>"},
+		{"127.0.0.1:48790", "http://169.254.1.2:48790", "link to http://169.254.1.2:48790/?board=<board>"},
+		{"10.0.0.5:48790", "", "link to http://<host:port of this server>/?board=<board>"},
+	} {
+		if got := Instructions(c.host, c.public); !strings.Contains(got, c.want) {
+			t.Errorf("Instructions(%q, %q) lacks %q", c.host, c.public, c.want)
+		}
+	}
+}
+
+func TestMCPInstructionsUsePublicURL(t *testing.T) {
+	store, err := pinboard.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := New(store, "")
+	srv.SetPublic("http://169.254.1.2:48790/")
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+	_, out := do(t, "POST", ts.URL+"/mcp", "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	if !strings.Contains(out, "http://169.254.1.2:48790/?board=") {
+		t.Errorf("initialize should link the board at the public URL: %s", out)
+	}
+}
+
 func TestHealth(t *testing.T) {
 	ts, _ := start(t)
 	if code, out := do(t, "GET", ts.URL+"/api/health", "", ""); code != 204 || out != "" {
@@ -159,7 +216,7 @@ func TestProtocol(t *testing.T) {
 }
 
 func TestGuidanceLengths(t *testing.T) {
-	if n := utf8.RuneCountInString(Instructions("127.0.0.1:65535")); n >= InstructionsMax {
+	if n := utf8.RuneCountInString(Instructions("127.0.0.1:65535", "")); n >= InstructionsMax {
 		t.Errorf("instructions: %d characters, the limit is %d", n, InstructionsMax)
 	}
 	for _, name := range toolNames() {
@@ -171,14 +228,14 @@ func TestGuidanceLengths(t *testing.T) {
 			t.Errorf("%s: %d characters, the limit is %d", name, n, DescriptionMax)
 		}
 	}
-	if !strings.Contains(Instructions(""), "the next ask goes on the board too") {
+	if !strings.Contains(Instructions("", ""), "the next ask goes on the board too") {
 		t.Error("instructions should keep asks on the board after an answer")
 	}
-	if !strings.Contains(Instructions(""), "go pinboard") {
+	if !strings.Contains(Instructions("", ""), "go pinboard") {
 		t.Error("instructions should say what to do on \"go pinboard\"")
 	}
 	// The opening states the rule, so an agent with no other context puts its asks on the board.
-	opening := Instructions("")[:800]
+	opening := Instructions("", "")[:800]
 	for _, want := range []string{"Every ask of the user goes on this pinboard, never only in chat", "decisions, approvals, offers to do more", "tasks only they can do", "relayed from workers, leaks", "don't repeat the question or its options", "ends with pins instead", "status pin", "Chat keeps explanations and results", "pin_task with the command in its command field", "holds over any older note or memory"} {
 		if !strings.Contains(opening, want) {
 			t.Errorf("the opening of the instructions should say %q", want)

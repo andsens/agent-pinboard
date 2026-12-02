@@ -404,15 +404,20 @@ The server instructions cover:
 - Which tool description holds what: each `pin_*` tool says when to use that kind and gives one example; `pin_html`
   holds the callback API of section 5, a working example, and the shape of the value in `board_take` and the
   answers message.
-- How to link to the board in chat: `http://<host>/?board=<board>`, with `<host>` the `Host` header of the request
-  when it is a loopback address.
+- How to link to the board in chat: `<public URL>/?board=<board>` when the core has `--public-url`, else
+  `http://<host>/?board=<board>`, with `<host>` the `Host` header of the request when it is a loopback address.
 
 ## 7. HTTP API and view
 
 The core listens on `127.0.0.1` with a port it picks, or the one given with `--listen <addr>` (a port that is taken
 is tried again for 5 seconds, then the core exits naming it), and prints
-`listening <url>` as the first line on stdout, so a bridge that starts it can read the URL. Command line:
-`agent-pinboard serve [--listen <addr>] [--state <dir>] [--web <dir> | --dev <web-dir>] [--detach]`, `--state`
+`listening <url>` as the first line on stdout, so a bridge that starts it can read the URL. `--listen` may be given
+more than once: the core then listens on every address, and the line names the first. `--public-url <url>` is the
+address of the core in links meant for the user, such as the board link in the server instructions (section 6), for a
+core the user reaches at another address than the agents do (a core in a sandbox, reached from the host through a
+port grant). Command line:
+`agent-pinboard serve [--listen <addr>]... [--public-url <url>] [--state <dir>] [--web <dir> | --dev <web-dir>]
+[--detach]`, `--state`
 replacing `$XDG_STATE_HOME/agent-pinboard` and `--web` naming the directory of the built view. `--detach` runs the
 core as a process of its own that outlives the caller (a new session; on Windows, no console and a process group of
 its own), its output appended to `core.log` in the state directory; the caller prints the core's `listening` line and
@@ -421,8 +426,9 @@ again for 5 seconds on Windows too. Without `--web` the core looks for
 `../share/agent-pinboard/web` beside the binary (where a Nix package puts it), then `web/dist` in the working
 directory, each holding an `index.html`; without either, `GET /` serves a short page saying the view isn't built.
 
-Any request with an `Origin` header other than `http://127.0.0.1`, `http://localhost` or `http://[::1]` (any port) is
-refused with `403`, for `/mcp` and for every write under `/api`.
+Any request with an `Origin` header other than `http://127.0.0.1`, `http://localhost` or `http://[::1]` (any port),
+the origin of `--public-url`, or `http://<addr>` of a further `--listen` address that names a host (`0.0.0.0` and
+`[::]` name none) is refused with `403`, for `/mcp` and for every write under `/api`.
 
 | Method and path | Answer |
 |---|---|
@@ -597,9 +603,13 @@ follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.
 - **Core**: starts `agent-pinboard serve` on the daemon machine on first use (the binary set in the plugin settings,
   else the one shipped with the plugin through Nix, else `agent-pinboard` on `PATH`), with `--state` when the settings
   name a directory, reads `listening <url>`, and stops it with the plugin. The core listens on a fixed port,
-  `--listen 127.0.0.1:8790` by default, the same for the packaged and the dev plugin, so the MCP URL an open agent
+  `--listen 127.0.0.1:48790` by default, the same for the packaged and the dev plugin, so the MCP URL an open agent
   holds keeps working across restarts of the core, plugin reloads and the switch between the two. The
-  setting Port changes it; `0` lets the core pick a free port on every start. The setting Core URL points the plugin at a
+  setting Port changes it; `0` lets the core pick a free port on every start. The setting Extra addresses adds a
+  `--listen` per address (a host gets the port of the setting Port), and Public URL passes `--public-url` and stands
+  in for the core URL in everything the user opens from the native board (Open in browser, the frame of a free-form
+  pin). Both are empty by default, so the core listens on loopback only; agents keep the loopback MCP URL either way.
+  The setting Core URL points the plugin at a
   core that runs elsewhere (`agent-pinboard serve --dev web`) instead: view, API and MCP server all come from there.
 - **Dev plugin**: the same `paseo/` installed from a checkout under another ID (`agent-pinboard-dev`, as
   beads-graph has `beads-graph-dev`), with the packaged plugin switched off. Paseo tells a plugin neither its

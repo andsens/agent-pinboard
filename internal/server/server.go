@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -26,10 +27,38 @@ import (
 const maxBody = 4 << 20
 
 type Server struct {
-	store  *pinboard.Store
-	web    string // directory of the built view, or ""
-	events *hub
-	mux    *http.ServeMux
+	store   *pinboard.Store
+	web     string // directory of the built view, or ""
+	events  *hub
+	mux     *http.ServeMux
+	public  string          // the URL links for the user point at (SetPublic), or ""
+	origins map[string]bool // origins allowed besides loopback ones (AllowOrigin)
+}
+
+// SetPublic makes url the address of the core in links meant for the user, such as the board link in the MCP
+// instructions, and allows its origin. Agents keep the address they reached the core on.
+func (s *Server) SetPublic(url string) {
+	s.public = strings.TrimRight(url, "/")
+	if o := originOf(url); o != "" {
+		s.AllowOrigin(o)
+	}
+}
+
+// AllowOrigin allows origin (scheme://host[:port]) where only loopback origins are allowed otherwise
+func (s *Server) AllowOrigin(origin string) {
+	if s.origins == nil {
+		s.origins = map[string]bool{}
+	}
+	s.origins[strings.ToLower(origin)] = true
+}
+
+// originOf gives scheme://host[:port] of an absolute URL, else ""
+func originOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
 }
 
 // New wires a store to the HTTP handlers. web is the directory of the built view; "" serves a placeholder page.
@@ -65,16 +94,16 @@ func New(store *pinboard.Store, web string) *Server {
 // ServeHTTP refuses requests from pages elsewhere (DNS rebinding) for /mcp and every write under /api
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	write := r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions
-	if (r.URL.Path == "/mcp" || (write && strings.HasPrefix(r.URL.Path, "/api/"))) && !originAllowed(r.Header.Get("Origin")) {
+	if (r.URL.Path == "/mcp" || (write && strings.HasPrefix(r.URL.Path, "/api/"))) && !s.originAllowed(r.Header.Get("Origin")) {
 		http.Error(w, "origin not allowed", http.StatusForbidden)
 		return
 	}
 	s.mux.ServeHTTP(w, r)
 }
 
-// originAllowed: no Origin header, or a loopback one with any port
-func originAllowed(origin string) bool {
-	if origin == "" {
+// originAllowed: no Origin header, a loopback one with any port, or one allowed with AllowOrigin
+func (s *Server) originAllowed(origin string) bool {
+	if origin == "" || s.origins[strings.ToLower(origin)] {
 		return true
 	}
 	return loopback(strings.TrimPrefix(origin, "http://"), origin)
