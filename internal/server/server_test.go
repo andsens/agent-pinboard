@@ -171,6 +171,9 @@ func TestGuidanceLengths(t *testing.T) {
 			t.Errorf("%s: %d characters, the limit is %d", name, n, DescriptionMax)
 		}
 	}
+	if !strings.Contains(Instructions(""), "the next ask goes on the board too") {
+		t.Error("instructions should keep asks on the board after an answer")
+	}
 	if !strings.Contains(Instructions(""), "go pinboard") {
 		t.Error("instructions should say what to do on \"go pinboard\"")
 	}
