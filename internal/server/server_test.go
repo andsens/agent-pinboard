@@ -22,7 +22,7 @@ func start(t *testing.T) (*httptest.Server, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(New(store))
+	ts := httptest.NewServer(New(store, "core.example"))
 	t.Cleanup(ts.Close)
 	return ts, dir
 }
@@ -109,11 +109,81 @@ func TestOriginCheck(t *testing.T) {
 		{"DELETE", "/api/boards/b-nope", "http://evil.example", 403},
 		{"POST", "/api/boards/b-nope/flush", "http://evil.example", 403},
 		{"DELETE", "/api/boards/b-nope", "http://localhost:1", 404},
-		{"GET", "/api/boards", "http://evil.example", 200},
+		{"GET", "/api/boards", "http://evil.example", 403},
+		{"GET", "/api/boards", "http://localhost:5173", 200},
 	} {
 		code, _ := do(t, c.method, ts.URL+c.path, c.origin, init)
 		if code != c.want {
 			t.Errorf("%s %s Origin %q: %d, want %d", c.method, c.path, c.origin, code, c.want)
+		}
+	}
+}
+
+// A page that rebinds its name to the address of the core sends that name as Host
+func TestHostCheck(t *testing.T) {
+	ts, _ := start(t)
+	for host, want := range map[string]int{
+		"attacker.example:48790": 403,
+		"127.0.0.1.evil.example": 403,
+		"localhost.evil.example": 403,
+		"127.0.0.1:48790":        200,
+		"127.0.0.1":              200,
+		"localhost:1":            200,
+		"LOCALHOST":              200,
+		"[::1]:48790":            200,
+		"[::1]":                  200,
+		"192.0.2.7:48790":        200,
+		"core.example:48790":     200,
+		"Core.Example":           200,
+		"sub.core.example:48790": 403,
+	} {
+		for _, path := range []string{"/api/boards", "/api/health", "/api/events", "/mcp"} {
+			req, _ := http.NewRequest("GET", ts.URL+path, nil)
+			req.Host = host
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res.Body.Close()
+			if (res.StatusCode == 403) != (want == 403) {
+				t.Errorf("GET %s Host %q: %d, want %d", path, host, res.StatusCode, want)
+			}
+		}
+	}
+}
+
+func TestErrorsAreJSON(t *testing.T) {
+	ts, _ := start(t)
+	board, _ := tool(t, ts, "a", "pin_status", map[string]any{"summary": "s"})
+	id := board["board"].(string)
+	for _, c := range []struct {
+		method, path, origin string
+		want                 int
+	}{
+		{"GET", "/api/boards", "http://evil.example", 403},
+		{"GET", "/", "", 404},
+		{"GET", "/nope", "", 404},
+		{"GET", "/api/boards/" + id + "/attachments/p1/x", "", 404},
+		{"POST", "/api/boards", "", 405},
+		{"GET", "/api/boards/" + id + "/flush", "", 405},
+		{"GET", "/mcp", "", 405},
+	} {
+		req, _ := http.NewRequest(c.method, ts.URL+c.path, nil)
+		if c.origin != "" {
+			req.Header.Set("Origin", c.origin)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body struct{ Error string }
+		err = json.NewDecoder(res.Body).Decode(&body)
+		res.Body.Close()
+		if res.StatusCode != c.want || res.Header.Get("Content-Type") != "application/json" || err != nil || body.Error == "" {
+			t.Errorf("%s %s: %d %s, error %q (%v), want %d with a JSON error", c.method, c.path, res.StatusCode, res.Header.Get("Content-Type"), body.Error, err, c.want)
+		}
+		if c.want == 405 && res.Header.Get("Allow") == "" {
+			t.Errorf("%s %s: 405 without Allow", c.method, c.path)
 		}
 	}
 }
@@ -159,6 +229,14 @@ func TestProtocol(t *testing.T) {
 	if code, _ := do(t, "POST", ts.URL+"/mcp", "", `{"jsonrpc":"2.0","method":"notifications/initialized"}`); code != 202 {
 		t.Errorf("notification: %d", code)
 	}
+	for _, response := range []string{`{"jsonrpc":"2.0","id":5,"result":{}}`, `{"jsonrpc":"2.0","id":5,"error":{"code":-1,"message":"m"}}`, `{"jsonrpc":"2.0","id":null,"result":{}}`} {
+		if code, out := do(t, "POST", ts.URL+"/mcp", "", response); code != 202 || out != "" {
+			t.Errorf("response %s: %d %s, want 202", response, code, out)
+		}
+	}
+	if code, out := do(t, "POST", ts.URL+"/mcp", "", `{"jsonrpc":"2.0","id":7}`); code != 200 || !strings.Contains(out, "-32600") {
+		t.Errorf("a message with only an ID: %d %s, want -32600", code, out)
+	}
 	if code, out := do(t, "POST", ts.URL+"/mcp", "", `[{"jsonrpc":"2.0","id":1,"method":"ping"},{"jsonrpc":"2.0","method":"x"}]`); code != 200 || !strings.HasPrefix(out, "[") {
 		t.Errorf("batch: %d %s", code, out)
 	}
@@ -173,6 +251,46 @@ func TestProtocol(t *testing.T) {
 	}
 	if code, _ := do(t, "GET", ts.URL+"/", "", ""); code != 404 {
 		t.Errorf("GET /: %d, want 404 (no view)", code)
+	}
+}
+
+func TestServerInfoVersion(t *testing.T) {
+	ts, _ := start(t)
+	initialized := func() string {
+		_, out := do(t, "POST", ts.URL+"/mcp", "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+		var r struct {
+			Result struct{ ServerInfo struct{ Version string } }
+		}
+		if err := json.Unmarshal([]byte(out), &r); err != nil {
+			t.Fatal(err)
+		}
+		return r.Result.ServerInfo.Version
+	}
+	stamped := version
+	t.Cleanup(func() { version = stamped })
+	// a test binary carries no version of a checkout
+	version = ""
+	if v := initialized(); v != "0.0.0" {
+		t.Errorf("version %q of an unstamped build, want 0.0.0", v)
+	}
+	version = "1.2.3"
+	if v := initialized(); v != "1.2.3" {
+		t.Errorf("version %q, want the stamped 1.2.3", v)
+	}
+}
+
+// An agent ID over the cap is refused, where a cut one would share the board of every ID with the same start
+func TestAgentIDCap(t *testing.T) {
+	ts, _ := start(t)
+	long := strings.Repeat("é", pinboard.AgentMax)
+	if out, isErr := tool(t, ts, long, "pin_status", map[string]any{"summary": "s"}); isErr {
+		t.Fatalf("an agent ID of %d characters: %v", pinboard.AgentMax, out)
+	}
+	for _, name := range []string{"board_read", "pin_status"} {
+		out, isErr := tool(t, ts, long+"x", name, map[string]any{})
+		if msg, _ := out["error"].(string); !isErr || !strings.Contains(msg, "201 characters") {
+			t.Errorf("%s with an agent ID of 201 characters: %v, want a tool error naming the length", name, out)
+		}
 	}
 }
 

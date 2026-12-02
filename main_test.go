@@ -1,22 +1,87 @@
 package main
 
 import (
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
 
-// With PINBOARD_TEST_MAIN set, the test binary is the core, so detach can start it as itself.
+// With PINBOARD_TEST_MAIN set, the test binary is the core, so detach can start it as itself. The value is how many
+// processes may run as the core in a row, each starting the next, so a core that keeps detaching ends.
 func TestMain(m *testing.M) {
-	if os.Getenv("PINBOARD_TEST_MAIN") != "" {
+	if left := os.Getenv("PINBOARD_TEST_MAIN"); left != "" {
+		n, _ := strconv.Atoi(left)
+		if n < 1 {
+			fmt.Fprintln(os.Stderr, "the core started itself once too often")
+			os.Exit(3)
+		}
+		os.Setenv("PINBOARD_TEST_MAIN", strconv.Itoa(n-1))
 		main()
 		return
 	}
 	os.Exit(m.Run())
+}
+
+// The detached core must serve whichever way the flag was spelled, where one that got the flag again detaches again.
+func TestDetachSpelledWithAValue(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range []string{"--detach", "--detach=true", "-detach=1"} {
+		state := t.TempDir()
+		// The address fails the listen, so the detached core reports it and nothing is left running
+		cmd := exec.Command(exe, "serve", flag, "--listen", "not an address", "--state", state)
+		cmd.Env = append(os.Environ(), "PINBOARD_TEST_MAIN=2")
+		out, _ := cmd.CombinedOutput()
+		if !strings.Contains(string(out), "not an address") || strings.Contains(string(out), "once too often") {
+			t.Errorf("%s: %s\nwant the listen error of the detached core", flag, out)
+		}
+	}
+}
+
+func TestHeaderTimeoutDropsASilentConnection(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httpServer(http.NotFoundHandler())
+	go srv.Serve(ln)
+	defer srv.Close()
+	conn, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fmt.Fprint(conn, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+	conn.SetReadDeadline(time.Now().Add(headerTimeout + 3*time.Second))
+	started := time.Now()
+	if _, err := io.ReadAll(conn); err != nil {
+		t.Fatalf("the connection stayed open: %v", err)
+	}
+	if d := time.Since(started); d < headerTimeout-time.Second {
+		t.Errorf("dropped after %s, before the %s a client gets", d, headerTimeout)
+	}
+}
+
+func TestLoopback(t *testing.T) {
+	for addr, want := range map[string]bool{"127.0.0.1:1": true, "[::1]:1": true, "127.8.9.10:1": true, "0.0.0.0:1": false, "[::]:1": false, "192.0.2.7:1": false} {
+		tcp, err := net.ResolveTCPAddr("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := loopback(tcp); got != want {
+			t.Errorf("loopback(%s) = %v, want %v", addr, got, want)
+		}
+	}
 }
 
 func TestDetachStartsACoreThatOutlivesIt(t *testing.T) {

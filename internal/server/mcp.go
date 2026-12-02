@@ -8,7 +8,9 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"runtime/debug"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/andsens/pinboard/internal/pinboard"
 )
@@ -16,12 +18,26 @@ import (
 // Versions of the MCP protocol this server speaks, newest first
 var Versions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
 
-const version = "0.1.0"
+// version of the build, set with -ldflags -X (the flake does)
+var version string
+
+// buildVersion is version, else the version go build took from the tag or commit of the checkout, else 0.0.0
+func buildVersion() string {
+	if version != "" {
+		return version
+	}
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+		return strings.TrimPrefix(bi.Main.Version, "v")
+	}
+	return "0.0.0"
+}
 
 type rpcMessage struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
 	Params json.RawMessage `json:"params"`
+	Result json.RawMessage `json:"result"`
+	Error  json.RawMessage `json:"error"`
 }
 
 func rpcError(id json.RawMessage, code int, msg string) map[string]any {
@@ -44,9 +60,6 @@ func (s *Server) mcpPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	agent := strings.TrimSpace(r.URL.Query().Get("agent"))
-	if len(agent) > pinboard.AgentMax {
-		agent = agent[:pinboard.AgentMax]
-	}
 	body = bytes.TrimSpace(body)
 	if len(body) > 0 && body[0] == '[' {
 		var msgs []json.RawMessage
@@ -82,7 +95,7 @@ func (s *Server) handle(raw json.RawMessage, agent string) any {
 	}
 	isRequest := m.ID != nil && string(m.ID) != "null"
 	if m.Method == "" {
-		if isRequest {
+		if isRequest && m.Result == nil && m.Error == nil {
 			return rpcError(m.ID, -32600, "invalid request")
 		}
 		return nil // a response to something never asked
@@ -105,7 +118,7 @@ func (s *Server) handle(raw json.RawMessage, agent string) any {
 		return rpcOK(m.ID, map[string]any{
 			"protocolVersion": v,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
-			"serverInfo":      map[string]any{"name": "pinboard", "title": "Pinboard", "version": version},
+			"serverInfo":      map[string]any{"name": "pinboard", "title": "Pinboard", "version": buildVersion()},
 			"instructions":    instructions,
 		})
 	case "ping":
@@ -189,6 +202,9 @@ func takeArgs(args map[string]json.RawMessage, targets map[string]any) error {
 func (s *Server) call(name string, args map[string]json.RawMessage, agent string) (any, error) {
 	if agent == "" {
 		return nil, toolErr("no agent: the MCP URL needs ?agent=<agent ID>, which the host bridge puts there")
+	}
+	if n := utf8.RuneCountInString(agent); n > pinboard.AgentMax {
+		return nil, toolErr("agent: the agent ID in ?agent= has %d characters, over the %d an agent ID may have", n, pinboard.AgentMax)
 	}
 	if args == nil {
 		args = map[string]json.RawMessage{}

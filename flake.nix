@@ -30,6 +30,7 @@
               fileset = lib.fileset.unions [
                 ./go.mod
                 ./main.go
+                ./main_test.go
                 ./addrinuse.go
                 ./addrinuse_windows.go
                 ./detach.go
@@ -42,6 +43,7 @@
             };
             # no dependencies outside the standard library
             vendorHash = null;
+            ldflags = [ "-X github.com/andsens/pinboard/internal/server.version=${version}" ];
             meta = {
               description = "A board where agents pin what needs the user";
               mainProgram = "pinboard";

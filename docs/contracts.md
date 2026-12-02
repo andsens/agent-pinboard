@@ -308,7 +308,8 @@ Protocol versions as beads-graph: `2025-11-25`, `2025-06-18`, `2025-03-26`, `202
 the client version when it is one of these, else the newest.
 
 `?agent=` names the calling agent: the host bridge puts it in the URL (Paseo: the agent ID). The core finds the board
-of the caller by it. A call without `?agent=` is a tool error for every tool.
+of the caller by it. A call without `?agent=`, or with an agent ID of more than 200 characters, is a tool error for
+every tool.
 
 The caps of section 2 are in the tool input schemas (`maxLength`, `maxItems`), so the client refuses a long text
 before it reaches the core; the core checks them again and answers a breach as a tool error naming the field and the
@@ -375,8 +376,10 @@ exits 0 once the core listens, or exits 1 with the end of the log when the core 
 again for 5 seconds on Windows too. `GET /` and every other path outside the table below answer `404`.
 
 Any request with an `Origin` header other than `http://127.0.0.1`, `http://localhost` or `http://[::1]` (any port)
-is refused with `403`, for `/mcp` and for every write under `/api`. The bridges send no `Origin`, so this only keeps a
-web page in a browser on the same machine from writing to the core (DNS rebinding, cross-site requests).
+is refused with `403`, and so is any request whose `Host` header is a name other than `localhost` or the host given
+with `--listen` (an IP address passes, with any port). The bridges send no `Origin` and reach the core by address, so
+this only keeps a web page in a browser on the same machine from reading the core or writing to it (DNS rebinding,
+cross-site requests). A core that listens on an address other than loopback says so in one line on stderr at start.
 
 | Method and path | Answer |
 |---|---|
@@ -575,7 +578,7 @@ works; correct any of them.
 12. The queue goes through the bridge as one Paseo message, only to an idle agent and after 3 quiet seconds on the
     board; a failed send puts the answers back in the queue. Mid-turn delivery (steering) is left out.
 13. Removed with free-form pins.
-14. The Origin check of `/mcp` covers every write under `/api` as well.
+14. The Origin check covers every request, reads included, next to a check of the `Host` header.
 15. Link targets for `message` and `transcript` are whatever ID the harness uses; the host decides whether it can
     open them.
 16. Text caps count characters; images count bytes. Link targets and `source.transcript`

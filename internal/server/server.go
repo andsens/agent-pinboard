@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -27,11 +29,12 @@ type Server struct {
 	store  *pinboard.Store
 	events *hub
 	mux    *http.ServeMux
+	host   string
 }
 
-// New wires a store to the HTTP handlers.
-func New(store *pinboard.Store) *Server {
-	s := &Server{store: store, events: newHub(), mux: http.NewServeMux()}
+// New wires a store to the HTTP handlers. host is the host the core listens on, a name requests may carry as Host.
+func New(store *pinboard.Store, host string) *Server {
+	s := &Server{store: store, events: newHub(), mux: http.NewServeMux(), host: strings.ToLower(host)}
 	store.OnChange = s.events.changed
 	m := s.mux
 	// For probes, such as a memo injector asking whether the board is up: answers at once, touches no board
@@ -53,19 +56,60 @@ func New(store *pinboard.Store) *Server {
 	m.HandleFunc("POST /mcp", s.mcpPost)
 	m.HandleFunc("GET /mcp", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Allow", "POST")
-		http.Error(w, "POST JSON-RPC messages here", http.StatusMethodNotAllowed)
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST JSON-RPC messages here"})
 	})
 	return s
 }
 
-// ServeHTTP refuses requests from pages elsewhere (DNS rebinding) for /mcp and every write under /api
+// ServeHTTP refuses requests from pages elsewhere: a Host that names another site (DNS rebinding) and an Origin that
+// isn't loopback. The 404 and 405 of the mux go out as JSON.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	write := r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions
-	if (r.URL.Path == "/mcp" || (write && strings.HasPrefix(r.URL.Path, "/api/"))) && !originAllowed(r.Header.Get("Origin")) {
-		http.Error(w, "origin not allowed", http.StatusForbidden)
+	if !s.hostAllowed(r.Host) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "host not allowed"})
 		return
 	}
+	if !originAllowed(r.Header.Get("Origin")) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "origin not allowed"})
+		return
+	}
+	if _, pattern := s.mux.Handler(r); pattern == "" {
+		w = &jsonErrors{ResponseWriter: w}
+	}
 	s.mux.ServeHTTP(w, r)
+}
+
+// hostAllowed: an IP address, localhost or the host the core listens on, with any port. A rebound name is none of
+// these, and a page can't make a browser send another Host than the name it was loaded from.
+func (s *Server) hostAllowed(hostport string) bool {
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.Trim(host, "[]"))
+	if _, err := netip.ParseAddr(host); err == nil {
+		return true
+	}
+	return host == "localhost" || host != "" && host == s.host
+}
+
+// jsonErrors turns the plain text of a 404 or 405 into {"error": …}
+type jsonErrors struct {
+	http.ResponseWriter
+	rewrite bool
+}
+
+func (w *jsonErrors) WriteHeader(code int) {
+	if w.rewrite = code == http.StatusNotFound || code == http.StatusMethodNotAllowed; w.rewrite {
+		w.Header().Set("Content-Type", "application/json")
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *jsonErrors) Write(b []byte) (int, error) {
+	if !w.rewrite {
+		return w.ResponseWriter.Write(b)
+	}
+	return len(b), json.NewEncoder(w.ResponseWriter).Encode(map[string]string{"error": strings.TrimSpace(string(b))})
 }
 
 // originAllowed: no Origin header, or a loopback one (http://127.0.0.1, localhost or [::1]) with any port
@@ -204,7 +248,7 @@ func (s *Server) seen(w http.ResponseWriter, r *http.Request) {
 func (s *Server) attachment(w http.ResponseWriter, r *http.Request) {
 	n, err := strconv.Atoi(r.PathValue("n"))
 	if err != nil {
-		http.NotFound(w, r)
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such attachment"})
 		return
 	}
 	path, err := s.store.AttachmentFile(r.PathValue("board"), r.PathValue("pin"), n)
@@ -214,7 +258,7 @@ func (s *Server) attachment(w http.ResponseWriter, r *http.Request) {
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		http.NotFound(w, r)
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such attachment"})
 		return
 	}
 	w.Header().Set("Content-Type", http.DetectContentType(data))

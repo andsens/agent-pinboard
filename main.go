@@ -62,13 +62,7 @@ func main() {
 		}
 	}
 	if *detached {
-		var args []string
-		for _, a := range os.Args[1:] {
-			if a != "--detach" && a != "-detach" {
-				args = append(args, a)
-			}
-		}
-		line, _, err := detach(*state, args)
+		line, _, err := detach(*state, []string{"serve", "--listen", *listen, "--state", *state})
 		if err != nil {
 			log.Fatalf("pinboard: %v", err)
 		}
@@ -85,7 +79,25 @@ func main() {
 	}
 	fmt.Printf("listening http://%s\n", ln.Addr())
 	os.Stdout.Sync()
-	log.Fatal(http.Serve(ln, server.New(store)))
+	if !loopback(ln.Addr()) {
+		log.Printf("pinboard: listening on %s, which other machines can reach, and the core asks nobody who they are", ln.Addr())
+	}
+	host, _, _ := net.SplitHostPort(*listen)
+	log.Fatal(httpServer(server.New(store, host)).Serve(ln))
+}
+
+// headerTimeout is how long a client gets to send its request headers
+const headerTimeout = 5 * time.Second
+
+// httpServer drops connections that send no request. It has no read or write timeout: those would end the event stream.
+func httpServer(h http.Handler) *http.Server {
+	return &http.Server{Handler: h, ReadHeaderTimeout: headerTimeout, IdleTimeout: 2 * time.Minute}
+}
+
+// loopback says whether only this machine reaches addr.
+func loopback(addr net.Addr) bool {
+	tcp, ok := addr.(*net.TCPAddr)
+	return ok && tcp.IP.IsLoopback()
 }
 
 // listenRetry listens on addr, trying again for up to wait while the address is in use, so a core that starts while
