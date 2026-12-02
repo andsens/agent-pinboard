@@ -3,6 +3,7 @@
 import * as api from "./api";
 import { h, time } from "./dom";
 import { devControl, mountDevControls, updateDevControls } from "./dev-controls";
+import { listenShared } from "./events";
 import { frameTheme } from "./frame";
 import { Host } from "./host";
 import { ago, answerFrom, boardTitle, draftEmpty, queuedCount, type Section, sections, shownDraft, waitingCount } from "./logic";
@@ -371,26 +372,25 @@ window.addEventListener("popstate", () => {
   openBoard(id);
 });
 
-// Live updates (section 7).
+// Live updates (section 7), over one stream that every view of this core in the browser shares (events.ts).
 function listen(): void {
-  const es = new EventSource("api/events");
-  es.addEventListener("open", () => refresh());
-  es.addEventListener("board", (e) => {
-    try {
-      if ((JSON.parse((e as MessageEvent).data) as { id?: string }).id === boardId || !boardId) refresh();
-    } catch {
-      refresh();
+  listenShared("api/events", "agent-pinboard.events", (kind, data) => {
+    if (kind === "open" || kind === "boards") refresh();
+    else if (kind === "board") {
+      try {
+        if ((JSON.parse(data) as { id?: string }).id === boardId || !boardId) refresh();
+      } catch {
+        refresh();
+      }
+    } else if (kind === "reload") {
+      // Dev mode (section 7): the view was rebuilt. Come back where it was; drafts already live in the core.
+      try {
+        sessionStorage.setItem(RESTORE_KEY, JSON.stringify({ board: boardId, scroll: scrollState(), ui: [...ui].map(([id, s]) => [id, [...s]]) }));
+      } catch {
+        // Storage blocked: reload all the same.
+      }
+      location.reload();
     }
-  });
-  es.addEventListener("boards", () => refresh());
-  // Dev mode (section 7): the view was rebuilt. Come back where it was; drafts already live in the core.
-  es.addEventListener("reload", () => {
-    try {
-      sessionStorage.setItem(RESTORE_KEY, JSON.stringify({ board: boardId, scroll: scrollState(), ui: [...ui].map(([id, s]) => [id, [...s]]) }));
-    } catch {
-      // Storage blocked: reload all the same.
-    }
-    location.reload();
   });
 }
 
