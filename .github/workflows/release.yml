@@ -13,6 +13,9 @@ on:
 
 permissions:
   contents: write
+  # Build provenance of the cores: a signing token, and writing the attestations
+  id-token: write
+  attestations: write
 
 concurrency:
   group: release
@@ -64,6 +67,11 @@ jobs:
           if git rev-parse -q --verify origin/stable >/dev/null; then parents+=(-p origin/stable); fi
           stable=$(git commit-tree "$(git write-tree)" "${parents[@]}" -m "chore: Release $TAG")
           echo "STABLE=$stable" >> "$GITHUB_ENV"
+
+      - name: Attest the build provenance of the cores
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/assets/*.tar.gz
 
       - name: GitHub release
         run: gh release create "$TAG" --verify-tag --generate-notes --title "$TAG" "$RUNNER_TEMP"/assets/*

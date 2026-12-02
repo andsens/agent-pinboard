@@ -75,6 +75,9 @@ The tag starts `.github/workflows/release.yml`. It checks that main contains the
 - a GitHub release of the tag with generated notes and the assets `pinboard-<os>-<arch>.tar.gz`
   (`bin/pinboard[.exe]`, as in the Nix package) and `SHA256SUMS`. The script fails on an asset over 4 MiB, the most
   the Claude Code plugin reads in one piece.
+- a build provenance attestation of each archive, signed through GitHub (`actions/attest-build-provenance`). It ties
+  the archive to this repository, the workflow and the commit of the tag. To check a downloaded core:
+  `gh attestation verify pinboard-linux-amd64.tar.gz --repo andsens/pinboard`.
 - a commit `chore: Release <tag>` for `stable`, the default branch on GitHub: the tree of the tag, with the tag
   written into `paseo/server/version.ts` and the version (the tag without its `v`) into
   `claude-desktop/.claude-plugin/plugin.json`. Its parents are the tag and the previous `stable`, so `stable`
