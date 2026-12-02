@@ -19,7 +19,7 @@ const RETRY_MS = 30_000;
  * How long an owner counts as busy after the bridge sent it the queue and before its status left idle. The send
  * starts a turn; until the agent list reports it, another send would hit a running agent.
  */
-const SENT_GUARD_MS = 60_000;
+const SENT_GUARD_MS = 10_000;
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -116,7 +116,7 @@ export interface DeliveryOptions {
  * owner is idle and the board has been quiet for `QUIET_MS` since its last answer change (the newest answer in
  * `answeredAt`, or a change of the queued count, such as a take-back, seen here). While the owner runs, the answers stay in the core, where the user can take them back; whatever queued
  * up meanwhile goes as one message at the next idle. One send per board at a time. After a send the owner counts as
- * busy until the agent list shows it left idle (or a minute passed), so a second answer can't reach it mid-turn. A
+ * busy until the agent list shows it left idle (or 10 s passed), so a second answer can't reach it mid-turn. A
  * failed send is tried again after a pause or when the status of the owner changes.
  */
 export class Delivery {

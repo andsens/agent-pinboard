@@ -628,7 +628,7 @@ follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.
   the bridge saw, whichever is later. It then reads the owner (`GET /api/boards/{board}`; a board without an owner is
   not flushed, nor one whose owner left idle meanwhile), calls `POST /api/boards/{board}/flush` and sends the `text`
   to the owner with `agents.ref(owner).send(text)`. When the send fails it posts the answers back with `POST /api/boards/{board}/unflush` and tries again after 30 seconds or when the status of the owner changes. One
-  send per board at a time; after a send the owner counts as busy until its status leaves `idle` (or a minute
+  send per board at a time; after a send the owner counts as busy until its status leaves `idle` (or 10 s
   passed), so a later answer can't reach it mid-turn. Agents in any other status (`running`, `initializing`,
   `error`, `closed`) and archived ones get nothing until they are idle.
 - **Links and sessions**: `open-session` opens that agent. `open-link`: a `transcript` or `message` target that names
