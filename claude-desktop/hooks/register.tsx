@@ -533,19 +533,27 @@ function summaryLine($: EngineInterface, c: Ctx, pin: Pin) {
   )
 }
 
-// The action icons of the kind, in the contract's order: the check, reply, rephrase, then dismiss or reject.
+// The action icons of the kind, in the contract's order: the check (send, done, approve), rephrase, then dismiss or
+// reject; each a one-glyph Button whose label names it. Reply needs no icon here: its field draws its own send.
 function actions($: EngineInterface, c: Ctx, pin: Pin) {
   const { Box, Button, Text } = c.el
   const k = (a: string) => `${pin.id}-${a}`
+  const icon = (key: string, glyph: string, label: string, press: () => unknown) => (
+    <Button key={k(key)} label={label} plain onPress={() => press()}>
+      {glyph}
+    </Button>
+  )
   if (pin.answer) {
     return (
-      <Box flexDirection="row" gap="xs">
+      <Box flexDirection="row" gap={1} flexShrink={0}>
         <Text dimColor>{pin.answer.action === 'answer' ? 'Queued' : `${DONE[pin.answer.action]}, queued`}</Text>
-        <Button key={k('back')} label="Take back" onPress={() => takeBack($, pin)} />
+        {icon('back', '↶', 'Take back', () => takeBack($, pin))}
       </Box>
     )
   }
   const d = draftOf(pin)
+  const rephrase = icon('rephrase', '↻', 'Rephrase', () => answer($, pin, 'rephrase'))
+  const dismiss = icon('dismiss', '✕', 'Dismiss', () => answer($, pin, 'dismiss'))
   const buttons = []
   switch (pin.kind) {
     case 'decision':
@@ -553,62 +561,41 @@ function actions($: EngineInterface, c: Ctx, pin: Pin) {
       const picked = pin.multiple ? (d.choices ?? []) : []
       const ready = pin.multiple ? picked.length > 0 || !!d.text : !!d.text
       buttons.push(
-        <Button
-          key={k('send')}
-          label="Send"
-          variant="primary"
-          onPress={() =>
-            ready ? answer($, pin, 'answer', pin.multiple ? { choices: picked } : {}) : $.ui.focus({ requestId: PANE, key: k('text') })
-          }
-        />,
+        icon('send', '✓', 'Send', () =>
+          ready
+            ? answer($, pin, 'answer', pin.multiple ? { choices: picked } : {})
+            : $.ui.focus({ requestId: PANE, key: k('text') }),
+        ),
+        rephrase,
+        dismiss,
       )
-      buttons.push(<Button key={k('rephrase')} label="Rephrase" onPress={() => answer($, pin, 'rephrase')} />)
-      buttons.push(<Button key={k('dismiss')} label="Dismiss" onPress={() => answer($, pin, 'dismiss')} />)
       break
     }
     case 'approval':
-      buttons.push(<Button key={k('approve')} label="Approve" variant="primary" onPress={() => answer($, pin, 'approve')} />)
       buttons.push(
-        <Button
-          key={k('reply')}
-          label="Reply"
-          onPress={() => (d.text ? answer($, pin, 'answer') : $.ui.focus({ requestId: PANE, key: k('text') }))}
-        />,
+        icon('approve', '✓', 'Approve', () => answer($, pin, 'approve')),
+        rephrase,
+        icon('reject', '✕', 'Reject', () => answer($, pin, 'reject')),
       )
-      buttons.push(<Button key={k('rephrase')} label="Rephrase" onPress={() => answer($, pin, 'rephrase')} />)
-      buttons.push(<Button key={k('reject')} label="Reject" onPress={() => answer($, pin, 'reject')} />)
       break
     case 'task':
-      buttons.push(<Button key={k('done')} label="Done" variant="primary" onPress={() => answer($, pin, 'done')} />)
-      buttons.push(
-        <Button
-          key={k('reply')}
-          label="Reply"
-          onPress={() => (d.text ? answer($, pin, 'answer') : $.ui.focus({ requestId: PANE, key: k('text') }))}
-        />,
-      )
-      buttons.push(<Button key={k('rephrase')} label="Rephrase" onPress={() => answer($, pin, 'rephrase')} />)
-      buttons.push(<Button key={k('dismiss')} label="Dismiss" onPress={() => answer($, pin, 'dismiss')} />)
+      buttons.push(icon('done', '✓', 'Done', () => answer($, pin, 'done')), rephrase, dismiss)
       break
     case 'critical':
-      buttons.push(<Button key={k('ack')} label="Acknowledge" variant="primary" onPress={() => answer($, pin, 'acknowledge')} />)
+      buttons.push(icon('ack', '✓', 'Acknowledge', () => answer($, pin, 'acknowledge')))
       break
     case 'status':
-      buttons.push(<Button key={k('dismiss')} label="Dismiss" onPress={() => answer($, pin, 'dismiss')} />)
+      buttons.push(dismiss)
       break
     case 'html':
       if (pin.draft?.value !== undefined) {
-        buttons.push(
-          <Button key={k('send')} label="Send" variant="primary" onPress={() => answer($, pin, 'answer', { value: pin.draft?.value })} />,
-        )
+        buttons.push(icon('send', '✓', 'Send', () => answer($, pin, 'answer', { value: pin.draft?.value })))
       }
-      buttons.push(<Button key={k('browser')} label="Open in browser" onPress={p => openBoard($, c.url, p.surface)} />)
-      buttons.push(<Button key={k('rephrase')} label="Rephrase" onPress={() => answer($, pin, 'rephrase')} />)
-      buttons.push(<Button key={k('dismiss')} label="Dismiss" onPress={() => answer($, pin, 'dismiss')} />)
+      buttons.push(icon('browser', '↗', 'Open in browser', () => openBoard($, c.url, c.surface)), rephrase, dismiss)
       break
   }
   return (
-    <Box flexDirection="row" flexWrap="wrap" gap="xs">
+    <Box flexDirection="row" gap={1} flexShrink={0}>
       {buttons}
     </Box>
   )
@@ -667,12 +654,15 @@ function fields($: EngineInterface, c: Ctx, pin: Pin) {
     out.push(
       <Box flexDirection="column">
         <Code source={pin.command} language="sh" />
-        <Button
-          key={`${pin.id}-copy`}
-          label="Copy command"
-          dimColor
-          onPress={p => $.ui.copy({ text: pin.command ?? '', surface: p.surface })}
-        />
+        {/* The terminal's code block has no copy control of its own; the others draw one. */}
+        {c.surface === 'terminal' ? (
+          <Button
+            key={`${pin.id}-copy`}
+            label="Copy command"
+            dimColor
+            onPress={p => $.ui.copy({ text: pin.command ?? '', surface: p.surface })}
+          />
+        ) : null}
       </Box>,
     )
   }
@@ -794,11 +784,15 @@ function pinCard($: EngineInterface, c: Ctx, pin: Pin) {
       borderColor={KIND_COLOR[pin.kind]}
       paddingX={1}
     >
-      <Box flexDirection="column">{summaryLine($, c, pin)}</Box>
+      <Box flexDirection="row" justifyContent="space-between" alignItems="flex-start" gap={1}>
+        <Box flexDirection="column" flexGrow={1} flexShrink={1}>
+          {summaryLine($, c, pin)}
+        </Box>
+        {actions($, c, pin)}
+      </Box>
       {pin.kind === 'decision' || pin.kind === 'question' ? options($, c, pin) : null}
       {fields($, c, pin)}
       {extras($, c, pin)}
-      {actions($, c, pin)}
     </Box>
   )
 }

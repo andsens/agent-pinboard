@@ -97,7 +97,9 @@ test('the pane draws the board, on the terminal and on desktop', async ($, on) =
     expect(await ui.find({ type: 'Text', text: /which one for the cache/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /2 waiting/ })).toBeDefined()
     expect(await ui.find({ key: 'p1-opt-redis' })).toBeDefined()
-    expect(await ui.find({ key: 'p2-copy' })).toBeDefined()
+    // Desktop's code block copies by itself; only the terminal gets the button.
+    expect(await ui.find({ key: 'p2-copy' })).toEqual(surface === 'terminal' ? expect.anything() : undefined)
+    expect(await ui.find({ key: 'p2-done' })).toBeDefined()
     expect(await ui.find({ key: 'clear-status' })).toBeDefined()
     await ui.unmount()
   }
