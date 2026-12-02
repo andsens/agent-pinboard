@@ -2,7 +2,7 @@
 
 ## Parts
 
-- **core** (Go, `agent-pinboard serve`): keeps the boards under `$XDG_STATE_HOME/agent-pinboard`, serves the view, an
+- **core** (Go, `pinboard serve`): keeps the boards under `$XDG_STATE_HOME/pinboard`, serves the view, an
   HTTP API with server-sent events, and the MCP server agents pin through.
 - **view** (`web/`): the board in the browser.
 - **Paseo bridge** (`paseo/`): starts the core, opens the board from a composer pill and sends the queued answers to
@@ -17,8 +17,8 @@ The interfaces between them are in [contracts.md](contracts.md), with a fixture 
 ## Core
 
 ```sh
-go build -o agent-pinboard .
-./agent-pinboard serve        # prints: listening http://127.0.0.1:<port>
+go build -o pinboard .
+./pinboard serve        # prints: listening http://127.0.0.1:<port>
 go test ./... && go vet ./...
 ```
 
@@ -36,7 +36,7 @@ npm run typecheck && npm test
 Dev mode, for working on the view while agents use the board:
 
 ```sh
-./agent-pinboard serve --dev web    # builds web/dist, rebuilds on every change under web/src or web/static
+./pinboard serve --dev web    # builds web/dist, rebuilds on every change under web/src or web/static
 ```
 
 Open views reload themselves after each rebuild and come back to the same board, scroll position and expanded
@@ -67,15 +67,15 @@ claude plugin validate claude-desktop
 The flake builds the parts:
 
 ```sh
-nix build .#agent-pinboard   # the core, with the view at share/agent-pinboard/web, where serve finds it
-nix build .#paseo-plugin     # the Paseo plugin, starting the agent-pinboard of the same flake
-nix build .#claude-plugin    # the Claude Code plugin, starting the agent-pinboard of the same flake
+nix build .#pinboard   # the core, with the view at share/pinboard/web, where serve finds it
+nix build .#paseo-plugin     # the Paseo plugin, starting the pinboard of the same flake
+nix build .#claude-plugin    # the Claude Code plugin, starting the pinboard of the same flake
 nix flake check              # builds the core, the view and both plugins; the Go tests run in the core build
 nix develop                  # go, gopls and nodejs
 ```
 
 `packages.<system>.paseo-plugin` is the directory a Paseo plugins option takes, as in
-`plugins.agent-pinboard = inputs.agent-pinboard.packages.${system}.paseo-plugin;`. In it,
+`plugins.pinboard = inputs.pinboard.packages.${system}.paseo-plugin;`. In it,
 `server/default-binary.ts` names the store path of the core. `server/default-paseo.ts` stays `paseo`, a name on
 the PATH of the daemon; where the daemon has no `paseo` on its PATH, point the setting Paseo CLI at one, or replace
 that file with the path of a paseo CLI in a copy of the package.
@@ -98,8 +98,8 @@ core for Linux, macOS and Windows on x86 and arm with the view. From that it mak
   entry of `.claude-plugin/marketplace.json` at the bundle commit (a `git-subdir` source with `ref` and `sha`). The
   workflow tags this commit `<tag>` and pushes it with the two tags in one atomic push; when main moved meanwhile, the
   push fails and the workflow can run again.
-- a GitHub release of the tag with generated notes and the assets `agent-pinboard-<os>-<arch>.tar.gz`
-  (`bin/agent-pinboard[.exe]` and `share/agent-pinboard/web/`, as in the Nix package) and `SHA256SUMS`.
+- a GitHub release of the tag with generated notes and the assets `pinboard-<os>-<arch>.tar.gz`
+  (`bin/pinboard[.exe]` and `share/pinboard/web/`, as in the Nix package) and `SHA256SUMS`.
 
 Last, it fast-forwards `stable`, the default branch on GitHub, to the tag. Development stays on main: the release
 commit is on main, so `stable` always fast-forwards to the next one. Paseo installs and updates from `stable`, and its

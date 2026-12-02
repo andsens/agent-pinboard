@@ -13,7 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/andsens/agent-pinboard/internal/pinboard"
+	"github.com/andsens/pinboard/internal/pinboard"
 )
 
 func start(t *testing.T) (*httptest.Server, string) {

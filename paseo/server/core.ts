@@ -9,17 +9,17 @@ const DEV_START_TIMEOUT_MS = 300_000;
 const STDERR_TAIL = 2_000;
 /**
  * The port the core listens on when the Port setting is empty. Fixed, so the MCP URL agents got stays valid across
- * restarts of the core, plugin reloads and the switch between agent-pinboard and agent-pinboard-dev (both use it).
+ * restarts of the core, plugin reloads and the switch between pinboard and pinboard-dev (both use it).
  */
 export const DEFAULT_PORT = 48790;
 
 export interface ServeConfig {
-  /** The agent-pinboard binary: a path, or a name on PATH; empty for the default. */
+  /** The pinboard binary: a path, or a name on PATH; empty for the default. */
   binary: string;
   /** `--state`; empty for the default of the core. */
   state: string;
   /**
-   * An agent-pinboard checkout to run a dev core from (`serve --dev <checkout>/web`), for the dev plugin; empty or
+   * A Pinboard checkout to run a dev core from (`serve --dev <checkout>/web`), for the dev plugin; empty or
    * left out for the plugin core.
    */
   checkout?: string;
@@ -38,7 +38,7 @@ export function listenAddr(port: string | undefined): string {
   const text = port?.trim() ?? "";
   if (text === "") return `127.0.0.1:${DEFAULT_PORT}`;
   const n = /^\d+$/.test(text) ? Number(text) : NaN;
-  if (!(n >= 0 && n <= 65535)) throw new Error(`agent-pinboard settings: Port ${JSON.stringify(text)} is no port (0 to 65535)`);
+  if (!(n >= 0 && n <= 65535)) throw new Error(`Pinboard settings: Port ${JSON.stringify(text)} is no port (0 to 65535)`);
   return `127.0.0.1:${n}`;
 }
 
@@ -66,7 +66,7 @@ export interface Launch {
 export type Spawn = (launch: Launch) => ChildProcessWithoutNullStreams;
 export type Terminate = (child: ChildProcessWithoutNullStreams) => Promise<void>;
 
-/** The arguments of `agent-pinboard serve` for a configuration (contract section 7). A checkout wins over `web`. */
+/** The arguments of `pinboard serve` for a configuration (contract section 7). A checkout wins over `web`. */
 export function serveArgs(config: ServeConfig): string[] {
   const state = config.state.trim();
   const checkout = config.checkout?.trim();
@@ -140,7 +140,7 @@ interface Running {
 }
 
 /**
- * One `agent-pinboard serve` process, started on first use and shared by everything in the plugin. A change of binary,
+ * One `pinboard serve` process, started on first use and shared by everything in the plugin. A change of binary,
  * state directory or addresses restarts it; an exit clears it, so the next use starts a new one. `stop` ends it.
  */
 export class CoreServer {
@@ -150,8 +150,8 @@ export class CoreServer {
     private readonly spawn: Spawn,
     private readonly terminate: Terminate,
     private readonly log: (message: string) => void = () => {},
-    private readonly defaultBinary = "agent-pinboard",
-    private readonly devBinary = "agent-pinboard-dev",
+    private readonly defaultBinary = "pinboard",
+    private readonly devBinary = "pinboard-dev",
     private readonly timeoutMs?: number,
   ) {}
 
@@ -187,7 +187,7 @@ export class CoreServer {
     const failure = (what: string) => {
       const detail = stderr.trim();
       const taken = /address already in use/i.test(detail)
-        ? ". Another program holds the port: stop it, or set another Port in the agent-pinboard settings"
+        ? ". Another program holds the port: stop it, or set another Port in the Pinboard settings"
         : "";
       return new Error(`${launch.command} ${launch.args.join(" ")}: ${what}${detail ? `: ${detail}` : ""}${taken}`);
     };
@@ -224,7 +224,7 @@ export class CoreServer {
     };
     running.url.catch(() => {});
     child.once("close", (code, signal) => {
-      this.log(`agent-pinboard serve exited (${signal ?? code})${stderr.trim() ? `: ${stderr.trim()}` : ""}`);
+      this.log(`pinboard serve exited (${signal ?? code})${stderr.trim() ? `: ${stderr.trim()}` : ""}`);
       if (this.running === running) this.running = null;
     });
     return running;

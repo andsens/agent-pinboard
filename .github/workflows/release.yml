@@ -72,7 +72,7 @@ jobs:
           sed -i "s/^export const VERSION: string | null = .*;\$/export const VERSION: string | null = \"$TAG\";/" paseo/server/version.ts
           grep -qF "= \"$TAG\";" paseo/server/version.ts
           jq --arg url "https://github.com/${{ github.repository }}" --arg ref "release-$TAG" --arg sha "$bundle" \
-            '(.plugins[] | select(.name == "agent-pinboard") | .source) =
+            '(.plugins[] | select(.name == "pinboard") | .source) =
                {source: "git-subdir", url: $url, path: "claude-desktop", ref: $ref, sha: $sha}' \
             .claude-plugin/marketplace.json > marketplace.json
           mv marketplace.json .claude-plugin/marketplace.json

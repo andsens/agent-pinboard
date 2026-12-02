@@ -29,7 +29,7 @@ function Message({ theme, text }: { theme: PluginHostProps["theme"]; text: strin
 function useCoreUrl() {
   const call = useRpc(coreUrlRpc);
   return useQuery({
-    queryKey: ["agent-pinboard", "core-url"],
+    queryKey: ["pinboard", "core-url"],
     queryFn: () => waitForPlugin(async () => (await call({})).url),
     staleTime: Infinity,
     retry: false,
@@ -42,7 +42,7 @@ function useCoreUrl() {
  */
 function useCoreReachable(base: string | null) {
   return useQuery({
-    queryKey: ["agent-pinboard", "reachable", base],
+    queryKey: ["pinboard", "reachable", base],
     enabled: canEmbed && !!base,
     queryFn: async () => {
       const controller = new AbortController();

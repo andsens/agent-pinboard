@@ -37,7 +37,7 @@ export default function contribute(client: PluginClientContext) {
     };
   });
   const stopAgents = followAgents(client.paseo, pills, (error) =>
-    console.error("[agent-pinboard] watching agents failed:", error),
+    console.error("[pinboard] watching agents failed:", error),
   );
 
   // The boards come from the plugin server once it runs; a subscription opened before it is up would stay closed.
@@ -49,7 +49,7 @@ export default function contribute(client: PluginClientContext) {
       const handle = client.subscribe(boardsSubscription, {}, (event) => pills.setBoards(event.boards));
       release = () => handle.release();
     },
-    (error: unknown) => console.error("[agent-pinboard] no core, so no pills:", error),
+    (error: unknown) => console.error("[pinboard] no core, so no pills:", error),
   );
 
   return () => {

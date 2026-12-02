@@ -2,8 +2,8 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 
-/** The Go module of the core, which marks the root of an agent-pinboard checkout. */
-const MODULE = "module github.com/andsens/agent-pinboard";
+/** The Go module of the core, which marks the root of a Pinboard checkout. */
+const MODULE = "module github.com/andsens/pinboard";
 
 /** The home of the Paseo daemon, as Paseo resolves it: `$PASEO_HOME`, else `~/.paseo`. */
 export function paseoHome(env: NodeJS.ProcessEnv = process.env): string {
@@ -17,7 +17,7 @@ const readText: ReadText = (path) => readFile(path, "utf8");
 
 /**
  * The folders of the enabled plugins in the daemon config that are installed from a directory and whose manifest has
- * the ID `agent-pinboard`. A Git install counts too, as Paseo records the managed folder as a directory source. Paseo
+ * the ID `pinboard`. A Git install counts too, as Paseo records the managed folder as a directory source. Paseo
  * tells a plugin neither the directory nor the ID it runs under, so this is how it finds itself.
  */
 async function pinboardPlugins(home: string, read: ReadText): Promise<string[]> {
@@ -28,7 +28,7 @@ async function pinboardPlugins(home: string, read: ReadText): Promise<string[]> 
     if (!entry || entry.source !== "directory" || typeof entry.path !== "string" || entry.enabled === false) continue;
     try {
       const manifest = JSON.parse(await read(join(entry.path, "paseo-plugin.json"))) as { id?: unknown };
-      if (manifest.id === "agent-pinboard") found.push(resolve(entry.path));
+      if (manifest.id === "pinboard") found.push(resolve(entry.path));
     } catch {
       // gone, or no plugin
     }
@@ -40,7 +40,7 @@ async function pinboardPlugins(home: string, read: ReadText): Promise<string[]> 
 export type Source = { checkout: string } | { git: string };
 
 /**
- * Where this plugin runs from, when it is no package: the parent directory of the agent-pinboard plugin (see
+ * Where this plugin runs from, when it is no package: the parent directory of the pinboard plugin (see
  * `pinboardPlugins`) that holds the Go module of the core, else a Git install that Paseo manages (under
  * `<home>/plugins/`), from the stable branch or a release tag. A checkout wins, so a checkout never downloads a core.
  * Throws when there is neither, or more than one checkout; the Checkout setting names it then.
@@ -63,7 +63,7 @@ export async function findSource(home: string = paseoHome(), read: ReadText = re
     }
   }
   if (found.length === 1) return { checkout: found[0]! };
-  if (found.length > 1) throw new Error(`several agent-pinboard checkouts are installed (${found.join(", ")}); set Checkout`);
+  if (found.length > 1) throw new Error(`several Pinboard checkouts are installed (${found.join(", ")}); set Checkout`);
   if (git) return { git };
-  throw new Error("no agent-pinboard checkout among the plugins installed from a directory; set Checkout");
+  throw new Error("no Pinboard checkout among the plugins installed from a directory; set Checkout");
 }

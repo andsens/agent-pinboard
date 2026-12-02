@@ -24,7 +24,7 @@ export interface LabelMirrorOptions {
 }
 
 /**
- * Mirrors board ownership onto the agent label `agent-pinboard.board` (contract sections 3 and 9). The core holds
+ * Mirrors board ownership onto the agent label `pinboard.board` (contract sections 3 and 9). The core holds
  * ownership; the label follows it: set on the owner, emptied on an agent that owns no board. A label changed by hand
  * (a new value the bridge didn't write) is a transfer: the board goes to that agent, and when the core refuses, the
  * label is set back to what the core says. Labels found when the bridge starts are not taken as transfers: there the

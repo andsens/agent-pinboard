@@ -3,7 +3,7 @@ import { LabelMirror, boardOfLabels, labelArgs } from "../server/labels";
 import { Backoff } from "../server/paseo-cli";
 import type { BoardSummary } from "../shared/contracts";
 
-const L = "agent-pinboard.board";
+const L = "pinboard.board";
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const board = (id: string, owner?: string): BoardSummary => ({ id, ...(owner ? { owner } : {}), pins: 1, queued: 0 });
 

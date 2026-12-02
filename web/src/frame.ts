@@ -8,7 +8,7 @@
 //   submit only during a click or key press of the user in that frame.
 import type { Pin, ThemeMode } from "./types";
 
-export const PIN_SOURCE = "agent-pinboard-pin";
+export const PIN_SOURCE = "pinboard-pin";
 export const CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
 export const MAX_HEIGHT = 1200;

@@ -8,7 +8,7 @@
       "name": "pinboard",
       "source": {
         "source": "git-subdir",
-        "url": "https://github.com/andsens/agent-pinboard",
+        "url": "https://github.com/andsens/pinboard",
         "path": "claude-desktop",
         "ref": "release-v0.1.1",
         "sha": "a7f758910b3fc7317ffe34ef94f0de7d11264f5c"

@@ -50,7 +50,7 @@ export async function waitForPlugin<T>(call: () => Promise<T>, options: WaitOpti
       if (!pluginNotUpYet(error)) throw error;
       if (now() + retryMs > deadline) {
         const reason = error instanceof Error ? error.message : String(error);
-        throw new Error(`The agent-pinboard plugin did not start within ${Math.round(timeoutMs / 1000)} s: ${reason}`);
+        throw new Error(`The Pinboard plugin did not start within ${Math.round(timeoutMs / 1000)} s: ${reason}`);
       }
       await sleep(retryMs);
     }

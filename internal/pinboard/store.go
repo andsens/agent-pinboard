@@ -58,11 +58,11 @@ func Open(state string) (*Store, error) {
 		}
 		var b Board
 		if err := json.Unmarshal(data, &b); err != nil {
-			log.Printf("agent-pinboard: skipping %s: %v", f, err)
+			log.Printf("pinboard: skipping %s: %v", f, err)
 			continue
 		}
 		if b.ID+".json" != filepath.Base(f) {
-			log.Printf("agent-pinboard: skipping %s: it holds board %q", f, b.ID)
+			log.Printf("pinboard: skipping %s: it holds board %q", f, b.ID)
 			continue
 		}
 		for _, p := range b.Pins {
@@ -537,7 +537,7 @@ func (s *Store) RemovePins(agent string, ids []string, reason string) (removed [
 		removed = append(removed, id)
 	}
 	if len(removed) > 0 {
-		log.Printf("agent-pinboard: %s removed %s from %s: %s", agent, strings.Join(removed, " "), b.ID, reason)
+		log.Printf("pinboard: %s removed %s from %s: %s", agent, strings.Join(removed, " "), b.ID, reason)
 		s.gcImages(b)
 		err = s.changed(b, false)
 	}

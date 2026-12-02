@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/andsens/agent-pinboard/internal/pinboard"
+	"github.com/andsens/pinboard/internal/pinboard"
 )
 
 func TestDevRebuildsAndReloads(t *testing.T) {

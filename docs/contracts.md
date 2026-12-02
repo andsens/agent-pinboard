@@ -1,11 +1,11 @@
 # Contracts
 
-The interfaces between the parts of agent-pinboard. Each part is built and tested against these, and against the
+The interfaces between the parts of Pinboard. Each part is built and tested against these, and against the
 fixture, without waiting for another part. A change here is a change for every part: say so in the commit message.
 
 ## 1. Parts
 
-- **core** (Go, module `github.com/andsens/agent-pinboard`, binary `agent-pinboard`): keeps the boards on disk,
+- **core** (Go, module `github.com/andsens/pinboard`, binary `pinboard`): keeps the boards on disk,
   serves the view with an HTTP API, and serves the MCP server agents pin through.
 - **view** (`web/`): the board in the browser. It knows nothing about any harness and talks to a host only through
   `postMessage` (section 7).
@@ -128,7 +128,7 @@ Board JSON, as `GET /api/boards/{board}` serves it and as the core stores it
 {
   "id": "b-7k2m9q",
   "owner": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55",
-  "name": "agent-pinboard orchestrator",
+  "name": "pinboard orchestrator",
   "createdAt": "2026-12-01T19:02:11Z",
   "updatedAt": "2026-12-01T19:40:57Z",
   "flushedAt": "2026-12-01T19:30:12Z",
@@ -159,12 +159,14 @@ error naming the board it owns); an empty board it owns is deleted on a claim.
 to the receiving agent as for a claim. The bridge (section 8) and the API (`PUT /api/boards/{board}/owner`) can do
 both too.
 
-**Persistence**: one file per board, `$XDG_STATE_HOME/agent-pinboard/boards/<board>.json` (default
-`~/.local/state/agent-pinboard/boards/`), holding Board JSON. Image attachments sit beside it in `<board>/<pin>.<n>`. The core
+**Persistence**: one file per board, `$XDG_STATE_HOME/pinboard/boards/<board>.json` (default
+`~/.local/state/pinboard/boards/`), holding Board JSON. Image attachments sit beside it in `<board>/<pin>.<n>`. The core
 writes atomically: a temporary file beside it, synced, renamed over the old one, the directory synced. It reads every
-board on start, so boards and their queues survive a restart of the core. A pin stored with the kind `leak`, the old
-name of `critical`, loads as `critical` and is written under the new name with the next change of its board. Files
-of large answers that a flush or `board_take` saved sit in `$XDG_STATE_HOME/agent-pinboard/answers/<board>/` (section 4).
+board on start, so boards and their queues survive a restart of the core. Without `--state`, a core that finds no
+`$XDG_STATE_HOME/pinboard` on start renames `$XDG_STATE_HOME/agent-pinboard`, the directory from before the project
+was called Pinboard, to it. A pin stored with the kind `leak`, the old name of `critical`, loads as `critical` and is
+written under the new name with the next change of its board. Files of large answers that a flush or `board_take` saved
+sit in `$XDG_STATE_HOME/pinboard/answers/<board>/` (section 4).
 
 Boards stay until the user deletes one in the view (`DELETE /api/boards/{board}`). Deleting a board deletes its answer
 files too.
@@ -228,7 +230,7 @@ together come to more than 2,000 characters is large. A flush takes it out like 
 file (below); the pin leaves the board. The flush text gives it one line in place of its block, for example:
 
 ```
-p16 task "Run the tests": done, 12.4 kB of output in ~/.local/state/agent-pinboard/answers/b-x/p16-r1.txt
+p16 task "Run the tests": done, 12.4 kB of output in ~/.local/state/pinboard/answers/b-x/p16-r1.txt
 ```
 
 that is `<pin id> <kind> "<summary>"` (with the relayed note as above), then `: <action>, <size> of <fields> in
@@ -251,7 +253,7 @@ and, on the files:
 > Put the temp files there, add an instruction that the agent can clean up those files whenever it feels like it.
 
 **Answer files**: when a flush or `board_take` takes a large answer, the core writes it to
-`$XDG_STATE_HOME/agent-pinboard/answers/<board>/<pin>-r<revision>.txt`, on the host the core runs on (the daemon host,
+`$XDG_STATE_HOME/pinboard/answers/<board>/<pin>-r<revision>.txt`, on the host the core runs on (the daemon host,
 where agents read files), and hands over `file` (the path), `size` (bytes) and `head` (the first 8 lines, at most 600
 characters) in place of `text`, `output` and `value`. The file is plain text with a section per field, `Text:`,
 `Output:` and `Value:` (indented JSON), each followed by its content, a blank line between them. When the write fails the
@@ -332,7 +334,7 @@ size, the API script sends a `resize` message with the height of the root. The v
 `resize` and adds the border of the frame. A height the agent asks for with `pinboard.resize` holds until the content
 changes size next.
 
-Under that API, frame and view exchange `postMessage` objects `{"source": "agent-pinboard-pin", "version": 1,
+Under that API, frame and view exchange `postMessage` objects `{"source": "pinboard-pin", "version": 1,
 "type": "…"}`: from the frame `save` (`value`), `submit` (`value`) and `resize` (`height`); from the view `theme`
 (`mode`). Rephrase and Dismiss of the pin sit outside the frame, in the view. The view:
 
@@ -436,14 +438,14 @@ more than once: the core then listens on every address, and the line names the f
 address of the core in links meant for the user, such as the board link in the server instructions (section 6), for a
 core the user reaches at another address than the agents do (a core in a sandbox, reached from the host through a
 port grant). Command line:
-`agent-pinboard serve [--listen <addr>]... [--public-url <url>] [--state <dir>] [--web <dir> | --dev <web-dir>]
+`pinboard serve [--listen <addr>]... [--public-url <url>] [--state <dir>] [--web <dir> | --dev <web-dir>]
 [--detach]`, `--state`
-replacing `$XDG_STATE_HOME/agent-pinboard` and `--web` naming the directory of the built view. `--detach` runs the
+replacing `$XDG_STATE_HOME/pinboard` and `--web` naming the directory of the built view. `--detach` runs the
 core as a process of its own that outlives the caller (a new session; on Windows, no console and a process group of
 its own), its output appended to `core.log` in the state directory; the caller prints the core's `listening` line and
 exits 0 once the core listens, or exits 1 with the end of the log when the core exits first. A busy port is tried
 again for 5 seconds on Windows too. Without `--web` the core looks for
-`../share/agent-pinboard/web` beside the binary (where a Nix package puts it), then `web/dist` in the working
+`../share/pinboard/web` beside the binary (where a Nix package puts it), then `web/dist` in the working
 directory, each holding an `index.html`; without either, `GET /` serves a short page saying the view isn't built.
 
 Any request with an `Origin` header other than `http://127.0.0.1`, `http://localhost` or `http://[::1]` (any port),
@@ -468,7 +470,7 @@ the origin of `--public-url`, or `http://<addr>` of a further `--listen` address
 | `GET /api/boards/{board}/attachments/{pin}/{n}` | the image of that attachment, with the matching content type |
 | `POST /api/boards/{board}/flush` | takes the queue out (section 4): `{"text": "…", "answers": [<as in board_take>]}`, a large answer saved to its file with `file`, `size` and `head`; `answers` empty and `text` empty when nothing was queued |
 | `POST /api/boards/{board}/unflush` | `{"answers": [<as flush gave them>]}`: puts answers of the latest flush back after a send failed, bringing back pins the flush took off, for pins without a newer answer, and deletes the files the flush saved for them; `{"restored": <n>}` |
-| `GET /api/events` | server-sent events: `event: board` with `{"id": "<board>"}` after every change to that board; `event: boards` with an empty data line after a board was created, deleted, renamed or changed owner. A client that fell behind gets `event: boards` and refetches what it shows. In dev mode also `event: reload` with an empty data line after every rebuild of the view (below). The view opens one stream per browser and origin, not one per view: a browser gives a host at most 6 HTTP/1.1 connections, and each stream holds one. The view that holds the Web Lock `agent-pinboard.events` follows the stream and passes each event to the other views over the BroadcastChannel of the same name; when it goes, the next view takes over |
+| `GET /api/events` | server-sent events: `event: board` with `{"id": "<board>"}` after every change to that board; `event: boards` with an empty data line after a board was created, deleted, renamed or changed owner. A client that fell behind gets `event: boards` and refetches what it shows. In dev mode also `event: reload` with an empty data line after every rebuild of the view (below). The view opens one stream per browser and origin, not one per view: a browser gives a host at most 6 HTTP/1.1 connections, and each stream holds one. The view that holds the Web Lock `pinboard.events` follows the stream and passes each event to the other views over the BroadcastChannel of the same name; when it goes, the next view takes over |
 | `GET /api/dev` | dev mode only: `{"dev": true}`; `404` without `--dev` |
 | `POST /mcp` | the MCP server (section 6) |
 
@@ -571,7 +573,7 @@ queued answer or is gone; the host shows that. It rebuilds the frame by the rule
 
 ### Dev mode
 
-For working on the view while agents use the board: `agent-pinboard serve --dev <web-dir>` serves the view from
+For working on the view while agents use the board: `pinboard serve --dev <web-dir>` serves the view from
 `<web-dir>/dist` on disk, runs `npm run --silent build` in `<web-dir>` once at start and again after every change under
 `<web-dir>/src` or `<web-dir>/static` (polled), and sends `event: reload` after each build that succeeded. A failed
 build is logged on stderr and sends nothing. The view reloads itself on that event and comes back where it was: the
@@ -584,7 +586,7 @@ the same against the fixture, without a core.
 When the view runs in an iframe, it talks to the host with `window.postMessage`. Every message is an object:
 
 ```json
-{ "source": "agent-pinboard", "version": 1, "type": "…" }
+{ "source": "pinboard", "version": 1, "type": "…" }
 ```
 
 Receivers ignore messages with another `source`, a `version` they don't know, and types they don't know. There is no
@@ -611,7 +613,7 @@ an older view.
 The view sends only the types the host listed in `capabilities`.
 
 The host takes a message only when `source` of the event is the window of the iframe of the view. A free-form pin
-(section 5) runs in a frame inside the view and can post to `top` too, with `source: "agent-pinboard"`; a host that
+(section 5) runs in a frame inside the view and can post to `top` too, with `source: "pinboard"`; a host that
 checked only the fields would let it open links or sessions. The view checks the same the other way: it reads only
 messages from its parent.
 
@@ -620,8 +622,8 @@ messages from its parent.
 The bridge is a Paseo plugin in `paseo/`, shipped through the `plugins` option of agent-sandbox. It
 follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.ts`, `server/view-server.ts`).
 
-- **Core**: starts `agent-pinboard serve` on the daemon machine on first use (the binary set in the plugin settings,
-  else the one shipped with the plugin through Nix, else `agent-pinboard` on `PATH`), with `--state` when the settings
+- **Core**: starts `pinboard serve` on the daemon machine on first use (the binary set in the plugin settings,
+  else the one shipped with the plugin through Nix, else `pinboard` on `PATH`), with `--state` when the settings
   name a directory, reads `listening <url>`, and stops it with the plugin. The core listens on a fixed port,
   `--listen 127.0.0.1:48790` by default, the same for the packaged and the dev plugin, so the MCP URL an open agent
   holds keeps working across restarts of the core, plugin reloads and the switch between the two. The
@@ -630,12 +632,12 @@ follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.
   in for the core URL in everything the user opens from the native board (Open in browser, the frame of a free-form
   pin). Both are empty by default, so the core listens on loopback only; agents keep the loopback MCP URL either way.
   The setting Core URL points the plugin at a
-  core that runs elsewhere (`agent-pinboard serve --dev web`) instead: view, API and MCP server all come from there.
-- **Dev plugin**: the same `paseo/` installed from a checkout under another ID (`agent-pinboard-dev`, as
+  core that runs elsewhere (`pinboard serve --dev web`) instead: view, API and MCP server all come from there.
+- **Dev plugin**: the same `paseo/` installed from a checkout under another ID (`pinboard-dev`, as
   beads-graph has `beads-graph-dev`), with the packaged plugin switched off. Paseo tells a plugin neither its
   directory nor its ID, so the plugin knows it runs from a checkout because `server/packaged.ts` says so (the Nix
   package replaces that file), and finds the checkout in the daemon config (`$PASEO_HOME/config.json`): the one enabled
-  directory plugin whose manifest ID is `agent-pinboard` and whose parent holds the Go module of the core. The setting
+  directory plugin whose manifest ID is `pinboard` and whose parent holds the Go module of the core. The setting
   Checkout names it instead. The dev core runs in the checkout with `serve --dev web` (so the view rebuilds and open
   boards reload), on the same state directory: the Binary setting when set, else the core built from the checkout
   inside `nix develop`. A reload of the plugin restarts it, with the Go code as it is then.
@@ -643,10 +645,10 @@ follows the beads-graph plugin (`paseo/server/bridge.ts`, `client/session-pills.
   interactive agent on every launch, never stored with the agent.
 - **Boards**: the plugin server follows `GET /api/boards` and refetches it after `event: board` and `event: boards`.
   Pills and panels go by the owners in that list, so they work whether or not a label could be written.
-- **Ownership label**: mirrors the owner of each board as the agent label `agent-pinboard.board` with the board ID,
+- **Ownership label**: mirrors the owner of each board as the agent label `pinboard.board` with the board ID,
   set on the owner and emptied on an agent that owns no board (an empty value means no board: the CLI can't remove a
   label). The plugin SDK (0.18) has no way to write labels, so the bridge runs
-  `paseo agent update <agent> --label agent-pinboard.board=<board>` (the CLI from the plugin settings, else the CLI
+  `paseo agent update <agent> --label pinboard.board=<board>` (the CLI from the plugin settings, else the CLI
   of the Paseo app the daemon runs from: `$PASEO_CLI`, which the app sets, then `packages/cli/bin/paseo` in the app
   tree above the plugin process; else `paseo` on `PATH`). After a failed write, label writes wait 5 seconds, doubling
   up to 5 minutes, with one log line per step; a write that works resets the wait. A label set by hand to a new value is a transfer: the bridge
@@ -708,7 +710,7 @@ works; correct any of them.
 6. Drafts live in the core (so a reload and a second view keep them), never in the browser alone.
 7. A relayed answer goes to the owner of the board (the orchestrator), which routes it back to the worker; the
    bridge doesn't deliver to the worker directly.
-8. The core holds board ownership; the Paseo label `agent-pinboard.board` mirrors it and a relabel by hand is
+8. The core holds board ownership; the Paseo label `pinboard.board` mirrors it and a relabel by hand is
    passed on as a transfer.
 9. Boards stay until the user deletes them in the view; nothing expires by itself.
 10. Every `pin_update` of a non-status pin highlights it, asked for by a rephrase or not.

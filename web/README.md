@@ -99,4 +99,4 @@ the same way and are now defaults in `static/style.css`.
 way out of the frame, one that abuses the messages), opens the board in headless Chromium over CDP, clicks a link and
 a button in them, and checks that no request reaches a canary server, that only the clicked submit is queued, and
 that oversize saves and resizes are refused or clamped. Run it inside a memory-capped scope against
-`agent-pinboard serve --dev web`; it removes its pins at the end.
+`pinboard serve --dev web`; it removes its pins at the end.

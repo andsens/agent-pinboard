@@ -7,7 +7,7 @@
     "binary": {
       "type": "string",
       "title": "Binary",
-      "description": "The agent-pinboard binary that starts the core when none answers on the port; empty for the one a release bundles, else agent-pinboard on the PATH",
+      "description": "The pinboard binary that starts the core when none answers on the port; empty for the one a release bundles, else pinboard on the PATH",
       "default": ""
     },
     "port": {

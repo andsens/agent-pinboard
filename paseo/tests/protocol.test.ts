@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { boardUrl, envelope, fromView, linkAction, originOf, parseViewMessage, themeMode } from "../client/protocol";
 
-const msg = (type: string, fields: Record<string, unknown> = {}) => ({ source: "agent-pinboard", version: 1, type, ...fields });
+const msg = (type: string, fields: Record<string, unknown> = {}) => ({ source: "pinboard", version: 1, type, ...fields });
 
 describe("parseViewMessage", () => {
   it("reads the view messages of section 8", () => {
@@ -32,7 +32,7 @@ describe("fromView", () => {
     expect(fromView({ source: view, origin }, view, origin)).toBe(true);
   });
   it("refuses a forged message from a pin frame, even with the source field of the view", () => {
-    // a free-form pin calls top.postMessage({ source: "agent-pinboard", version: 1, type: "open-session", agent })
+    // a free-form pin calls top.postMessage({ source: "pinboard", version: 1, type: "open-session", agent })
     expect(fromView({ source: pin, origin: "null" }, view, origin)).toBe(false);
     expect(fromView({ source: pin, origin }, view, origin)).toBe(false);
   });
@@ -63,9 +63,9 @@ describe("helpers", () => {
     expect(linkAction({ kind: "transcript", target: "a1" }, agents)).toEqual({ kind: "agent", agentId: "a1" });
     expect(linkAction({ kind: "message", target: " a1 " }, agents)).toEqual({ kind: "agent", agentId: "a1" });
     expect(linkAction({ kind: "transcript", target: "/tmp/t.jsonl" }, agents)).toEqual({ kind: "none" });
-    expect(linkAction({ kind: "commit", target: "andsens/agent-pinboard@bdea72a" }, agents)).toEqual({
+    expect(linkAction({ kind: "commit", target: "andsens/pinboard@bdea72a" }, agents)).toEqual({
       kind: "external",
-      url: "https://github.com/andsens/agent-pinboard/commit/bdea72a",
+      url: "https://github.com/andsens/pinboard/commit/bdea72a",
     });
     expect(linkAction({ kind: "commit", target: "nonsense" }, agents)).toEqual({ kind: "none" });
     expect(linkAction({ kind: "url", target: "https://x.org" }, agents)).toEqual({ kind: "external", url: "https://x.org" });

@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/andsens/agent-pinboard/internal/pinboard"
+	"github.com/andsens/pinboard/internal/pinboard"
 )
 
 // Versions of the MCP protocol this server speaks, newest first
@@ -106,7 +106,7 @@ func (s *Server) handle(raw json.RawMessage, agent, host string) any {
 		return rpcOK(m.ID, map[string]any{
 			"protocolVersion": v,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
-			"serverInfo":      map[string]any{"name": "agent-pinboard", "title": "Agent pinboard", "version": version},
+			"serverInfo":      map[string]any{"name": "pinboard", "title": "Pinboard", "version": version},
 			"instructions":    Instructions(host, s.public),
 		})
 	case "ping":
@@ -132,7 +132,7 @@ func (s *Server) handle(raw json.RawMessage, agent, host string) any {
 		case errors.As(err, &pe):
 			return rpcOK(m.ID, toolResult(map[string]string{"error": pe.Msg}, true))
 		default:
-			log.Printf("agent-pinboard: mcp %s: %v", p.Name, err)
+			log.Printf("pinboard: mcp %s: %v", p.Name, err)
 			return rpcError(m.ID, -32603, err.Error())
 		}
 	default:

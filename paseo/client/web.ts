@@ -42,7 +42,7 @@ export function PinFrameView({ base, board, pin, theme }: { base: string; board:
     const listener = (event: MessageEventLike) => {
       if (!fromView(event, frame.current?.contentWindow, origin)) return;
       const m = event.data as { source?: unknown; version?: unknown; type?: unknown; height?: unknown } | null;
-      if (!m || m.source !== "agent-pinboard" || m.version !== 1) return;
+      if (!m || m.source !== "pinboard" || m.version !== 1) return;
       if (m.type === "size" && typeof m.height === "number" && Number.isFinite(m.height)) {
         setHeight(Math.max(0, Math.min(1400, Math.round(m.height))));
       } else if (m.type === "ready") {

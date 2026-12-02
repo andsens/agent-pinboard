@@ -93,11 +93,11 @@ func (s *Store) saveAnswer(board string, a *AnswerOut) {
 	content := answerFile(*a)
 	path := s.answerPath(board, a.Pin, a.Revision)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		log.Printf("agent-pinboard: saving the answer of %s: %v", a.Pin, err)
+		log.Printf("pinboard: saving the answer of %s: %v", a.Pin, err)
 		return
 	}
 	if err := writeAtomic(path, []byte(content)); err != nil {
-		log.Printf("agent-pinboard: saving the answer of %s: %v", a.Pin, err)
+		log.Printf("pinboard: saving the answer of %s: %v", a.Pin, err)
 		return
 	}
 	a.File, a.Size, a.Head, a.holds = path, len(content), head(content), holds(*a)
@@ -110,7 +110,7 @@ func (s *Store) dropAnswerFile(board string, a AnswerOut) {
 		return
 	}
 	if err := os.Remove(a.File); err != nil && !os.IsNotExist(err) {
-		log.Printf("agent-pinboard: deleting the answer file of %s: %v", a.Pin, err)
+		log.Printf("pinboard: deleting the answer file of %s: %v", a.Pin, err)
 	}
 }
 

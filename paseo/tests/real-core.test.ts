@@ -1,4 +1,4 @@
-// Against a real `agent-pinboard serve`, when PINBOARD_BIN names the binary (go build -o /tmp/agent-pinboard . in the
+// Against a real `pinboard serve`, when PINBOARD_BIN names the binary (go build -o /tmp/pinboard . in the
 // repo root); skipped otherwise.
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";

@@ -243,7 +243,7 @@ function AttachmentImage({ env, pin, n, name }: { env: PinEnv; pin: Pin; n: numb
   const call = useRpc(attachmentRpc);
   const [broken, setBroken] = useState(false);
   const image = useQuery({
-    queryKey: ["agent-pinboard", "attachment", env.board, pin.id, pin.revision, n],
+    queryKey: ["pinboard", "attachment", env.board, pin.id, pin.revision, n],
     queryFn: () => call({ board: env.board, pin: pin.id, n }),
     staleTime: Infinity,
   });

@@ -1,7 +1,8 @@
-// Command agent-pinboard serves the boards agents pin to: the view, the HTTP API and the MCP server.
+// Command pinboard serves the boards agents pin to: the view, the HTTP API and the MCP server.
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -12,16 +13,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/andsens/agent-pinboard/internal/pinboard"
-	"github.com/andsens/agent-pinboard/internal/server"
+	"github.com/andsens/pinboard/internal/pinboard"
+	"github.com/andsens/pinboard/internal/server"
 )
 
-const usage = `agent-pinboard - a board where agents pin what needs the user
+const usage = `pinboard - a board where agents pin what needs the user
 
 Usage:
-  agent-pinboard serve [--listen <addr>]... [--public-url <url>] [--state <dir>]
+  pinboard serve [--listen <addr>]... [--public-url <url>] [--state <dir>]
                        [--web <dir> | --dev <web-dir>] [--detach]
-  agent-pinboard -h | --help
+  pinboard -h | --help
 
 Options:
   --listen <addr>     Address to listen on [default: 127.0.0.1:0, a free port].
@@ -32,9 +33,9 @@ Options:
                       the board link in the MCP instructions [default: the
                       address the agent reached the core on]. Its origin is
                       allowed, as is that of every further --listen address.
-  --state <dir>       State directory [default: $XDG_STATE_HOME/agent-pinboard].
+  --state <dir>       State directory [default: $XDG_STATE_HOME/pinboard].
   --web <dir>         Directory of the built view [default:
-                      ../share/agent-pinboard/web beside the binary, else
+                      ../share/pinboard/web beside the binary, else
                       web/dist in the working directory].
   --dev <web-dir>     Dev mode: serve <web-dir>/dist, rebuild it with npm run
                       build on every change under <web-dir>/src or
@@ -50,8 +51,8 @@ serve prints.
                    the board link in the MCP instructions [default: the
                    address the agent reached the core on]. Its origin is
                    allowed, as is that of every further --listen address.
-  --state <dir>    State directory [default: $XDG_STATE_HOME/agent-pinboard].
-  --web <dir>      Directory of the built view [default: ../share/agent-pinboard/web
+  --state <dir>    State directory [default: $XDG_STATE_HOME/pinboard].
+  --web <dir>      Directory of the built view [default: ../share/pinboard/web
                    beside the binary, else web/dist in the working directory].
   --dev <web-dir>  Dev mode: serve <web-dir>/dist, rebuild it with npm run build
                    on every change under <web-dir>/src or <web-dir>/static, and
@@ -90,6 +91,9 @@ func main() {
 	}
 	if *state == "" {
 		*state = defaultState()
+		if err := moveOldState(*state); err != nil {
+			log.Printf("pinboard: %v", err)
+		}
 	}
 	if *web != "" && *devDir != "" {
 		fs.Usage()
@@ -104,7 +108,7 @@ func main() {
 		}
 		line, _, err := detach(*state, args)
 		if err != nil {
-			log.Fatalf("agent-pinboard: %v", err)
+			log.Fatalf("pinboard: %v", err)
 		}
 		fmt.Println(line)
 		return
@@ -119,7 +123,7 @@ func main() {
 	}
 	store, err := pinboard.Open(*state)
 	if err != nil {
-		log.Fatalf("agent-pinboard: %v", err)
+		log.Fatalf("pinboard: %v", err)
 	}
 	if len(listen) == 0 {
 		listen = addrs{"127.0.0.1:0"}
@@ -128,7 +132,7 @@ func main() {
 	for _, addr := range listen {
 		ln, err := listenRetry(addr, 5*time.Second)
 		if err != nil {
-			log.Fatalf("agent-pinboard: %v", err)
+			log.Fatalf("pinboard: %v", err)
 		}
 		lns = append(lns, ln)
 	}
@@ -144,7 +148,7 @@ func main() {
 	if dev != nil {
 		srv.EnableDev()
 		if err := dev.Watch(srv.Reload); err != nil {
-			log.Fatalf("agent-pinboard: %v", err)
+			log.Fatalf("pinboard: %v", err)
 		}
 	}
 	fmt.Printf("listening http://%s\n", lns[0].Addr())
@@ -180,15 +184,32 @@ func listenRetry(addr string, wait time.Duration) (net.Listener, error) {
 	}
 }
 
+// moveOldState renames the state directory of the time the core was called agent-pinboard, the sibling
+// agent-pinboard of dir, to dir when dir doesn't exist yet.
+func moveOldState(dir string) error {
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	old := filepath.Join(filepath.Dir(dir), "agent-pinboard")
+	if _, err := os.Lstat(old); err != nil {
+		return nil
+	}
+	if err := os.Rename(old, dir); err != nil {
+		return fmt.Errorf("moving the state directory %s to %s: %w", old, dir, err)
+	}
+	log.Printf("pinboard: moved the state directory %s to %s", old, dir)
+	return nil
+}
+
 func defaultState() string {
 	if d := os.Getenv("XDG_STATE_HOME"); d != "" {
-		return filepath.Join(d, "agent-pinboard")
+		return filepath.Join(d, "pinboard")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		log.Fatalf("agent-pinboard: no state directory: %v", err)
+		log.Fatalf("pinboard: no state directory: %v", err)
 	}
-	return filepath.Join(home, ".local", "state", "agent-pinboard")
+	return filepath.Join(home, ".local", "state", "pinboard")
 }
 
 // defaultWeb finds the built view: shipped beside the binary (Nix), else web/dist of a checkout; "" for none
@@ -196,7 +217,7 @@ func defaultWeb() string {
 	var dirs []string
 	if exe, err := os.Executable(); err == nil {
 		if exe, err = filepath.EvalSymlinks(exe); err == nil {
-			dirs = append(dirs, filepath.Join(filepath.Dir(exe), "..", "share", "agent-pinboard", "web"))
+			dirs = append(dirs, filepath.Join(filepath.Dir(exe), "..", "share", "pinboard", "web"))
 		}
 	}
 	dirs = append(dirs, filepath.Join("web", "dist"))

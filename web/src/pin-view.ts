@@ -83,7 +83,7 @@ async function refresh(): Promise<void> {
 // The host sizes its frame to the page.
 new ResizeObserver(() => host.size(Math.ceil(root.getBoundingClientRect().height))).observe(root);
 
-listenShared("api/events", "agent-pinboard.events", (kind, data) => {
+listenShared("api/events", "pinboard.events", (kind, data) => {
   if (kind === "open" || kind === "boards") return void refresh();
   if (kind !== "board") return;
   try {

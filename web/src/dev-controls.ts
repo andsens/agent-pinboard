@@ -27,8 +27,8 @@ export interface ToggleControl extends Base<boolean> {
 export type Control = SliderControl | ToggleControl;
 type Value = number | boolean;
 
-const PREFIX = "agent-pinboard.dev.control.";
-const OPEN_KEY = "agent-pinboard.dev.controls.open";
+const PREFIX = "pinboard.dev.control.";
+const OPEN_KEY = "pinboard.dev.controls.open";
 
 const controls: Control[] = [];
 /** The value applied last per control, to call `set` only on a change. */

@@ -1,3 +1,3 @@
-module github.com/andsens/agent-pinboard
+module github.com/andsens/pinboard
 
 go 1.26

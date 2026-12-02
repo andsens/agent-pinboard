@@ -6,7 +6,7 @@ import type { Board } from "./board/types";
  * The agent label that mirrors which board an agent owns (docs/contracts.md, sections 3 and 9). The value is the
  * board ID; an empty value means no board, since a Paseo label can't be removed through the CLI.
  */
-export const BOARD_LABEL = "agent-pinboard.board";
+export const BOARD_LABEL = "pinboard.board";
 
 /** The name the core's MCP server (contract section 6) goes by in every agent the plugin equips. */
 export const MCP_SERVER = "pinboard";
@@ -118,14 +118,14 @@ export const pinboardSettings = defineSettings({
   version: 1,
   schema: z.object({
     /**
-     * The agent-pinboard binary: a path or a name on PATH. Empty: the core of the Nix package, or for a Git install the
+     * The pinboard binary: a path or a name on PATH. Empty: the core of the Nix package, or for a Git install the
      * core of its release, downloaded.
      */
     binary: z.string().default(""),
-    /** `--state` for the core. Empty: `$XDG_STATE_HOME/agent-pinboard`. */
+    /** `--state` for the core. Empty: `$XDG_STATE_HOME/pinboard`. */
     state: z.string().default(""),
     /**
-     * The port the core listens on, on 127.0.0.1. Empty: 48790, the same for agent-pinboard and agent-pinboard-dev, so
+     * The port the core listens on, on 127.0.0.1. Empty: 48790, the same for pinboard and pinboard-dev, so
      * agents keep a working MCP URL across restarts and the switch. `0`: a free port, new on every start.
      */
     port: z.string().default(""),
@@ -141,14 +141,14 @@ export const pinboardSettings = defineSettings({
      */
     publicUrl: z.string().default(""),
     /**
-     * A core that runs elsewhere, such as `agent-pinboard serve --dev web`, used instead of starting one. Its MCP
+     * A core that runs elsewhere, such as `pinboard serve --dev web`, used instead of starting one. Its MCP
      * server, API and view are all taken from there.
      */
     coreUrl: z.string().default(""),
     /** The paseo CLI, for writing the board label (the plugin SDK has no label write). Empty: the default. */
     paseoCli: z.string().default(""),
     /**
-     * Dev plugin only: the agent-pinboard checkout to run the core from. Empty: the checkout this plugin was installed
+     * Dev plugin only: the Pinboard checkout to run the core from. Empty: the checkout this plugin was installed
      * from, found in the daemon config.
      */
     checkout: z.string().default(""),

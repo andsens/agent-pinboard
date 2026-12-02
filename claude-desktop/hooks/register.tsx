@@ -161,7 +161,7 @@ function platform(sysname: string, machine: string): { os: string; arch: string;
 }
 
 // The core to start: the setting Binary when set (the Nix package sets it to its own core), else the one a release
-// bundles in this plugin's folder for this platform, else agent-pinboard on the PATH. A bundled core gets the view
+// bundles in this plugin's folder for this platform, else pinboard on the PATH. A bundled core gets the view
 // bundled beside it.
 async function resolveCore($: EngineInterface): Promise<{ binary: string; web: string }> {
   if (live.binary !== '') return { binary: live.binary, web: live.web }
@@ -170,16 +170,16 @@ async function resolveCore($: EngineInterface): Promise<{ binary: string; web: s
     const machine = await $.session.machine()
     const p = platform(machine.sysname, machine.machine)
     if (root && p) {
-      const binary = `${root}/cores/${p.os}-${p.arch}/agent-pinboard${p.exe}`
+      const binary = `${root}/cores/${p.os}-${p.arch}/pinboard${p.exe}`
       if ((await $.fs.stat(binary)).kind === 'file') return { binary, web: live.web || `${root}/web` }
     }
   } catch {
     // No bundled core: a plugin from the repository rather than a release.
   }
-  return { binary: 'agent-pinboard', web: live.web }
+  return { binary: 'pinboard', web: live.web }
 }
 
-// Starts `agent-pinboard serve --detach`: the core detaches itself (a session of its own; on Windows, no console)
+// Starts `pinboard serve --detach`: the core detaches itself (a session of its own; on Windows, no console)
 // and outlives Claude Code, with its output in core.log in its state directory, and the call returns once it listens.
 async function startCore($: EngineInterface): Promise<boolean> {
   live.startedAt = await $.clock.now()
@@ -232,7 +232,7 @@ async function registerTools($: EngineInterface) {
   await mcp($, 'initialize', {
     protocolVersion: '2025-06-18',
     capabilities: {},
-    clientInfo: { name: 'agent-pinboard-claude-code', version: '0.1.0' },
+    clientInfo: { name: 'pinboard-claude-code', version: '0.1.0' },
   })
   const list = (await mcp($, 'tools/list', {})) as { tools?: McpTool[] }
   for (const tool of list.tools ?? []) {
@@ -902,7 +902,7 @@ export const register: Register = (on, options) => {
     const input = e as unknown as Record<string, unknown>
     const args = Object.fromEntries(Object.entries(input).filter(([k]) => props.has(k)))
     return callTool($, name, args)
-  }).catch(() => ({ deny: 'the pinboard core did not answer' }))
+  }).catch(() => ({ deny: 'the Pinboard core did not answer' }))
 
   on('turn.start', ($, e, next) => {
     if (e.agentId === undefined) live.busy = true

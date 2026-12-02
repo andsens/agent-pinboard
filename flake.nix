@@ -21,10 +21,10 @@
           own = self.packages.${pkgs.stdenv.hostPlatform.system};
         in
         {
-          default = own.agent-pinboard;
-          # The built view (web/dist), which serve finds at ../share/agent-pinboard/web beside the binary
+          default = own.pinboard;
+          # The built view (web/dist), which serve finds at ../share/pinboard/web beside the binary
           view = pkgs.buildNpmPackage {
-            pname = "agent-pinboard-view";
+            pname = "pinboard-view";
             inherit version;
             src = lib.fileset.toSource {
               root = ./web;
@@ -37,15 +37,15 @@
                 ./web/static
               ];
             };
-            npmDepsHash = "sha256-glJRYeqcmzXpEBZ8whJeJWogW6L76N9/77RsfQH5LRg=";
+            npmDepsHash = "sha256-P1xpwbWNcjBNLIewDHMgzWPdygPWtmu9regstFSblVs=";
             installPhase = ''
               runHook preInstall
               cp -r dist $out
               runHook postInstall
             '';
           };
-          agent-pinboard = pkgs.buildGoModule {
-            pname = "agent-pinboard";
+          pinboard = pkgs.buildGoModule {
+            pname = "pinboard";
             inherit version;
             src = lib.fileset.toSource {
               root = ./.;
@@ -67,18 +67,18 @@
             # no dependencies outside the standard library
             vendorHash = null;
             postInstall = ''
-              mkdir -p $out/share/agent-pinboard
-              cp -r ${own.view} $out/share/agent-pinboard/web
+              mkdir -p $out/share/pinboard
+              cp -r ${own.view} $out/share/pinboard/web
             '';
             meta = {
               description = "A board where agents pin what needs the user";
-              mainProgram = "agent-pinboard";
+              mainProgram = "pinboard";
               platforms = lib.platforms.linux;
             };
           };
           # The Paseo plugin as a directory to register (agent-sandbox, Paseo module: plugins): the files of
           # paseo/package.json. Its imports are all from the host, so it needs no node_modules
-          paseo-plugin = pkgs.runCommand "agent-pinboard-paseo-plugin" { } ''
+          paseo-plugin = pkgs.runCommand "pinboard-paseo-plugin" { } ''
             cp -r ${
               lib.fileset.toSource {
                 root = ./paseo;
@@ -95,14 +95,14 @@
             } $out
             chmod -R u+w $out
             # The packaged plugin starts its own core unless the Binary setting names another
-            echo 'export const DEFAULT_BINARY = "${own.agent-pinboard}/bin/agent-pinboard";' > $out/server/default-binary.ts
+            echo 'export const DEFAULT_BINARY = "${own.pinboard}/bin/pinboard";' > $out/server/default-binary.ts
             # and is no dev plugin: it never runs the core from a checkout
             echo 'export const PACKAGED = true;' > $out/server/packaged.ts
           '';
           # The Claude Code plugin as a directory to load (CLAUDE_CODE_PLUGIN_DIRS, or --plugin-dir): the files of
           # claude-desktop/, with the setting Binary defaulting to the core of the same flake
           claude-plugin =
-            pkgs.runCommand "agent-pinboard-claude-plugin" { nativeBuildInputs = [ pkgs.jq ]; }
+            pkgs.runCommand "pinboard-claude-plugin" { nativeBuildInputs = [ pkgs.jq ]; }
               ''
                 cp -r ${
                   lib.fileset.toSource {
@@ -117,7 +117,7 @@
                   }
                 } $out
                 chmod -R u+w $out
-                jq '.userConfig.binary.default = "${own.agent-pinboard}/bin/agent-pinboard"' \
+                jq '.userConfig.binary.default = "${own.pinboard}/bin/pinboard"' \
                   $out/.claude-plugin/plugin.json > plugin.json
                 mv plugin.json $out/.claude-plugin/plugin.json
                 cp ${./LICENSE} $out/LICENSE
@@ -127,7 +127,7 @@
 
       checks = forAll (pkgs: {
         inherit (self.packages.${pkgs.stdenv.hostPlatform.system})
-          agent-pinboard
+          pinboard
           view
           paseo-plugin
           claude-plugin

@@ -16,7 +16,7 @@ const terminate = async (child: ChildProcessWithoutNullStreams) => {
 
 function script(body: string): string {
   const dir = mkdtempSync(join(tmpdir(), "pinboard-core-"));
-  const path = join(dir, "agent-pinboard");
+  const path = join(dir, "pinboard");
   writeFileSync(path, `#!/bin/sh\n${body}\n`);
   chmodSync(path, 0o755);
   return path;
@@ -62,7 +62,7 @@ describe("serve arguments and URLs", () => {
     expect(publicBase("http://127.0.0.1:48790/", " http://169.254.1.2:48790 ")).toBe("http://169.254.1.2:48790/");
   });
   it("passes the view of a downloaded core with --web, unless a checkout runs", () => {
-    expect(serveArgs({ binary: "/c/bin/agent-pinboard", state: "", port: "9001", web: "/c/web" })).toEqual([
+    expect(serveArgs({ binary: "/c/bin/pinboard", state: "", port: "9001", web: "/c/web" })).toEqual([
       "serve",
       "--listen",
       "127.0.0.1:9001",
@@ -142,14 +142,14 @@ describe("CoreServer", () => {
   });
 
   it("fails on an unexpected first line, an early exit, a missing binary and a silent core", async () => {
-    const core = new CoreServer(spawnIt, terminate, () => {}, "agent-pinboard", "agent-pinboard-dev", 300);
+    const core = new CoreServer(spawnIt, terminate, () => {}, "pinboard", "pinboard-dev", 300);
     await expect(core.url({ binary: script(`echo hello; exec sleep 30`), state: "" })).rejects.toThrow(/unexpected first line "hello"/);
     await expect(core.url({ binary: script(`echo "no state dir" >&2; exit 3`), state: "" })).rejects.toThrow(/exited \(3\).*no state dir/);
-    await expect(core.url({ binary: "/nonexistent/agent-pinboard", state: "" })).rejects.toThrow(/ENOENT/);
+    await expect(core.url({ binary: "/nonexistent/pinboard", state: "" })).rejects.toThrow(/ENOENT/);
     await expect(core.url({ binary: script(`exec sleep 30`), state: "" })).rejects.toThrow(/no "listening" line within 300 ms/);
     await expect(
-      core.url({ binary: script(`echo "agent-pinboard: 127.0.0.1:48790 is taken (address already in use)" >&2; exit 1`), state: "" }),
-    ).rejects.toThrow(/address already in use.*set another Port in the agent-pinboard settings/);
+      core.url({ binary: script(`echo "pinboard: 127.0.0.1:48790 is taken (address already in use)" >&2; exit 1`), state: "" }),
+    ).rejects.toThrow(/address already in use.*set another Port in the Pinboard settings/);
     await core.stop();
   });
 

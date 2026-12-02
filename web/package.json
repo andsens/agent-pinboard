@@ -1,5 +1,5 @@
 {
-  "name": "agent-pinboard-view",
+  "name": "pinboard-view",
   "private": true,
   "type": "module",
   "scripts": {

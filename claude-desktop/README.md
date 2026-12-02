@@ -1,10 +1,9 @@
 # Claude Code bridge
 
-The Claude Code side of agent-pinboard, as a Claude Code plugin made of one hooks module: the counterpart of the Paseo
+The Claude Code side of Pinboard, as a Claude Code plugin made of one hooks module: the counterpart of the Paseo
 bridge (`docs/contracts.md`, section 9) for sessions in Claude Code, the desktop app's Code tab included.
 
-The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, its skill `pinboard:pinboard`); the
-repository, the core binary and its state directory keep the name agent-pinboard.
+The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, its skill `pinboard:pinboard`).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../docs/images/claude-desktop-dark.png">
@@ -22,12 +21,12 @@ repository, the core binary and its state directory keep the name agent-pinboard
 What it does:
 
 - **Core**: at session start, when nothing answers on `127.0.0.1:48790` (setting Port), it starts
-  `agent-pinboard serve --listen 127.0.0.1:<port> --detach`, with a further `--listen` for each of the setting Extra
+  `pinboard serve --listen 127.0.0.1:<port> --detach`, with a further `--listen` for each of the setting Extra
   addresses and `--public-url` for the setting Public URL, which the Browser and Open in browser buttons use too.
   The core detaches itself (a session of its own; on Windows, no console), so it outlives the session and other sessions share it, with its output in `core.log` in its
   state directory. The binary is the setting Binary when set (the Nix package sets it to its own core); else the one a
-  release bundles in this folder for the platform, `cores/<os>-<arch>/agent-pinboard[.exe]` with the view in `web/`
-  (`$CLAUDE_PLUGIN_ROOT`, from `$.process.hookEnv()`); else `agent-pinboard` on the PATH. The setting View directory
+  release bundles in this folder for the platform, `cores/<os>-<arch>/pinboard[.exe]` with the view in `web/`
+  (`$CLAUDE_PLUGIN_ROOT`, from `$.process.hookEnv()`); else `pinboard` on the PATH. The setting View directory
   adds `--web`. A core that stops answering for 5 seconds is started again, at most every 30 seconds.
 - **Tools**: in place of an MCP server entry, the plugin reads `initialize` and `tools/list` from
   `<core>/mcp?agent=<session ID>` and registers each tool as `mcp__pinboard__<tool>`, answering the calls by
@@ -71,17 +70,17 @@ What it does:
 The repository is a plugin marketplace (`.claude-plugin/marketplace.json`). At the prompt of a terminal session:
 
 ```
-/plugin install pinboard --marketplace andsens/agent-pinboard
+/plugin install pinboard --marketplace andsens/pinboard
 ```
 
 From a shell:
 
 ```sh
-claude plugin install pinboard --marketplace andsens/agent-pinboard
+claude plugin install pinboard --marketplace andsens/pinboard
 ```
 
 In the desktop app, where `/plugin` doesn't run: + next to the prompt box, then Plugins, Add marketplace with
-`andsens/agent-pinboard`, then Add plugin. A release brings the core for Linux, macOS and Windows, each on x86 and
+`andsens/pinboard`, then Add plugin. A release brings the core for Linux, macOS and Windows, each on x86 and
 arm, so nothing else needs installing. The binaries are not signed: macOS may quarantine the core and Windows
 SmartScreen may warn about it.
 
@@ -90,7 +89,7 @@ or update with `claude plugin update pinboard@pinboard`, then `/reload-plugins`.
 
 With Nix, `packages.<system>.claude-plugin` is the plugin as a directory, with Binary defaulting to the core of the
 same flake. Load it through `CLAUDE_CODE_PLUGIN_DIRS`, in the environment of Claude Code or the `env` block of
-`~/.claude/settings.json`, as in `CLAUDE_CODE_PLUGIN_DIRS = "${inputs.agent-pinboard.packages.${system}.claude-plugin}"`.
+`~/.claude/settings.json`, as in `CLAUDE_CODE_PLUGIN_DIRS = "${inputs.pinboard.packages.${system}.claude-plugin}"`.
 
 ## Developing
 
@@ -102,4 +101,4 @@ claude plugin validate claude-desktop
 ```
 
 The core comes from `go build` in the repo root (`CGO_ENABLED=0` on NixOS, whose loader isn't at the path a cgo build
-names) or from `nix build .#agent-pinboard`; point the setting Binary at it when it isn't on the PATH.
+names) or from `nix build .#pinboard`; point the setting Binary at it when it isn't on the PATH.

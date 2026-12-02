@@ -36,7 +36,7 @@ test("a draft can't close the API script", () => {
 });
 
 test("frame messages", () => {
-  const m = (o: object) => readFrameMessage({ source: "agent-pinboard-pin", version: 1, ...o });
+  const m = (o: object) => readFrameMessage({ source: "pinboard-pin", version: 1, ...o });
   assert.deepEqual(m({ type: "save", value: [1] }), { type: "save", value: [1] });
   assert.deepEqual(m({ type: "submit", value: null }), { type: "submit", value: null });
   assert.deepEqual(m({ type: "resize", height: 5000 }), { type: "resize", height: 1200 });
@@ -46,11 +46,11 @@ test("frame messages", () => {
   assert.equal(m({ type: "navigate" }), null);
   assert.equal(m({ type: "save" }), null);
   assert.equal(readFrameMessage({ source: "other", version: 1, type: "save", value: 1 }), null);
-  assert.equal(readFrameMessage({ source: "agent-pinboard-pin", version: 2, type: "save", value: 1 }), null);
+  assert.equal(readFrameMessage({ source: "pinboard-pin", version: 2, type: "save", value: 1 }), null);
 });
 
 test("values are JSON of at most 16 kB", () => {
-  const m = (value: unknown) => readFrameMessage({ source: "agent-pinboard-pin", version: 1, type: "submit", value });
+  const m = (value: unknown) => readFrameMessage({ source: "pinboard-pin", version: 1, type: "submit", value });
   assert.equal(m("x".repeat(VALUE_BYTES_MAX)), null, "the quotes push it over");
   assert.deepEqual(m("x".repeat(VALUE_BYTES_MAX - 2)), { type: "submit", value: "x".repeat(VALUE_BYTES_MAX - 2) });
   assert.equal(m("é".repeat(VALUE_BYTES_MAX / 2)), null, "bytes count, not characters");

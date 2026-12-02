@@ -52,11 +52,11 @@ const executable = (path: string) => {
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(pinboardSettings);
-  const log = (message: string) => console.error(`[agent-pinboard] ${message}`);
+  const log = (message: string) => console.error(`[pinboard] ${message}`);
 
   const readSettings = async () => {
     const state = await settings.read();
-    if (state.status !== "ready") throw new Error(`agent-pinboard settings: ${state.error}`);
+    if (state.status !== "ready") throw new Error(`Pinboard settings: ${state.error}`);
     return state.values;
   };
 
@@ -85,7 +85,7 @@ export default function contribute(server: PluginServerContext) {
     },
     log,
     DEFAULT_BINARY,
-    join(tmpdir(), "agent-pinboard-dev", "agent-pinboard"),
+    join(tmpdir(), "pinboard-dev", "pinboard"),
   );
 
   // A Git install from the stable branch or a release tag downloads the core of its version once and keeps it in the
@@ -94,7 +94,7 @@ export default function contribute(server: PluginServerContext) {
   const downloadedCore = (version: string) => {
     if (!downloaded) {
       const platform = goPlatform();
-      if (!platform) throw new Error(`agent-pinboard releases have no core for ${process.platform}-${process.arch}; set Binary`);
+      if (!platform) throw new Error(`Pinboard releases have no core for ${process.platform}-${process.arch}; set Binary`);
       downloaded = downloadCore({ version, goPlatform: platform, base: releasesUrl(), cache: cacheHome(), log });
       downloaded.catch(() => {
         downloaded = null;
@@ -117,7 +117,7 @@ export default function contribute(server: PluginServerContext) {
     if (!VERSION) {
       throw new Error(
         `the Git install at ${source.git} comes from a commit no release made; install from the stable branch: ` +
-          "paseo plugin update agent-pinboard --ref stable",
+          "paseo plugin update pinboard --ref stable",
       );
     }
     const core = await downloadedCore(VERSION);

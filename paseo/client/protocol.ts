@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /** View ↔ host messages, docs/contracts.md section 8. */
 
-export const SOURCE = "agent-pinboard";
+export const SOURCE = "pinboard";
 export const VERSION = 1;
 
 export const CAPABILITIES = ["open-link", "open-session"] as const;

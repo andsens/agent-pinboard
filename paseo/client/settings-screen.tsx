@@ -37,17 +37,17 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
           {input(
             "binary",
             "Binary",
-            "The agent-pinboard binary the daemon starts: a path, or a name on its PATH. Empty: the core of the Nix package, or for a Git install the core of its release, downloaded.",
+            "The pinboard binary the daemon starts: a path, or a name on its PATH. Empty: the core of the Nix package, or for a Git install the core of its release, downloaded.",
           )}
           {input(
             "state",
             "State directory",
-            "Where the core keeps the boards (--state). Empty: $XDG_STATE_HOME/agent-pinboard.",
+            "Where the core keeps the boards (--state). Empty: $XDG_STATE_HOME/pinboard.",
           )}
           {input(
             "port",
             "Port",
-            "The port the core listens on, on 127.0.0.1. Agents keep the MCP address across restarts of the core while it stays the same. Empty: 48790, shared by agent-pinboard and agent-pinboard-dev. 0: a free port, new on every start.",
+            "The port the core listens on, on 127.0.0.1. Agents keep the MCP address across restarts of the core while it stays the same. Empty: 48790, shared by pinboard and pinboard-dev. 0: a free port, new on every start.",
             "48790",
           )}
           {input(
@@ -65,13 +65,13 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
           {input(
             "coreUrl",
             "Core URL",
-            "A core that runs elsewhere, such as agent-pinboard serve --dev web, to use instead of starting one: its view, API and MCP server. Agents get the new MCP address when they next open. Empty: start the binary.",
+            "A core that runs elsewhere, such as pinboard serve --dev web, to use instead of starting one: its view, API and MCP server. Agents get the new MCP address when they next open. Empty: start the binary.",
             "http://127.0.0.1:8740/",
           )}
           {input(
             "checkout",
             "Checkout",
-            "Dev plugin only (installed from a checkout): the agent-pinboard checkout to run the core from with serve --dev web. Empty: the checkout the plugin was installed from.",
+            "Dev plugin only (installed from a checkout): the Pinboard checkout to run the core from with serve --dev web. Empty: the checkout the plugin was installed from.",
           )}
         </SettingsCard>
       </SettingsSection>
@@ -80,7 +80,7 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
           {input(
             "paseoCli",
             "Paseo CLI",
-            "The paseo command the plugin runs to set the agent-pinboard.board label on the owner of each board. Empty: the CLI of the Paseo app the daemon runs from, else paseo on the PATH of the daemon.",
+            "The paseo command the plugin runs to set the pinboard.board label on the owner of each board. Empty: the CLI of the Paseo app the daemon runs from, else paseo on the PATH of the daemon.",
           )}
         </SettingsCard>
       </SettingsSection>

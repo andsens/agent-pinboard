@@ -1,4 +1,4 @@
-# agent-pinboard
+# Pinboard
 
 A board beside the chat where coding agents pin what they need from you: decisions, approvals, commands to run,
 critical incidents, and the status of long work. You answer the pins in any order, and the agent gets the answers
@@ -50,11 +50,11 @@ the agent names. On any ask you can request a rephrase, and the agent rewrites t
 The repository is a plugin marketplace. From a shell:
 
 ```sh
-claude plugin install pinboard --marketplace andsens/agent-pinboard
+claude plugin install pinboard --marketplace andsens/pinboard
 ```
 
-Or at the prompt of a session: `/plugin install pinboard --marketplace andsens/agent-pinboard`. In the desktop
-app: **+** next to the prompt box, Plugins, Add marketplace with `andsens/agent-pinboard`, then Add plugin.
+Or at the prompt of a session: `/plugin install pinboard --marketplace andsens/pinboard`. In the desktop
+app: **+** next to the prompt box, Plugins, Add marketplace with `andsens/pinboard`, then Add plugin.
 
 A release carries the core for Linux, macOS and Windows on x86 and arm, so nothing else needs installing. The
 binaries are not signed: macOS may quarantine the core and Windows SmartScreen may warn about it.
@@ -78,7 +78,7 @@ moves to the next release, and the plugin downloads its core.
 With Nix, the flake has the plugin as a package that brings its own core:
 
 ```nix
-plugins.agent-pinboard = inputs.agent-pinboard.packages.${system}.paseo-plugin;
+plugins.pinboard = inputs.pinboard.packages.${system}.paseo-plugin;
 ```
 
 Every agent then gets the pinboard tools, and a session that owns a board has a Pinboard pill above its composer
@@ -91,7 +91,7 @@ Start the core and point the agent at its MCP server (streamable HTTP), with an 
 session. In a `.mcp.json`, for example:
 
 ```sh
-nix run github:andsens/agent-pinboard -- serve --listen 127.0.0.1:48790
+nix run github:andsens/pinboard -- serve --listen 127.0.0.1:48790
 ```
 
 ```json
@@ -116,10 +116,10 @@ An unanswered pin stays until you get to it, and the agent is told to read nothi
 ## Where things live
 
 The core listens on `127.0.0.1` only, and refuses writes and MCP calls from a web page of any other origin. Boards are JSON files under
-`$XDG_STATE_HOME/agent-pinboard`, one per board. Nothing leaves the machine.
+`$XDG_STATE_HOME/pinboard`, one per board. Nothing leaves the machine.
 
 ```
-agent-pinboard serve [--listen <addr>] [--state <dir>] [--web <dir> | --dev <web-dir>] [--detach]
+pinboard serve [--listen <addr>] [--state <dir>] [--web <dir> | --dev <web-dir>] [--detach]
 ```
 
 ## Documentation

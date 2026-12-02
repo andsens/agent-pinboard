@@ -430,7 +430,7 @@ window.addEventListener("popstate", () => {
 
 // Live updates (section 7), over one stream that every view of this core in the browser shares (events.ts).
 function listen(): void {
-  listenShared("api/events", "agent-pinboard.events", (kind, data) => {
+  listenShared("api/events", "pinboard.events", (kind, data) => {
     if (kind === "open" || kind === "boards") refresh();
     else if (kind === "board") {
       try {
@@ -450,7 +450,7 @@ function listen(): void {
   });
 }
 
-const RESTORE_KEY = "agent-pinboard.reload";
+const RESTORE_KEY = "pinboard.reload";
 /** Takes what a dev reload saved: expanded parts now, the scroll position after the first render of the board. */
 let restoreScroll: Record<Section, number> | null = null;
 const scrollState = (): Record<Section, number> => ({ important: regions.important.scrollTop, main: regions.main.scrollTop, status: regions.status.scrollTop });

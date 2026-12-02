@@ -4,15 +4,15 @@ import { homedir } from "node:os";
 import { dirname, join, normalize, sep } from "node:path";
 import { gunzipSync } from "node:zlib";
 
-/** Where the GitHub releases of agent-pinboard keep their assets, `<base>/<tag>/<asset>`. */
+/** Where the GitHub releases of Pinboard keep their assets, `<base>/<tag>/<asset>`. */
 export const RELEASES_URL = "https://github.com/andsens/pinboard/releases/download";
 
 /**
- * The base URL of the release assets: `RELEASES_URL`, or `$AGENT_PINBOARD_RELEASES_URL` when set, which serves tests
+ * The base URL of the release assets: `RELEASES_URL`, or `$PINBOARD_RELEASES_URL` when set, which serves tests
  * with fake releases.
  */
 export function releasesUrl(env: NodeJS.ProcessEnv = process.env): string {
-  return (env.AGENT_PINBOARD_RELEASES_URL?.trim() || RELEASES_URL).replace(/\/+$/, "");
+  return (env.PINBOARD_RELEASES_URL?.trim() || RELEASES_URL).replace(/\/+$/, "");
 }
 
 /** The platform as Go names it, `<os>-<arch>`, for the platforms a release builds a core for; else null. */
@@ -23,7 +23,7 @@ export function goPlatform(platform: string = process.platform, arch: string = p
 }
 
 /** The release asset of the core for a platform (scripts/bundle-plugins.sh). */
-export const assetName = (goPlatform: string) => `agent-pinboard-${goPlatform}.tar.gz`;
+export const assetName = (goPlatform: string) => `pinboard-${goPlatform}.tar.gz`;
 
 /**
  * The cache directory of the user: `$XDG_CACHE_HOME`, else `~/Library/Caches` on macOS, `%LOCALAPPDATA%` on Windows,
@@ -42,10 +42,10 @@ export interface Downloaded {
   web: string;
 }
 
-/** The files of a core in its folder: `bin/agent-pinboard[.exe]` and `share/agent-pinboard/web/`. */
+/** The files of a core in its folder: `bin/pinboard[.exe]` and `share/pinboard/web/`. */
 export function coreFiles(dir: string, goPlatform: string): Downloaded {
-  const exe = goPlatform.startsWith("windows-") ? "agent-pinboard.exe" : "agent-pinboard";
-  return { binary: join(dir, "bin", exe), web: join(dir, "share", "agent-pinboard", "web") };
+  const exe = goPlatform.startsWith("windows-") ? "pinboard.exe" : "pinboard";
+  return { binary: join(dir, "bin", exe), web: join(dir, "share", "pinboard", "web") };
 }
 
 /** The SHA-256 of an asset in a `SHA256SUMS` file (the output of sha256sum); throws when it isn't listed. */
@@ -110,7 +110,7 @@ export interface DownloadOptions {
   goPlatform: string;
   /** The base URL of the release assets (`releasesUrl`). */
   base: string;
-  /** The cache directory (`cacheHome`); the core lands in `<cache>/agent-pinboard/cores/<version>/<os>-<arch>/`. */
+  /** The cache directory (`cacheHome`); the core lands in `<cache>/pinboard/cores/<version>/<os>-<arch>/`. */
   cache: string;
   fetch?: typeof fetch;
   log?: (message: string) => void;
@@ -123,7 +123,7 @@ export interface DownloadOptions {
  */
 export async function downloadCore(options: DownloadOptions): Promise<Downloaded> {
   const { version, goPlatform, base, cache, fetch: get = fetch, log = () => {} } = options;
-  const dir = join(cache, "agent-pinboard", "cores", version, goPlatform);
+  const dir = join(cache, "pinboard", "cores", version, goPlatform);
   const files = coreFiles(dir, goPlatform);
   if (await exists(files.binary)) return files;
 

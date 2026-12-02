@@ -66,7 +66,7 @@ Say what happened and where in the summary; in detail, what is exposed or lost, 
 The pin stays until the user acknowledges it. pin_remove and pin_update refuse critical pins; pin a new one to add what you found out later.
 
 Example:
-{"summary": "Force-pushed a stale branch over main of agent-pinboard, 3 commits gone from the remote.", "detail": "I pushed with --force from an old worktree. The lost commits are still in the reflog of the main checkout; I pushed nothing since.", "links": [{"kind": "commit", "target": "9928733", "label": "Last lost commit"}]}`,
+{"summary": "Force-pushed a stale branch over main of pinboard, 3 commits gone from the remote.", "detail": "I pushed with --force from an old worktree. The lost commits are still in the reflog of the main checkout; I pushed nothing since.", "links": [{"kind": "commit", "target": "9928733", "label": "Last lost commit"}]}`,
 
 	"pin_status": `Pin a status the user should see at a glance: a test run, the state of workers, a long job. Keep one status pin per subject and overwrite it in place with pin_update as things move; an update of a status pin isn't highlighted, overwriting is what it is for. A finished status may stay on the board: the view shows status pins in a section of their own, newest update first, and older ones scroll out of view. Remove one that turned out wrong. The user may dismiss it: that takes it off the board and sends you nothing, and your next pin_update of it pins it again as a fresh status.
 
@@ -84,7 +84,7 @@ One pin per topical change: unrelated changes get a pin each, so the user can ap
 Do the change only after an approve arrives (in the answers message or with board_take).
 
 Example, one change over two files:
-{"summary": "Bind ~/.local/state/agent-pinboard into the sandbox so boards survive restarts.", "attachments": [{"name": "sandbox.nix", "type": "diff", "content": "--- a/sandbox.nix\n+++ b/sandbox.nix\n@@ -41,6 +41,7 @@\n   binds = [\n+    \"~/.local/state/agent-pinboard\"\n   ];\n"}, {"name": "pinboard.nix", "type": "diff", "content": "--- a/pinboard.nix\n+++ b/pinboard.nix\n@@ -8,1 +8,1 @@\n-  stateDir = \"/tmp/agent-pinboard\";\n+  stateDir = \"~/.local/state/agent-pinboard\";\n"}]}`,
+{"summary": "Bind ~/.local/state/pinboard into the sandbox so boards survive restarts.", "attachments": [{"name": "sandbox.nix", "type": "diff", "content": "--- a/sandbox.nix\n+++ b/sandbox.nix\n@@ -41,6 +41,7 @@\n   binds = [\n+    \"~/.local/state/pinboard\"\n   ];\n"}, {"name": "pinboard.nix", "type": "diff", "content": "--- a/pinboard.nix\n+++ b/pinboard.nix\n@@ -8,1 +8,1 @@\n-  stateDir = \"/tmp/pinboard\";\n+  stateDir = \"~/.local/state/pinboard\";\n"}]}`,
 
 	"pin_task": `Pin something only the user can do: rebuild or switch the host, relaunch an app, push from the host, run a command outside your sandbox. Put the command in command (shown with a copy button). Set paste to true when you need the output back, and warning to say what to check before pasting (for example private paths).
 

@@ -66,10 +66,10 @@ func (d Dev) Watch(rebuilt func()) error {
 			time.Sleep(30 * time.Millisecond)
 			last = fingerprint(sources)
 			if err := d.RunBuild(); err != nil {
-				log.Printf("agent-pinboard: %v", err)
+				log.Printf("pinboard: %v", err)
 				continue
 			}
-			log.Printf("agent-pinboard: view rebuilt")
+			log.Printf("pinboard: view rebuilt")
 			rebuilt()
 		}
 	}()

@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-// With AGENT_PINBOARD_TEST_MAIN set, the test binary is the core, so detach can start it as itself.
+// With PINBOARD_TEST_MAIN set, the test binary is the core, so detach can start it as itself.
 func TestMain(m *testing.M) {
-	if os.Getenv("AGENT_PINBOARD_TEST_MAIN") != "" {
+	if os.Getenv("PINBOARD_TEST_MAIN") != "" {
 		main()
 		return
 	}
@@ -20,7 +20,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestDetachStartsACoreThatOutlivesIt(t *testing.T) {
-	t.Setenv("AGENT_PINBOARD_TEST_MAIN", "1")
+	t.Setenv("PINBOARD_TEST_MAIN", "1")
 	state := t.TempDir()
 	line, pid, err := detach(state, []string{"serve", "--listen", "127.0.0.1:0", "--state", state})
 	if err != nil {
@@ -47,7 +47,7 @@ func TestDetachStartsACoreThatOutlivesIt(t *testing.T) {
 }
 
 func TestDetachReportsACoreThatExits(t *testing.T) {
-	t.Setenv("AGENT_PINBOARD_TEST_MAIN", "1")
+	t.Setenv("PINBOARD_TEST_MAIN", "1")
 	state := t.TempDir()
 	_, _, err := detach(state, []string{"serve", "--listen", "not an address", "--state", state})
 	if err == nil || !strings.Contains(err.Error(), "the core exited") {
@@ -90,7 +90,7 @@ func TestListenRetryNamesATakenPort(t *testing.T) {
 
 // A core with two --listen addresses answers on both, prints the first, and allows the origin of the second
 func TestServeListensOnEveryAddress(t *testing.T) {
-	t.Setenv("AGENT_PINBOARD_TEST_MAIN", "1")
+	t.Setenv("PINBOARD_TEST_MAIN", "1")
 	state := t.TempDir()
 	free, err := net.Listen("tcp", "127.0.0.2:0")
 	if err != nil {
@@ -120,5 +120,51 @@ func TestServeListensOnEveryAddress(t *testing.T) {
 		if res.StatusCode != http.StatusOK {
 			t.Errorf("POST %s/mcp with Origin http://%s: %s", base, extra, res.Status)
 		}
+	}
+}
+
+func TestMoveOldStateRenamesTheOldDirectory(t *testing.T) {
+	home := t.TempDir()
+	old, dir := filepath.Join(home, "agent-pinboard"), filepath.Join(home, "pinboard")
+	if err := os.MkdirAll(filepath.Join(old, "boards"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "boards", "b-x.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := moveOldState(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "boards", "b-x.json")); err != nil {
+		t.Errorf("board not moved: %v", err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("old directory still there: %v", err)
+	}
+}
+
+func TestMoveOldStateLeavesAnExistingDirectory(t *testing.T) {
+	home := t.TempDir()
+	old, dir := filepath.Join(home, "agent-pinboard"), filepath.Join(home, "pinboard")
+	for _, d := range []string{old, dir} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := moveOldState(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Errorf("old directory gone though the new one existed: %v", err)
+	}
+}
+
+func TestMoveOldStateWithoutAnOldDirectory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "pinboard")
+	if err := moveOldState(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("state directory made: %v", err)
 	}
 }

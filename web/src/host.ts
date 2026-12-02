@@ -1,7 +1,7 @@
 // The view side of docs/contracts.md, section 8. Without a parent window there is no host.
 import type { Capability, Link, ThemeMode } from "./types";
 
-const SOURCE = "agent-pinboard";
+const SOURCE = "pinboard";
 const VERSION = 1;
 const KNOWN_CAPS: Capability[] = ["open-link", "open-session"];
 

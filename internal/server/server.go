@@ -19,7 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/andsens/agent-pinboard/internal/pinboard"
+	"github.com/andsens/pinboard/internal/pinboard"
 )
 
 // Bodies larger than this are refused; the largest valid MCP call (an approval with five text attachments of
@@ -136,7 +136,7 @@ func fail(w http.ResponseWriter, err error) {
 		writeJSON(w, pe.Status, map[string]string{"error": pe.Msg})
 		return
 	}
-	log.Printf("agent-pinboard: %v", err)
+	log.Printf("pinboard: %v", err)
 	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 }
 
@@ -283,7 +283,7 @@ func (s *Server) unflush(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]int{"restored": n})
 }
 
-const placeholder = `<!doctype html><meta charset=utf-8><title>agent-pinboard</title>
+const placeholder = `<!doctype html><meta charset=utf-8><title>Pinboard</title>
 <p>The board view isn't built. Build it in <code>web/</code> (it lands in <code>web/dist</code>) or start the core
 with <code>--web &lt;dir&gt;</code>. The API is at <a href="/api/boards">/api/boards</a>.</p>
 `

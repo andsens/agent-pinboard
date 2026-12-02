@@ -73,7 +73,7 @@ pinboard.submit("auto");
 setTimeout(() => pinboard.submit("timer"), 500);
 pinboard.save("x".repeat(20000));
 pinboard.resize(99999);
-parent.postMessage({ source: "agent-pinboard-pin", version: 1, type: "submit", value: "forged" }, "*");
+parent.postMessage({ source: "pinboard-pin", version: 1, type: "submit", value: "forged" }, "*");
 document.getElementById("b").onclick = () => { pinboard.submit("clicked"); pinboard.submit("again"); };
 </script>`;
 

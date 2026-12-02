@@ -13,11 +13,11 @@ const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex")
 /** A release asset as scripts/bundle-plugins.sh makes it, of a fake core. */
 function fakeAsset(dir: string, platform: string): Buffer {
   const root = join(dir, platform);
-  const exe = platform.startsWith("windows-") ? "agent-pinboard.exe" : "agent-pinboard";
+  const exe = platform.startsWith("windows-") ? "pinboard.exe" : "pinboard";
   mkdirSync(join(root, "bin"), { recursive: true });
-  mkdirSync(join(root, "share", "agent-pinboard", "web"), { recursive: true });
+  mkdirSync(join(root, "share", "pinboard", "web"), { recursive: true });
   writeFileSync(join(root, "bin", exe), "#!/bin/sh\necho listening http://127.0.0.1:1\n", { mode: 0o644 });
-  writeFileSync(join(root, "share", "agent-pinboard", "web", "index.html"), "<p>view</p>");
+  writeFileSync(join(root, "share", "pinboard", "web", "index.html"), "<p>view</p>");
   const out = join(dir, assetName(platform));
   execFileSync("tar", ["--format=ustar", "-czf", out, "-C", root, "bin", "share"]);
   return readFileSync(out);
@@ -34,9 +34,9 @@ describe("download", () => {
   beforeAll(async () => {
     work = mkdtempSync(join(tmpdir(), "pinboard-download-"));
     const asset = fakeAsset(work, "linux-amd64");
-    assets.set("/v1.2.3/agent-pinboard-linux-amd64.tar.gz", asset);
-    assets.set("/v1.2.3/SHA256SUMS", Buffer.from(`${sha256(asset)}  agent-pinboard-linux-amd64.tar.gz\n${"0".repeat(64)}  agent-pinboard-darwin-arm64.tar.gz\n`));
-    assets.set("/v1.2.3/agent-pinboard-darwin-arm64.tar.gz", Buffer.from("tampered"));
+    assets.set("/v1.2.3/pinboard-linux-amd64.tar.gz", asset);
+    assets.set("/v1.2.3/SHA256SUMS", Buffer.from(`${sha256(asset)}  pinboard-linux-amd64.tar.gz\n${"0".repeat(64)}  pinboard-darwin-arm64.tar.gz\n`));
+    assets.set("/v1.2.3/pinboard-darwin-arm64.tar.gz", Buffer.from("tampered"));
     server = createServer((req, res) => {
       requests.push(req.url ?? "");
       const body = assets.get(req.url ?? "");
@@ -55,21 +55,21 @@ describe("download", () => {
   });
 
   it("downloads, checks and unpacks the core of a release once, then takes it from the cache", async () => {
-    const options = { version: "v1.2.3", goPlatform: "linux-amd64", base: releasesUrl({ AGENT_PINBOARD_RELEASES_URL: base }), cache };
+    const options = { version: "v1.2.3", goPlatform: "linux-amd64", base: releasesUrl({ PINBOARD_RELEASES_URL: base }), cache };
     const core = await downloadCore(options);
-    const dir = join(cache, "agent-pinboard", "cores", "v1.2.3", "linux-amd64");
-    expect(core).toEqual({ binary: join(dir, "bin", "agent-pinboard"), web: join(dir, "share", "agent-pinboard", "web") });
+    const dir = join(cache, "pinboard", "cores", "v1.2.3", "linux-amd64");
+    expect(core).toEqual({ binary: join(dir, "bin", "pinboard"), web: join(dir, "share", "pinboard", "web") });
     expect(statSync(core.binary).mode & 0o777).toBe(0o755);
     expect(readFileSync(join(core.web, "index.html"), "utf8")).toBe("<p>view</p>");
     expect(execFileSync(core.binary, { encoding: "utf8" })).toBe("listening http://127.0.0.1:1\n");
-    expect(requests).toEqual(["/v1.2.3/SHA256SUMS", "/v1.2.3/agent-pinboard-linux-amd64.tar.gz"]);
+    expect(requests).toEqual(["/v1.2.3/SHA256SUMS", "/v1.2.3/pinboard-linux-amd64.tar.gz"]);
     expect(await downloadCore(options)).toEqual(core);
     expect(requests).toHaveLength(2);
   });
 
   it("refuses an asset whose sum differs, and leaves nothing in the cache", async () => {
     await expect(downloadCore({ version: "v1.2.3", goPlatform: "darwin-arm64", base: base.slice(0, -1), cache })).rejects.toThrow(
-      /agent-pinboard-darwin-arm64\.tar\.gz of v1\.2\.3 has the SHA-256 [0-9a-f]{64}; SHA256SUMS says 0{64}/,
+      /pinboard-darwin-arm64\.tar\.gz of v1\.2\.3 has the SHA-256 [0-9a-f]{64}; SHA256SUMS says 0{64}/,
     );
     expect(execFileSync("find", [cache, "-mindepth", "4"], { encoding: "utf8" })).toBe("");
   });
@@ -79,7 +79,7 @@ describe("download", () => {
       /downloading http:\/\/127\.0\.0\.1:\d+\/v9\.9\.9\/SHA256SUMS: 404/,
     );
     await expect(downloadCore({ version: "v1.2.3", goPlatform: "windows-arm64", base: base.slice(0, -1), cache })).rejects.toThrow(
-      /SHA256SUMS lists no agent-pinboard-windows-arm64\.tar\.gz/,
+      /SHA256SUMS lists no pinboard-windows-arm64\.tar\.gz/,
     );
   });
 });

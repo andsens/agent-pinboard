@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>agent-pinboard · stub host</title>
+<title>pinboard · stub host</title>
 <!-- Plays the host side of docs/contracts.md, section 8, against the dev server. Dev only. -->
 <style>
   body { margin: 0; display: grid; grid-template-columns: 300px 1fr; height: 100vh; font: 13px/1.4 system-ui, sans-serif; }
@@ -55,7 +55,7 @@
 <script>
 const $ = (s) => document.querySelector(s);
 const frame = $("#view");
-const SRC = "agent-pinboard";
+const SRC = "pinboard";
 function log(dir, m) { $("#log").textContent = `${dir} ${JSON.stringify(m)}\n` + $("#log").textContent; }
 function send(type, fields = {}) {
   const m = { source: SRC, version: 1, type, ...fields };

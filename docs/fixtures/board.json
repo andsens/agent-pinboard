@@ -1,7 +1,7 @@
 {
   "id": "b-7k2m9q",
   "owner": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55",
-  "name": "agent-pinboard orchestrator",
+  "name": "pinboard orchestrator",
   "createdAt": "2026-12-01T19:02:11Z",
   "updatedAt": "2026-12-01T19:40:57Z",
   "lastPin": 9,
@@ -55,7 +55,7 @@
     {
       "id": "p4",
       "kind": "approval",
-      "summary": "Bind ~/.local/state/agent-pinboard into the sandbox so the core keeps boards across restarts.",
+      "summary": "Bind ~/.local/state/pinboard into the sandbox so the core keeps boards across restarts.",
       "detail": "The core runs inside the sandbox; without the bind the state directory is gone after every restart of the sandbox.",
       "from": { "agent": "7e197f63-2c1a-4f7e-9d61-0f3b2a8c4d55", "name": "Orchestrator" },
       "createdAt": "2026-12-01T19:20:44Z",
@@ -65,7 +65,7 @@
         {
           "name": "sandbox.nix",
           "type": "diff",
-          "content": "--- a/sandbox.nix\n+++ b/sandbox.nix\n@@ -41,6 +41,7 @@\n   binds = [\n     \"~/.local/state/beads-graph\"\n+    \"~/.local/state/agent-pinboard\"\n   ];\n"
+          "content": "--- a/sandbox.nix\n+++ b/sandbox.nix\n@@ -41,6 +41,7 @@\n   binds = [\n     \"~/.local/state/beads-graph\"\n+    \"~/.local/state/pinboard\"\n   ];\n"
         },
         {
           "name": "Board view after a restart",
@@ -134,10 +134,10 @@
       "createdAt": "2026-12-01T19:31:55Z",
       "updatedAt": "2026-12-01T19:31:55Z",
       "revision": 1,
-      "html": "<!doctype html><html><body><div id=f><label><input type=checkbox value=agent-pinboard> agent-pinboard</label><br><label><input type=checkbox value=pinboard> pinboard</label><br><label><input type=checkbox value=pind> pind</label><br><button id=send>Send</button></div><script>const f=document.getElementById('f');const boxes=[...f.querySelectorAll('input')];const picked=()=>boxes.filter(b=>b.checked).map(b=>b.value);for(const b of boxes){b.checked=(pinboard.draft||[]).includes(b.value);b.onchange=()=>pinboard.save(picked());}document.getElementById('send').onclick=()=>pinboard.submit(picked());pinboard.resize(document.body.scrollHeight);</script></body></html>",
+      "html": "<!doctype html><html><body><div id=f><label><input type=checkbox value=beads-graph> beads-graph</label><br><label><input type=checkbox value=pinboard> pinboard</label><br><label><input type=checkbox value=pind> pind</label><br><button id=send>Send</button></div><script>const f=document.getElementById('f');const boxes=[...f.querySelectorAll('input')];const picked=()=>boxes.filter(b=>b.checked).map(b=>b.value);for(const b of boxes){b.checked=(pinboard.draft||[]).includes(b.value);b.onchange=()=>pinboard.save(picked());}document.getElementById('send').onclick=()=>pinboard.submit(picked());pinboard.resize(document.body.scrollHeight);</script></body></html>",
       "draft": {
         "revision": 1,
-        "value": ["agent-pinboard"]
+        "value": ["pinboard"]
       }
     },
     {
