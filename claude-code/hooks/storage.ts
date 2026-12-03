@@ -150,13 +150,18 @@ export function fsStorage(
         } catch (err) {
           // A write that failed partway may have left the file cut short under a new version. Nobody can read
           // such a file, so nobody wrote on it: it is still this write's to finish, at the version it has now.
-          // A file that is whole was not touched, or another session wrote it since.
+          // A file that is whole was not touched, or another session wrote it since. One that holds what this
+          // write was writing is this write, landed before the failure: writing it again would make the store run
+          // its change a second time. A file that was there and is gone was removed by another session, and
+          // writing it back would undo that.
           if (n >= WRITE_REPAIRS || /too old for Pinboard/.test(String(err))) throw err
           const now = await version(path).catch(() => undefined)
           if (now === undefined) throw err
+          if (now === null && ifVersion !== 0) return { ok: false, version: 0 }
           if (now !== null && now !== ifVersion) {
             const left = await $.fs.read(path).catch(() => undefined)
             if (left === undefined) throw err
+            if (left === data) return { ok: true, version: now }
             if (!path.startsWith(plain) && unframe(left).verdict !== 'torn') return { ok: false, version: now }
           }
           ifVersion = now ?? 0

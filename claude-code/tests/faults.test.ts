@@ -65,6 +65,29 @@ test('a write that fails partway is made again at the version it left, so the bo
   expect(aside(w)).toEqual([])
 })
 
+test('a write that lands and fails all the same is not made again, so the pin is there once', async ($, on) => {
+  const w = world()
+  w.files.setBoard(board(pin('p1', 'One')))
+  await start($, on, w)
+  w.files.landing.set(FILE, 1)
+  const res = await call($, 'pin_status', { summary: 'Two' })
+  expect(res.pin).toBe('p2')
+  expect(summaries(w.files.board(ID))).toEqual(['One', 'Two'])
+  expect(boardWrites(w)).toEqual([`landed and failed write ${FILE}`])
+})
+
+test('a write that fails while another session removes the board does not put the board back', async ($, on) => {
+  const w = world()
+  w.files.setBoard(board(pin('p1', 'One')))
+  const clock = await start($, on, w)
+  w.files.vanishing.set(FILE, 1)
+  const pinned = call($, 'pin_status', { summary: 'Two' })
+  await seconds(clock, 3)
+  await pinned
+  expect(w.files.log.filter(l => l.includes(FILE))).toEqual([`failed write ${FILE}`])
+  expect([...w.files.files.values()].some(f => f.text.includes('"One"'))).toBe(false)
+})
+
 test('a write that keeps failing fails the call, and the file it left is not set aside while it is young', async ($, on) => {
   const w = world()
   w.files.setBoard(board(pin('p1', 'One')))

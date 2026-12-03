@@ -35,6 +35,10 @@ export class Files {
   readonly glimpses = new Map<string, { sees: 'empty' | 'short' | 'mixed'; moves?: boolean }[]>()
   /** Conditional writes of a path that reject partway: the file is left cut short under a new version. */
   readonly failing = new Map<string, number>()
+  /** Conditional writes of a path that land whole and reject all the same, as on a failed sync. */
+  readonly landing = new Map<string, number>()
+  /** Conditional writes of a path that reject with nothing written, while another session removes the file. */
+  readonly vanishing = new Map<string, number>()
   /** Paths another session moves away first: a rename of one finds nothing. */
   readonly taken = new Set<string>()
   /** Every write and remove, as `write path` or `remove path`, refused ones as `refused write path`. */
@@ -133,6 +137,20 @@ export class Files {
         this.put(e.path, e.text.slice(0, Math.floor(e.text.length / 2)))
         this.log.push(`failed write ${e.path}`)
         return fails('write', e.path, 'EIO')
+      }
+      const landing = e.ifVersion === undefined ? 0 : (this.landing.get(e.path) ?? 0)
+      if (landing > 0) {
+        this.landing.set(e.path, landing - 1)
+        this.put(e.path, e.text)
+        this.log.push(`landed and failed write ${e.path}`)
+        return fails('write', e.path, 'EIO')
+      }
+      const vanishing = e.ifVersion === undefined ? 0 : (this.vanishing.get(e.path) ?? 0)
+      if (vanishing > 0) {
+        this.vanishing.set(e.path, vanishing - 1)
+        this.files.delete(e.path)
+        this.log.push(`failed write ${e.path}`)
+        return fails('write', e.path, 'ENOSPC')
       }
       this.put(e.path, e.text)
       this.log.push(`write ${e.path}`)
