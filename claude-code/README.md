@@ -169,7 +169,7 @@ enable the plugin and list it in `appendPlugins`:
 The folder at `path` holds `.claude-plugin/marketplace.json` with a plugin `pinboard` whose `source` is the
 plugin folder beside it (`"./pinboard"`, a copy of `claude-code/`). Leave the plugin out of
 `CLAUDE_CODE_PLUGIN_DIRS` then, or it loads twice. `prependPlugins` stays unset: setting it takes `sec-default`
-out of its seat. Seen to work with Claude Code 2.1.334.
+out of its seat. Seen to work with Claude Code 2.1.330.
 
 ## Stopping and uninstalling
 
