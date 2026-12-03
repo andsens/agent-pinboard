@@ -214,6 +214,9 @@ export type World = {
   /** Every request, as `METHOD url body`. */
   reqs: string[]
   tools: string[]
+  /** The notes the plugin appended to the conversation, by their text; refused with this reason when set. */
+  notes: string[]
+  noteDeny?: string
   commands: string[]
   toasts: string[]
   logs: string[]
@@ -236,6 +239,7 @@ export const world = (over: Partial<World> = {}): World => ({
   prompts: [],
   reqs: [],
   tools: [],
+  notes: [],
   commands: [],
   toasts: [],
   logs: [],
@@ -268,6 +272,11 @@ export function engine(on: On, w: World) {
   on('tool.register', (_, e) => {
     w.tools.push(e.name)
     return { value: { tool: `mcp__pinboard__${e.name}` } }
+  })
+  on('session.append', (_, e, next) => {
+    if (w.noteDeny !== undefined) return { deny: w.noteDeny }
+    w.notes.push(e.message.content.map(b => (b.type === 'text' ? b.text : '')).join(''))
+    return next(e)
   })
   on('turn.complete', () => ({ text: '' }))
   on('ui.toast', (_, e) => {

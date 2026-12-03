@@ -15,7 +15,7 @@ The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, it
 | `hooks/state.ts` | The state directory, the check of the configuration directory, the core left from 0.3.0 |
 | `hooks/board/src/` | The board library: a copy of `board/src` made by `node scripts/sync-board.mjs`. Generated; edit `board/` |
 | `types/index.d.ts` | The plugin state the band and the pane read: the board of the session, what the pane unfolded |
-| `skills/pinboard/SKILL.md` | The instructions of the library as a skill, the way the rules reach the model |
+| `skills/pinboard/SKILL.md` | The instructions of the library as a skill, for when the note of the rules is gone |
 | `tests/world.ts` | The engine for the tests: files in memory, with writes on a condition |
 | `tests/store.test.ts`, `tests/open.test.ts`, `tests/storage.test.ts` | The start and the first pin; opening the boards and what other sessions do to them (old engine, configuration directory, core from 0.3.0); framed files and torn reads |
 | `tests/faults.test.ts` | The engine misbehaving: midway reads, failing writes, torn files, a core of 0.3.0 that comes back |
@@ -51,11 +51,13 @@ The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, it
   the library comes back as the denial text (JSON with `error`). `tool.call` skips the permission check. A first pin
   or a claim can wait up to about 7 seconds on a busy board (see the library), and a board that stays busy is refused
   with the words of the library.
-- **Rules**: the text `instructions('mcp__pinboard__')` of the library, with the tool names under their prefix, is
-  the skill `pinboard:pinboard`, which the model loads before its first pin. The plugin puts nothing in the system
-  prompt: wherever the built-in plugin `sec-default` is seated (on a machine with managed settings, and in a Team or
-  Enterprise organization) it sends every prompt hook of a plugin a person installs on past it, and the session shows
-  a notice for each one it passed.
+- **Rules**: the text `instructions('mcp__pinboard__')` of the library, with the tool names under their prefix, goes
+  to the model once per session as a note (`$.session.append`, a `user` row named `pinboard.rules` that the model
+  reads before its next request and the person does not see as typed), again after a `/clear`, and not twice after a
+  reload. Nothing goes in the system prompt: wherever the built-in plugin `sec-default` is seated (on a machine with
+  managed settings, and in a Team or Enterprise organization) it sends every prompt hook of a plugin a person
+  installs on past it, with a notice for each, while the note of such a plugin goes through. A compaction may
+  summarise the note away; the skill `pinboard:pinboard` carries the same text.
 - **Poll**: once a second the module reads the board of the session, one file. That is how a claim or a transfer by
   another session shows. A session without a board looks for one every 5 seconds, which can mean reading every board.
 - **Delivery** (implicit Go): when the session runs no turn and the board has had no answer change for 3 seconds, the

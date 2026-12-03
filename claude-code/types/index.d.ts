@@ -77,6 +77,8 @@ declare module 'claude-code' {
       folds: Shaped<Folds>
       // The pane's last error, shown on its top line until the next write that works.
       error: string
+      // The sessions whose conversation was handed the rules as a note, newest last.
+      noted: string[]
     }
   }
 }

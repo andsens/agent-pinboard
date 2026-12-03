@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { ElementTable, EngineInterface, Register } from 'claude-code'
 
 import type { Action, Answer, Board, BoardData, BoardView, Draft, Folds, Link, Pin } from '../types'
-import { BoardError, Store, callTool, goJSON, toolDefinitions } from './board/src/index'
+import { BoardError, Store, callTool, goJSON, instructions, toolDefinitions } from './board/src/index'
 import type { AnswerOut, ReplyInput, Storage } from './board/src/index'
 import { Closed, claimState, configDir, coreStamp, stateHome, stopLeftoverCore } from './state'
 import { fsStorage, versioned } from './storage'
@@ -33,6 +33,8 @@ const TOO_OLD =
 // The tools of the board library, each with the names of the properties of its input schema: tool.call mixes
 // engine fields (tool_use_id, the agent loop) into the input.
 const TOOLS = toolDefinitions(PREFIX)
+// The instructions for a session, handed to the model as a note (brief) and kept as the skill pinboard:pinboard.
+const RULES = `# Pinboard\n\n${instructions(PREFIX)}`
 const PROPS = new Map(TOOLS.map(t => [t.name as string, new Set(Object.keys((t.inputSchema as { properties?: object }).properties ?? {}))]))
 
 const board = atom({ plugin: 'pinboard', key: 'board' } as const, null as BoardView)
@@ -41,6 +43,8 @@ const board = atom({ plugin: 'pinboard', key: 'board' } as const, null as BoardV
 const boardData = atom({ plugin: 'pinboard', key: 'boardData' } as const, null as BoardData, { shape: 'board-1' })
 const folds = atom({ plugin: 'pinboard', key: 'folds' } as const, {} as Folds, { shape: 'folds-1' })
 const paneError = atom({ plugin: 'pinboard', key: 'error' } as const, '')
+// The sessions handed the rules already: a reload runs session.start again and must not hand them twice.
+const noted = atom({ plugin: 'pinboard', key: 'noted' } as const, [] as string[])
 
 // The pane that draws the board natively, beside the chat.
 const PANE = 'board'
@@ -286,6 +290,26 @@ function counts(data: Board): { queued: number; unseen: number; answeredAt: numb
   return { queued, unseen, answeredAt }
 }
 
+// Hands the model the rules once per session, as a note in its conversation: a user row the model reads before its
+// next request and the person does not see as typed. Not a prompt.compose section: wherever the built-in guard
+// plugin sec-default is seated (managed settings, Team and Enterprise organizations) it sends prompt hooks past every
+// plugin a person installs, with a skipped-hook notice each time, while a note of such a plugin goes through. A
+// compaction may summarise the note away; the skill pinboard:pinboard carries the same text.
+async function brief($: EngineInterface, sessionId: string) {
+  if ((await read($, noted)).includes(sessionId)) return
+  try {
+    const res = await $.session.append({ message: { type: 'user', name: 'pinboard.rules', content: [{ type: 'text', text: RULES }] } })
+    if (res.deny !== undefined) {
+      $.ui.log(`pinboard: the rules were not handed over: ${res.deny}`, { to: 'debug' })
+      return
+    }
+  } catch (err) {
+    $.ui.log(`pinboard: the rules were not handed over: ${reason(err)}`, { to: 'debug' })
+    return
+  }
+  await update($, noted, ids => [...ids.filter(id => id !== sessionId), sessionId].slice(-20))
+}
+
 async function poll($: EngineInterface) {
   if (live.polling || live.off || live.closed !== '') return
   live.polling = true
@@ -293,6 +317,9 @@ async function poll($: EngineInterface) {
     const now = await sync($)
     const sessionId = await $.session.id()
     if (sessionId !== live.sessionId) {
+      // After a /clear the conversation starts empty: the rules go again. The first tick finds the session that
+      // session.start handed them to.
+      if (live.sessionId !== '') await brief($, sessionId)
       // What was typed and what lingers belong to the board of the session before, whose pin IDs the next board reuses.
       live.sessionId = sessionId
       live.boardId = ''
@@ -995,6 +1022,7 @@ export const register: Register = on => {
     } catch (err) {
       $.ui.toast(`Pinboard: no tools: ${reason(err).slice(0, 200)}`)
     }
+    await brief($, await $.session.id())
     // not awaited: a core of an earlier version to stop takes seconds, and a tool call waits for the store itself
     void open($)
     $.clock.every(1000, () => poll($))
@@ -1065,9 +1093,7 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // No prompt.compose hook: wherever the built-in guard plugin sec-default is seated (managed settings, Team and
-  // Enterprise organizations) it sends prompt hooks past every plugin a person installs, and each pass shows the
-  // user a skipped-hook notice. The instructions reach the model as the skill pinboard:pinboard instead.
+  // No prompt.compose hook: the rules reach the model as a note (brief).
 
   // Serves the registered tools from the board library, each call under the session ID as it is now: after /clear
   // or a resume the process goes on under another. At tool.call rather than tool.run, which hears a tool only by

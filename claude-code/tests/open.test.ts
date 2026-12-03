@@ -53,6 +53,7 @@ test('an engine without conditional writes gets no tools and no instructions: on
   expect(w.toasts[0]).toContain('too old')
   expect(w.toasts[0]).toContain('2.1.334')
   expect(w.tools).toEqual([])
+  expect(w.notes).toEqual([])
   expect((await $.prompt.compose(facts)).sections.map(s => s.id)).toEqual(['intro'])
   await seconds(clock, 60)
   expect(w.toasts.length).toBe(1)
@@ -156,12 +157,13 @@ for (const [what, file, cores] of [
   })
 }
 
-test('a session of a Paseo agent stands down: no tools, no command, no file, no request', async ($, on) => {
+test('a session of a Paseo agent stands down: no tools, no rules, no command, no file, no request', async ($, on) => {
   const w = world({ env: { XDG_STATE_HOME: '/state', HOME: '/home/u', PASEO_AGENT_ID: 'agent-1' } })
   w.files.put(`${STATE}/core.json`, coreJson())
   const clock = await start($, on, w)
   await seconds(clock, 60)
   expect(w.tools).toEqual([])
+  expect(w.notes).toEqual([])
   expect(w.commands).toEqual([])
   expect(w.reqs).toEqual([])
   expect(w.toasts).toEqual([])

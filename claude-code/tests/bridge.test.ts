@@ -121,15 +121,44 @@ test('an unflush that the store turns down is not tried again', async ($, on) =>
   expect(w.prompts[1]).toContain('second')
 })
 
-test('the system prompt gets no section: the guard plugin would pass a prompt.compose hook by with a notice', async ($, on) => {
+test('the rules go to the model as one note at the start, not in the system prompt, and a reload does not hand them twice', async ($, on) => {
   on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'You are Claude.', scope: 'shared' as const }] }))
   const facts = { model: 'm', promptModel: 'm', surfaces: ['desktop' as const], tools: [], outputStyle: null, traits: [] }
   const w = world()
-  await start($, on, w)
-  expect(w.tools.length).toBeGreaterThan(0)
+  const clock = await start($, on, w)
+  expect(w.notes.length).toBe(1)
+  expect(w.notes[0]).toMatch(/^# Pinboard\n\n/)
+  expect(w.notes[0]).toContain('mcp__pinboard__pin_task')
   const { sections } = await $.prompt.compose(facts)
   expect(sections.map(s => s.id)).toEqual(['intro'])
+  // A reload runs session.start again in the same session.
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await seconds(clock, 3)
+  expect(w.notes.length).toBe(1)
   expect(w.toasts).toEqual([])
+})
+
+test('after a /clear the conversation of the new session ID gets the rules again', async ($, on) => {
+  const w = world()
+  const clock = await start($, on, w)
+  await seconds(clock, 1)
+  expect(w.notes.length).toBe(1)
+  w.session = 's2'
+  await seconds(clock, 2)
+  expect(w.notes.length).toBe(2)
+  expect(w.notes[1]).toBe(w.notes[0])
+})
+
+test('a note the engine refuses is tried again at the next start, and costs nothing else', async ($, on) => {
+  const w = world({ noteDeny: 'refused by policy' })
+  const clock = await start($, on, w)
+  expect(w.notes).toEqual([])
+  expect(w.tools.length).toBeGreaterThan(0)
+  expect(w.toasts).toEqual([])
+  w.noteDeny = undefined
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await seconds(clock, 1)
+  expect(w.notes.length).toBe(1)
 })
 
 test('after a /clear the tools and the board go by the new session ID', async ($, on) => {
