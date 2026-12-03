@@ -84,7 +84,7 @@ test("TestExamplesFitTheSchema", async () => {
 // of the system prompt; a change to the instructions goes into the skill too.
 test("TestSkillCarriesInstructions", () => {
   const skill = path.join(here, "..", "..", "claude-code", "skills", "pinboard", "SKILL.md");
-  expect(fs.readFileSync(skill, "utf8")).toContain(instructions());
+  expect(fs.readFileSync(skill, "utf8")).toContain(instructions("mcp__pinboard__"));
 });
 
 // Not in the Go tests: the texts and schemas are those the Go core served, and the prefix reaches every tool name.

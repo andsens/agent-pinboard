@@ -648,15 +648,22 @@ export class Store {
       await this.gcImages(e.name);
     });
     await sweep(this.answers, (e) => sweep(this.join(this.answers, e.name)));
+    let markers: DirEntry[] = [];
     try {
-      for (const e of (await this.storage.list(this.owners)) ?? []) {
-        const path = this.join(this.owners, e.name);
+      markers = (await this.storage.list(this.owners)) ?? [];
+    } catch (e) {
+      this.log(`pinboard: clearing ${this.owners}: ${message(e)}`);
+    }
+    // One marker at a time: a marker the storage can't read must not keep the ones after it from being cleared.
+    for (const e of markers) {
+      const path = this.join(this.owners, e.name);
+      try {
         const m = await this.storage.read(path);
         const at = Number((m?.text ?? "").trim().split(" ")[1]);
         if (m && !(this.clock() - at <= SCRATCH_STALE_MS)) await this.storage.remove(path, { ifVersion: m.version });
+      } catch (err) {
+        this.log(`pinboard: clearing ${path}: ${message(err)}`);
       }
-    } catch (e) {
-      this.log(`pinboard: clearing ${this.owners}: ${message(e)}`);
     }
   }
 

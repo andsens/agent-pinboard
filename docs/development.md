@@ -98,8 +98,8 @@ that file with the path of a paseo CLI in a copy of the package.
 - on Windows and macOS: `go test ./...`. `.gitattributes` makes every checkout LF, since a Go test compares a file
   of the checkout with a string.
 
-It leaves out `scripts/test-claude-download.sh` and a type check of `claude-code/`, whose `tsconfig.json` Claude
-Code writes when it loads the plugin. `.github/dependabot.yml` asks for weekly pull requests into main for the
+It leaves out `claude-code/scripts/multi-session.sh`, which needs real sessions, and a type check of `claude-code/`,
+whose `tsconfig.json` Claude Code writes when it loads the plugin. `.github/dependabot.yml` asks for weekly pull requests into main for the
 actions and for the npm packages of `paseo/`.
 
 ## Releasing
@@ -139,6 +139,6 @@ read `stable` as well: the plugin entry of `.claude-plugin/marketplace.json` is 
 release as an update. A failed run can be run again from the Actions page, on the same tag; when the tagged commit
 is at fault, fix main and tag the next version.
 
-`scripts/test-claude-download.sh` runs the download of the Claude Code plugin for real against the assets served on
-127.0.0.1, with `PINBOARD_RELEASES_URL` in place of the GitHub releases and a headless `claude -p` in a config folder
-of its own. `claude plugin test claude-code` covers the same path against a mocked engine.
+`claude-code/scripts/multi-session.sh` runs several headless sessions of Claude Code on one temporary state
+directory and checks that no pin is lost; `claude-code/README.md` says what it needs. `claude plugin test claude-code`
+covers the plugin against a mocked engine.

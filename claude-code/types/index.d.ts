@@ -1,4 +1,4 @@
-/** The board this session owns, as the core's board list gives it; null while it owns none. */
+/** The board this session owns, with the counts the band shows; null while it owns none. */
 export type BoardView = { id: string; unseen: number; queued: number } | null
 
 // Board JSON and its parts, docs/contracts.md sections 2 to 4, as far as the pane draws them.

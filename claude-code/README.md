@@ -1,103 +1,106 @@
 # Claude Code bridge
 
 The Claude Code side of Pinboard, as a Claude Code plugin made of one hooks module: the counterpart of the Paseo
-bridge (`docs/contracts.md`, section 7) for sessions in Claude Code, the desktop app's Code tab included.
+bridge (`docs/contracts.md`, section 7) for sessions in Claude Code, the desktop app's Code tab included. The plugin
+keeps the boards itself with the board library of `board/` and gives every session the pinboard tools. It starts no
+other process and uses no network, but for asking a core left from 0.3.0 on this machine to exit.
 
 The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, its skill `pinboard:pinboard`).
 
 | Path | What |
 |---|---|
-| `.claude-plugin/plugin.json` | The manifest, with the settings: binary, port |
-| `hooks/register.tsx` | The bridge: core, tools, delivery, the band and the pane |
-| `hooks/core.ts` | Finds the core, and downloads the core of a release into the cache |
+| `.claude-plugin/plugin.json` | The manifest, no settings. Its network host 127.0.0.1 serves only to stop a core left from 0.3.0 |
+| `hooks/register.tsx` | The bridge: tools, delivery, the band and the pane |
+| `hooks/storage.ts` | The storage of the library over the file calls of the engine (`$.fs`) |
+| `hooks/state.ts` | The state directory, the check of the configuration directory, the core left from 0.3.0 |
+| `hooks/board/src/` | The board library: a copy of `board/src` made by `node scripts/sync-board.mjs`. Generated; edit `board/` |
 | `types/index.d.ts` | The plugin state the band and the pane read: the board of the session, what the pane unfolded |
-| `tests/pane.test.tsx` | The pane against a mocked core: `claude plugin test claude-code` |
-| `tests/bridge.test.ts` | Delivery, the session ID and the system-prompt section against a mocked engine, in the same run |
-| `tests/core.test.ts` | Finding and downloading the core against a mocked engine, in the same run |
-| `tests/flow.test.ts` | How the plugin comes by its core (`core.json`, the probe, a start, the setting Port, a replace, standing down inside Paseo), in the same run |
-| `skills/pinboard/SKILL.md` | The server instructions as a skill, verbatim (`internal/server/server_test.go` checks), for sessions without the system-prompt section |
+| `skills/pinboard/SKILL.md` | The same instructions as a skill, for sessions without the system-prompt section |
+| `tests/world.ts` | The engine for the tests: files in memory, with writes on a condition |
+| `tests/store.test.ts`, `tests/open.test.ts`, `tests/storage.test.ts` | The start and the first pin; opening the boards and what other sessions do to them (old engine, configuration directory, core from 0.3.0); framed files and torn reads |
+| `tests/faults.test.ts` | The engine misbehaving: midway reads, failing writes, torn files, a core of 0.3.0 that comes back |
+| `scripts/multi-session.sh`, `scripts/driver/` | Real sessions at once on one temporary state directory, with no model call |
+| `tests/bridge.test.ts`, `tests/pane.test.tsx` | Delivery, tools and the system prompt; the pane. `claude plugin test claude-code` runs all of them |
 
-What it does:
+## What it does
 
-- **Core**: the plugin has a core of its own, apart from the core of the Paseo plugin, in the state directory
-  `claude-code` inside that of pinboard (State, below). At session start it reads `core.json` there and asks the core
-  that file names for `GET /api/health`, with 2 seconds to answer. A core that answers with the ID of that file is used.
-  When none does, the plugin starts `pinboard serve --listen 127.0.0.1:<port> --state <dir> --detach`, on port 48791
-  unless the setting Port names another; `0` is a free port, where the core takes the port of the last core first,
-  and a value that is no port from 0 to 65535 gets a toast and 48791. A core that runs keeps its port: a changed
-  setting applies the next time a core starts. When another program holds the port, the core doesn't start and a
-  toast says so, naming the port and the setting. The core detaches itself (a session of its own; on Windows, no
-  console), so it outlives the session and the other Claude Code sessions use it too, with its output in `core.log`
-  in its state directory. A core strictly older than the one the plugin would start is asked to exit
-  (`POST /api/exit`, with the version and the ID it answered) and replaced, at most every 30 seconds, once the core
-  to start in its place is there: while its download fails, the older core is used. A core of the same or a newer
-  version, or of a version that can't be compared, is used as it is. The versions compare as semver: that of the running core from its health
-  answer, the wanted one the release of the plugin, or what `<binary> --version` prints with Binary set or in a
-  checkout. `PINBOARD_URL` in the environment of the session names the core in use to scripts
-  (`docs/contracts.md`, section 6). The binary is
-  the setting Binary when set (the Nix package sets it to its own core). Else, in a copy from a release, which has
-  the version in `.claude-plugin/plugin.json`, the core of that release (`v<version>`): on first start the plugin
-  fetches `SHA256SUMS` and `pinboard-<os>-<arch>.tar.gz` from the GitHub release, checks the sum, unpacks the
-  archive with `tar` and moves the core, made executable, to
-  `$XDG_CACHE_HOME/pinboard/cores/<tag>/<os>-<arch>/bin/pinboard[.exe]` (`~/.cache` without it, `~/Library/Caches`
-  on macOS, `%LOCALAPPDATA%` on Windows), the cache the Paseo plugin uses too; later starts take it from there. A
-  failed download says why in a toast, with the setting Binary as the way out, and the next start tries again. Else,
-  in a checkout, which has no version, `pinboard` on the PATH; a checkout never downloads. A core that stops answering for 5 seconds is looked for again through `core.json`, and started again when none answers, at most every 30 seconds. A start that fails for the same reason as the one before says so in no second toast.
-- **Inside Paseo**: in a session that Paseo runs, the plugin stands down: no core, no tools, no delivery, no
+- **Boards**: every session runs its own copy of the module, on one state directory, and no process is shared. The
+  library changes a board with a conditional write (`$.fs.write` with `ifVersion`); a write that lost starts over from
+  the read. What the library guarantees is in [board/README.md](../board/README.md). Conditional writes need Claude
+  Code 2.1.334 or newer. On an older engine, which a `$.fs.stat` without a `version` gives away, the plugin does not
+  open the boards and says so in a toast once. The session then gets no tools and no instructions, since every call
+  would be refused.
+- **Frame**: a write of the engine is in place, so a reader may see a file half done. A board file is therefore kept in
+  a frame, a header line with the length and a checksum, and a read is repeated (up to seven tries over about 0.3
+  seconds) until the text proves whole. A write that fails partway is made again at the version it left the file
+  with, up to three times. A file that still does not prove whole fails the read with its path while it is younger
+  than a minute, or dated in the future, since a writer may still be at it. An older one was left by a write that
+  was cut off: the module moves it to `torn/<directory>-<name>-<time>` in the state directory, reads it as missing,
+  and says so once in a toast and on the top line of the pane, with the new path. Nothing deletes what is in
+  `torn/`; the pins of such a board are in that file as far as the write got. A session frozen for over a minute in
+  the middle of a write (a suspended machine, a debugger) loses the board it was writing this way. `config-dir` is
+  never set aside: torn, it stays an error with its path, to repair or remove by hand once no session runs.
+- **Configuration directory**: conditional writes hold only between sessions of one Claude Code configuration
+  directory (`CLAUDE_CONFIG_DIR`, or `.claude` in the home directory). The first session writes its directory into
+  `config-dir` in the state directory. A session under another one does not open the boards, and says which directory
+  holds them. It gets no tools and no instructions either.
+- **Tools**: the twelve tool definitions of the library are registered at session start as `mcp__pinboard__<name>`
+  and answered at `tool.call` by the tool functions of the library, with the session ID as the agent. The session ID
+  is read at every call and every poll: after `/clear` or a resume the process goes on under another one, and the
+  tools, the pane and the delivery follow it. The board of the session before stays with that session ID. A refusal of
+  the library comes back as the denial text (JSON with `error`). `tool.call` skips the permission check. A first pin
+  or a claim can wait up to about 7 seconds on a busy board (see the library), and a board that stays busy is refused
+  with the words of the library.
+- **System prompt**: the text `instructions('mcp__pinboard__')` of the library goes into the system prompt as the
+  section `pinboard:instructions` (a `prompt.compose` hook), so the tool names in it carry the prefix. With managed
+  settings, and in a Team or Enterprise organization, the built-in plugin `sec-default` keeps every plugin a person
+  installs out of the system prompt: the session then shows a notice that the hook was skipped, and the model loads the
+  same text as the skill `pinboard:pinboard` before pinning anything. The section comes back when the managed settings
+  enable the plugin themselves (With managed settings, below).
+- **Poll**: once a second the module reads the board of the session, one file. That is how a claim or a transfer by
+  another session shows. A session without a board looks for one every 5 seconds, which can mean reading every board.
+- **Delivery** (implicit Go): when the session runs no turn and the board has had no answer change for 3 seconds, the
+  module flushes the queue and submits the text as a prompt, which starts a turn of its own, and confirms it with
+  `delivered`. When the submit fails or the prompt is refused (a hook, a limit of the host) it puts the answers back
+  with `unflush` and tries again after 30 seconds. Only the session that owns a board delivers it. When answers stay
+  queued all the same, type `go pinboard` in the chat: the agent then takes every queued answer itself.
+- **Inside Paseo**: in a session that Paseo runs, the plugin stands down: no boards, no tools, no delivery, no
   `/pinboard-pane` and no system-prompt section. It takes that from `PASEO_AGENT_ID` in the environment at session
-  start, whatever `PINBOARD_URL` says. Such a session gets its board from the Paseo plugin, and has no board when the
-  Paseo plugin is not installed or has no core, or when the agent is not interactive. A board the band or the pane
-  still held from a session outside Paseo is dropped.
-- **Tools**: in place of an MCP server entry, the plugin reads `initialize` and `tools/list` from
-  `<core>/mcp?agent=<session ID>` and registers each tool as `mcp__pinboard__<tool>`, answering the calls by
-  forwarding them to the core with the same address, with only the properties of the input schema of the tool (the
-  call event carries fields of the engine too). So every session gets the board of its own session ID, which a static
-  MCP URL in the settings can't give. The session ID is read at every call and every poll: after `/clear` or a
-  resume the process goes on under another one, and the tools, the pane and the delivery follow it. The board of the
-  session before stays with that session ID. The server instructions from `initialize` go into the system prompt as the section
-  `pinboard:instructions` (a `prompt.compose` hook), absent until the core answered; a session keeps the system prompt
-  of its first request, so a core that answers later reaches the next session or the prompt after a compaction. On a
-  machine with managed settings, and in a Team or Enterprise organization, the built-in plugin `sec-default` keeps
-  every plugin a person installs or loads by path out of the system prompt: then the section is missing, the session
-  shows a notice that the `prompt.compose` hook was skipped, and the model loads the same text as the skill
-  `pinboard:pinboard` before pinning or asking the user anything. The section comes back when the managed settings
-  enable the plugin themselves: see With managed settings under Installing. A Go test keeps the skill in step with the instructions of the core. The tools are answered at `tool.call`, which skips the permission check: `tool.run`
-  reaches a tool only by its exact name, and the names come from the core at run time.
-- **Delivery** (implicit Go): every second it reads `GET /api/boards` and finds the board the session owns. When the
-  session runs no turn and the board has had no answer change for 3 seconds, it flushes the queue and submits the text
-  as a prompt, which starts a turn of its own. When the submit fails or the prompt is refused (a hook, a limit of
-  the host) it unflushes and tries again after 30 seconds. A flush or an unflush that fails is tried again
-  after 30 seconds too, and nothing is flushed while an unflush is open; an unflush the core refuses (a 4xx) is given up, with its answers. When answers stay queued all the same, type `go pinboard`
-  in the chat: the agent then takes every queued answer itself.
+  start. Such a session gets its board from the Paseo plugin, and has none when that plugin is not installed or the
+  agent is not interactive. A board the band or the pane still held from a session outside Paseo is dropped.
 - **Band**: above the prompt, while the session owns a board: "Pinboard", a dot while something on the board is unseen,
   the number of queued answers, and Open on the right, which opens the pane.
 - **Pane**: the board, drawn with the elements of the plugin API beside the chat (the desktop app, the terminal in
   fullscreen) or above the prompt, opened from the band or with `/pinboard-pane`; there is no browser view. Critical
-  pins come first, then the other pins in board order, then status pins newest update first with Clear all. Each pin is
-  a card with a border in the colour of its kind: its summary with the badge and markers and its actions as glyphs on
-  the right (✓ send, done or approve, ↩ on a task the reply alone, ↻ rephrase, ✕ dismiss or reject, ↶ take a queued
-  answer back), options as buttons (ticks with `multiple`, sent with ✓), a text field whose Enter sends the action of the
-  kind (none beside the paste box of a task, its command above it), links (one with an address opens, any other target
-  is copied on a press), folded details (markdown), attachments (diffs and text as code) and earlier wording. Typing is saved as the draft on the next
-  poll tick without drawing the pane again. The board is read again whenever its `updatedAt` in the board list moves,
-  and after every write. As a minimized widget in the desktop app it shows the name and the counts. An image attachment,
-  which no element draws, shows its name and size. A queued pin keeps its fields with what was sent, so the card keeps
-  its height; the elements have no read-only field, so typing there goes nowhere. A pin that leaves the board stays
-  where it was, dim and inert, until the user has done nothing in the pane (a press, typing, a move of the focus ring,
-  a scroll) for 2 seconds; the pane hears no pointer movement. A new or reworded pin is reported seen when the user
-  touches it (a press, typing, the focus ring) or answers it: the pane can't tell which cards are in view.
+  pins come first, then the other pins in board order, then status pins newest first with Clear all. Each pin is a card
+  with a border in the colour of its kind, its actions as glyphs (✓ send, done or approve, ↩ reply alone on a task, ↻
+  rephrase, ✕ dismiss or reject, ↶ take a queued answer back), options, a text field whose Enter sends the action of
+  the kind, links, folded details, attachments and earlier wording. Typing is saved as the draft on the next poll tick.
+  A pin that leaves the board stays, dim and inert, until the user has done nothing in the pane for 2 seconds. A new or
+  reworded pin is reported seen when the user touches or answers it: the pane can't tell which cards are in view.
+- **Board name**: the board is named after the session, as section 7 has the Paseo bridge do: every 10 seconds the
+  module reads the session title (from the `ccd_session_mgmt` server of the desktop app; outside the app the board
+  keeps its name) and sets it when it differs, made one line and cut to 60 characters. Failed writes wait 5 seconds,
+  doubling up to 5 minutes.
 
-- **Board name**: as section 7 has the Paseo bridge do, the board is named after the session: every 10 seconds the
-  plugin reads the session title and, when it differs from the board name, puts it with `PUT /api/boards/{board}/name`,
-  made one line and cut to 60 characters with an ellipsis. The plugin API has no session title, so it comes from the
-  desktop app's `ccd_session_mgmt` server (`get_session` for `self`); outside the app, and while the session has no
-  title, the board keeps its name. Failed writes wait 5 seconds, doubling up to 5 minutes.
+## State
+
+The state directory is `claude-code` inside the state directory of pinboard: `$XDG_STATE_HOME/pinboard/claude-code`,
+or `~/.local/state/pinboard/claude-code` without that variable; `~/Library/Application Support/pinboard/claude-code`
+on macOS and `%LOCALAPPDATA%\pinboard\claude-code` on Windows. The layout is that of the library (`boards/`,
+`answers/`, `owners/`, see [board/README.md](../board/README.md)), with `config-dir` beside them. The Paseo plugin
+keeps its state next to it, in `paseo/`.
+
+Boards from 0.3.0 carry over. A board file from before is read as it is and rewritten in the frame of the library with
+its first change. `core.json`, `core.log` and `lock` of the old core stay and are ignored. There is no way back to the
+Go core for a directory this version wrote.
 
 ## Installing
 
 There are three ways in. A marketplace install takes the newest release (in `/plugin` its version is the release),
 and so does the Nix package from the flake input `github:andsens/pinboard`, which reads the default branch `stable`.
-A checkout takes the code of main, which runs ahead of the release.
+A checkout takes the code of main, which runs ahead of the release. Whichever way, it needs Claude Code 2.1.334 or
+newer, and nothing else: no binary and no download.
 
 ### From the marketplace (the newest release)
 
@@ -118,20 +121,14 @@ In the desktop app, where `/plugin` doesn't run: + next to the prompt box, then 
 `andsens/pinboard`, then Add plugin. A plugin installed from a terminal at the user scope loads in the Code tab's
 sessions too.
 
-On first start the plugin downloads the core of its release for Linux, macOS or Windows, each on x86 and arm, from
-the GitHub release (Core, above), so nothing else needs installing. Without network access to GitHub, or on another
-platform, set Binary to a `pinboard` binary with `/plugin configure pinboard@pinboard`. The binaries are not signed:
-macOS may quarantine the core and Windows SmartScreen may warn about it. The settings (Binary and Port) keep their
-defaults until `/plugin configure pinboard@pinboard`.
-
 Third-party marketplaces don't update by themselves: turn on auto-update for `pinboard` in `/plugin` > Marketplaces,
 or update with `claude plugin update pinboard@pinboard`, then `/reload-plugins`.
 
 ### With Nix
 
-`packages.<system>.claude-plugin` is the plugin as a directory, with Binary defaulting to the core of the same
-flake. Load it through `CLAUDE_CODE_PLUGIN_DIRS`, in the environment of Claude Code or the `env` block of
-`~/.claude/settings.json`, as in `CLAUDE_CODE_PLUGIN_DIRS = "${inputs.pinboard.packages.${system}.claude-plugin}"`.
+`packages.<system>.claude-plugin` is the plugin as a directory. Load it through `CLAUDE_CODE_PLUGIN_DIRS`, in the
+environment of Claude Code or the `env` block of `~/.claude/settings.json`, as in
+`CLAUDE_CODE_PLUGIN_DIRS = "${inputs.pinboard.packages.${system}.claude-plugin}"`.
 
 ### From a checkout
 
@@ -142,12 +139,8 @@ For main as it is, or to work on the plugin. Clone the repository and name its `
 git clone https://github.com/andsens/pinboard
 ```
 
-A checkout downloads no core: the plugin starts `pinboard` from the PATH, or the one the setting Binary names, which
-has to be a core of 0.3.0 or later: one of 0.2.x, which knows no `--version` and writes no `core.json`, is
-not started, and a toast says so once. Build it
-with `nix build .#pinboard` in the checkout, or with `go build` (`CGO_ENABLED=0` on NixOS). A session in a terminal
-reloads the module after every save; the desktop app's sessions do so with `CLAUDE_CODE_PLUGIN_DIR_WATCH=1` set the same
-way as `CLAUDE_CODE_PLUGIN_DIRS`.
+A session in a terminal reloads the module after every save; the desktop app's sessions do so with
+`CLAUDE_CODE_PLUGIN_DIR_WATCH=1` set the same way as `CLAUDE_CODE_PLUGIN_DIRS`.
 
 ### With managed settings
 
@@ -171,45 +164,33 @@ plugin folder beside it (`"./pinboard"`, a copy of `claude-code/`). Leave the pl
 `CLAUDE_CODE_PLUGIN_DIRS` then, or it loads twice. `prependPlugins` stays unset: setting it takes `sec-default`
 out of its seat. Seen to work with Claude Code 2.1.330.
 
-## Stopping and uninstalling
+## Updating
 
-The core keeps running after the last session ends. Stop it with `pinboard stop --state <state directory>`, with
-the state directory below: the core answers the requests it has and exits. A marketplace install has no `pinboard`
-on the PATH; its binary is in the cache, `pinboard/cores/<tag>/<os>-<arch>/bin/pinboard[.exe]` in the cache directory
-named under Core above. Without a binary, end the process whose `pid` is in `core.json` of the state directory.
-Nothing is lost: boards and queued answers are on disk, and the next core reads them. While a
-session with the plugin is open, the plugin starts the core again within 30 seconds, so close those sessions or
-uninstall first.
+From 0.3.0 there is nothing to do by hand. That version started a core that outlives its session, and it may still run
+on the state directory after the update. It writes boards back from memory with no condition, so the boards stay
+closed until it is gone: the module reads `core.json`, asks `GET /api/health`, and when the core answers with the ID
+of the file it sends `POST /api/exit`, waits until nothing listens there, and 3.5 seconds longer, since such a core
+still writes for a while after it stopped listening. A core that does not exit, or accepts and gives no answer, keeps
+the boards closed, with a toast, and the open is tried again every 30 seconds; end that process to go on.
 
-### Updating from 0.2.x
+**Close the sessions that started under 0.3.0.** A session keeps the code it started with, and one of 0.3.0 starts
+its core again when it finds none. The module looks at `core.json` at every poll; when the file changed, a core has
+started, and the boards close until it is stopped again. That keeps the boards safe and makes them stall for some
+seconds each time, for as long as such a session runs.
 
-Up to 0.2.x both plugins shared one core on port 48790, with the boards of both in the state directory of pinboard.
-The core of this plugin now listens on 48791.
-The boards of Claude Code sessions stay there, among those of Paseo agents, and are not moved, so a session starts
-without its earlier board and the pins on it. To keep the old boards, move those of Claude Code sessions into
-`claude-code/` there while no core runs: Updating from 0.2.x in [paseo/README.md](../paseo/README.md) says how to
-tell the boards of the two apart, with the commands that move each to its place.
+ The settings Binary and Port are gone, nothing is downloaded, and `PINBOARD_URL` is no longer set.
 
-A core of 0.2.x that still runs is not replaced, and has no stop command. While it runs it also holds the port of
-the Paseo plugin. The plugin says so once in a toast, when it starts its first core and finds the old one on port
-48790 (its health is a bare `204` and it lists boards). That core may belong to a Paseo or a Claude Code session with
-an older pinboard plugin, which starts it again: update the plugin there or close the session first. The toast then
-gives the command that ends the program listening on port 48790 and no other core: `fuser -k -TERM 48790/tcp` on
-Linux, `lsof -ti tcp:48790 -s tcp:LISTEN | xargs kill` on macOS, and in PowerShell on Windows
-`Stop-Process -Id (Get-NetTCPConnection -LocalPort 48790 -State Listen).OwningProcess`.
+A core of 0.2.x on port 48790 is not stopped by this version. A session with an older pinboard plugin starts it
+again: update the plugin there or close the session first, then end the program on port 48790: `fuser -k -TERM 48790/tcp` on Linux,
+`lsof -ti tcp:48790 -s tcp:LISTEN | xargs kill` on macOS, and in PowerShell on Windows
+`Stop-Process -Id (Get-NetTCPConnection -LocalPort 48790 -State Listen).OwningProcess`. The boards of Claude Code
+sessions from 0.2.x lie among those of Paseo agents; Updating from 0.2.x in [paseo/README.md](../paseo/README.md)
+says how to move them into `claude-code/`.
 
-### Uninstalling
+## Uninstalling
 
-To uninstall, run `claude plugin uninstall pinboard@pinboard`, then `claude plugin marketplace remove pinboard` to
-drop the marketplace, and stop the core. These files stay until deleted by hand:
-
-- **State**: `$XDG_STATE_HOME/pinboard/claude-code`, or `~/.local/state/pinboard/claude-code` without that variable;
-  `~/Library/Application Support/pinboard/claude-code` on macOS and `%LOCALAPPDATA%\pinboard\claude-code` on Windows. It holds `boards/` (one JSON file per board, image attachments
-  in a folder per board), `answers/` (large answers saved as files), `core.json` (the address, process ID, version
-  and ID of the core), `lock` and `core.log`, the output of the core, which only grows. The core of the Paseo plugin
-  keeps its state beside it, in `paseo/` of the folder above.
-- **Cached cores**: `pinboard/cores/` in the cache directory named under Core above, one folder per release. The
-  Paseo plugin uses the same cache.
+Run `claude plugin uninstall pinboard@pinboard`, then `claude plugin marketplace remove pinboard`. The state directory
+stays until deleted by hand (State, above).
 
 ## Developing
 
@@ -218,7 +199,16 @@ either reloads the module after each change. Check it with:
 
 ```sh
 claude plugin validate claude-code
+claude plugin test claude-code
 ```
 
-The core comes from `go build` in the repo root (`CGO_ENABLED=0` on NixOS, whose loader isn't at the path a cgo build
-names) or from `nix build .#pinboard`; point the setting Binary at it when it isn't on the PATH.
+The tests run against files in memory and contact nothing; `tests/world.ts` can make those files misbehave as the
+engine does (a write seen midway, a write that fails partway, a rename that finds nothing). What they can't show is
+several processes on one directory. `scripts/multi-session.sh` does: it starts real sessions of `$CLAUDE` (2.1.334
+or newer) with a renamed copy of the plugin and `scripts/driver`, whose `/drive` command calls the tools with no
+model call, against a temporary state directory, and checks that every acknowledged pin is on a board in a whole
+file, what became of the claims, and that torn files were set aside once. After a change in `board/`, run
+`node scripts/sync-board.mjs` at the repo root to update `hooks/board/src/`; CI runs it with `--check`.
+
+A plugin installed through managed settings shuts out a `--plugin-dir` copy of the same name ("locked by managed
+settings"), so a development copy runs only where the managed one is absent.

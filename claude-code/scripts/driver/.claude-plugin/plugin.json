@@ -1,0 +1,1 @@
+{ "name": "pinboard-driver", "version": "0.0.0", "description": "Calls the pinboard tools from a slash command, for scripts/multi-session.sh" }

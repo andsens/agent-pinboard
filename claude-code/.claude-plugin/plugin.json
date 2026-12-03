@@ -1,27 +1,11 @@
 {
   "name": "pinboard",
-  "description": "The pinboard in Claude Code: starts the core, gives the session its pinboard tools, delivers queued answers when idle, and draws the board in a pane beside the chat",
+  "description": "The pinboard in Claude Code: keeps the board of the session, gives the session its pinboard tools, delivers queued answers when idle, and draws the board in a pane beside the chat",
   "license": "MIT",
   "types": "./types/index.d.ts",
-  "userConfig": {
-    "binary": {
-      "type": "string",
-      "title": "Binary",
-      "description": "The pinboard binary that starts the core when none runs; empty for the core of the release, downloaded on first start, or pinboard on the PATH in a checkout",
-      "default": ""
-    },
-    "port": {
-      "type": "number",
-      "title": "Port",
-      "description": "The port on 127.0.0.1 the core starts on; 0 for a free port. A core that already runs keeps its port: a change applies the next time the core starts",
-      "default": 48791
-    }
-  },
   "network": {
     "hosts": [
-      "127.0.0.1",
-      "github.com",
-      "*.githubusercontent.com"
+      "127.0.0.1"
     ]
   }
 }

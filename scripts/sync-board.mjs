@@ -13,7 +13,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // Each target gets board/src as src/; `node` adds board/node/storage.ts as node/storage.ts, for a Node host.
 const TARGETS = [
   { dir: "paseo/server/board", node: true },
-  // { dir: "claude-code/hooks/board", node: false },
+  { dir: "claude-code/hooks/board", node: false },
 ];
 
 const header = (from) =>

@@ -74,29 +74,24 @@
               }
             } $out
           '';
-          # The Claude Code plugin as a directory to load (CLAUDE_CODE_PLUGIN_DIRS, or --plugin-dir): the files of
-          # claude-code/, with the setting Binary defaulting to the core of the same flake
-          claude-plugin =
-            pkgs.runCommand "pinboard-claude-plugin" { nativeBuildInputs = [ pkgs.jq ]; }
-              ''
-                cp -r ${
-                  lib.fileset.toSource {
-                    root = ./claude-code;
-                    fileset = lib.fileset.unions [
-                      ./claude-code/.claude-plugin/plugin.json
-                      ./claude-code/hooks
-                      ./claude-code/skills
-                      ./claude-code/types
-                      ./claude-code/README.md
-                    ];
-                  }
-                } $out
-                chmod -R u+w $out
-                jq '.userConfig.binary.default = "${own.pinboard}/bin/pinboard"' \
-                  $out/.claude-plugin/plugin.json > plugin.json
-                mv plugin.json $out/.claude-plugin/plugin.json
-                cp ${./LICENSE} $out/LICENSE
-              '';
+          # The Claude Code plugin as a directory to load (CLAUDE_CODE_PLUGIN_DIRS, --plugin-dir, or a marketplace
+          # folder): the files of claude-code/ that the engine reads
+          claude-plugin = pkgs.runCommand "pinboard-claude-plugin" { } ''
+            cp -r ${
+              lib.fileset.toSource {
+                root = ./claude-code;
+                fileset = lib.fileset.unions [
+                  ./claude-code/.claude-plugin/plugin.json
+                  ./claude-code/hooks
+                  ./claude-code/skills
+                  ./claude-code/types
+                  ./claude-code/README.md
+                ];
+              }
+            } $out
+            chmod -R u+w $out
+            cp ${./LICENSE} $out/LICENSE
+          '';
         }
       );
 
