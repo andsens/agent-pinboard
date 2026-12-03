@@ -3,4 +3,4 @@
  * tag here in the commit it tags, which the stable branch then points at. A Git install with a version downloads the
  * core of that release; a checkout never does.
  */
-export const VERSION: string | null = null;
+export const VERSION: string | null = "v0.3.0";
