@@ -1,0 +1,569 @@
+{
+ "boards": {
+  "A": "b-jgb8yu",
+  "B": "b-ex5fy8",
+  "C": "b-5v8m1f"
+ },
+ "steps": [
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"pin\":\"p1\"}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"pin\":\"p2\"}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"pin\":\"p3\"}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"pin\":\"p4\"}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"pin\":\"p5\"}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"pin\":\"p6\"}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"pin\":\"p7\"}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"pin\":\"p8\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"summary: at most 160 characters (got 161)\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"summary: one line, no line breaks\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"summary: required\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"options: a critical pin doesn't take this field\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"source: required for a question\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"maxChoices: from 2 to the number of options (3), got 4; an update that leaves fewer options gives a lower maxChoices too, or null for no limit\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"maxChoices: from 2 to the number of options; leave it out (null in an update) for no limit\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"badge: one of blocker, default, later, or empty for none\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"options[1].id: \\\"a\\\" appears twice\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"links[0].target: an http or https URL\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"links[0].kind: one of issue, commit, file, message, transcript, url\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"attachments[0].size: set by the core; give path\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"attachments[0].path: an absolute path\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"attachments[0].type: one of diff, text, image\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"name: at most 60 characters (got 61)\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"summary: json: cannot unmarshal number into Go value of type string\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"links: json: unknown field \\\"extra\\\"\"}"
+  },
+  {
+   "status": 200,
+   "body": "{\"id\":\"<A>\",\"owner\":\"a\",\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"lastPin\":8,\"pins\":[{\"id\":\"p1\",\"kind\":\"decision\",\"summary\":\"Store \\\"boards\\\" as C:\\\\files — or SQLite?\",\"detail\":\"Tradeoffs: \\u003cfiles\\u003e \\u0026 \\\"sqlite\\\" \\u003e none\\ttab\\u2028sep\\u0007bell é 😀\\nSecond line.\",\"links\":[{\"kind\":\"issue\",\"target\":\"bd-12\",\"label\":\"Persist\"},{\"kind\":\"commit\",\"target\":\"example/pinboard@9928733\"},{\"kind\":\"file\",\"target\":\"main.go:12\"},{\"kind\":\"message\",\"target\":\"m-1\"},{\"kind\":\"transcript\",\"target\":\"t-1\"},{\"kind\":\"url\",\"target\":\"https://example.org/a?b=1\\u0026c=\\u003c2\\u003e\"}],\"options\":[{\"id\":\"files\",\"label\":\"One file per board\",\"description\":\"Atomic writes\"},{\"id\":\"sqlite\",\"label\":\"SQLite\"}],\"badge\":\"blocker\",\"from\":{\"agent\":\"a\",\"name\":\"Orchestrator\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1,\"unseen\":true},{\"id\":\"p2\",\"kind\":\"critical\",\"summary\":\"Token in the log\",\"detail\":\"GH_TOKEN, a prefix only.\",\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1,\"unseen\":true},{\"id\":\"p3\",\"kind\":\"status\",\"summary\":\"Workers: 3/5 green\",\"from\":{\"agent\":\"a\",\"name\":\"Orchestrator\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1},{\"id\":\"p4\",\"kind\":\"approval\",\"summary\":\"Raise the upload limit\",\"attachments\":[{\"name\":\"config/server.yaml\",\"type\":\"diff\",\"content\":\"--- a\\n+++ b\\n-max: 10\\n+max: 50\\n\"},{\"name\":\"note\",\"type\":\"text\",\"content\":\"Plain \\u003ctext\\u003e \\u0026 more\"},{\"name\":\"shot\",\"type\":\"image\",\"size\":108}],\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1,\"unseen\":true},{\"id\":\"p5\",\"kind\":\"task\",\"summary\":\"Run the tests​ now\",\"command\":\"go test ./... \\u0026\\u0026 echo \\\"done\\\"\",\"paste\":true,\"warning\":\"Check the output for private data.\",\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1,\"unseen\":true},{\"id\":\"p6\",\"kind\":\"question\",\"summary\":\"Which checks?\",\"options\":[{\"id\":\"unit\",\"label\":\"Unit tests\",\"description\":\"Fast\"},{\"id\":\"lint\",\"label\":\"Lint\"},{\"id\":\"e2e\",\"label\":\"End to end\"}],\"multiple\":true,\"maxChoices\":2,\"badge\":\"later\",\"source\":{\"agent\":\"w1\",\"name\":\"Worker\",\"transcript\":\"w1.jsonl\"},\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1,\"unseen\":true},{\"id\":\"p7\",\"kind\":\"status\",\"summary\":\"Build running\",\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1},{\"id\":\"p8\",\"kind\":\"decision\",\"summary\":\"Typed answers only?\",\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1,\"unseen\":true}]}\n"
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 400,
+   "body": "{\"error\":\"choice: \\\"nope\\\" isn't an option of p1\"}\n"
+  },
+  {
+   "status": 400,
+   "body": "{\"error\":\"action: a draft has none\"}\n"
+  },
+  {
+   "status": 400,
+   "body": "{\"error\":\"revision: between 1 and 1\"}\n"
+  },
+  {
+   "status": 404,
+   "body": "{\"error\":\"no pin p99 on board <A>\"}\n"
+  },
+  {
+   "status": 404,
+   "body": "{\"error\":\"no board b-nope00\"}\n"
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 200,
+   "body": "{\"id\":\"<A>\",\"owner\":\"a\",\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"lastPin\":8,\"pins\":[{\"id\":\"p1\",\"kind\":\"decision\",\"summary\":\"Store \\\"boards\\\" as C:\\\\files — or SQLite?\",\"detail\":\"Tradeoffs: \\u003cfiles\\u003e \\u0026 \\\"sqlite\\\" \\u003e none\\ttab\\u2028sep\\u0007bell é 😀\\nSecond line.\",\"links\":[{\"kind\":\"issue\",\"target\":\"bd-12\",\"label\":\"Persist\"},{\"kind\":\"commit\",\"target\":\"example/pinboard@9928733\"},{\"kind\":\"file\",\"target\":\"main.go:12\"},{\"kind\":\"message\",\"target\":\"m-1\"},{\"kind\":\"transcript\",\"target\":\"t-1\"},{\"kind\":\"url\",\"target\":\"https://example.org/a?b=1\\u0026c=\\u003c2\\u003e\"}],\"options\":[{\"id\":\"files\",\"label\":\"One file per board\",\"description\":\"Atomic writes\"},{\"id\":\"sqlite\",\"label\":\"SQLite\"}],\"badge\":\"blocker\",\"from\":{\"agent\":\"a\",\"name\":\"Orchestrator\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1,\"draft\":{\"revision\":1,\"choice\":\"files\",\"text\":\"Files.\\nKeep it \\u003csimple\\u003e \\u0026 small.\\n\"}},{\"id\":\"p2\",\"kind\":\"critical\",\"summary\":\"Token in the log\",\"detail\":\"GH_TOKEN, a prefix only.\",\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1,\"unseen\":true},{\"id\":\"p3\",\"kind\":\"status\",\"summary\":\"Workers: 3/5 green\",\"from\":{\"agent\":\"a\",\"name\":\"Orchestrator\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1},{\"id\":\"p4\",\"kind\":\"approval\",\"summary\":\"Raise the upload limit\",\"attachments\":[{\"name\":\"config/server.yaml\",\"type\":\"diff\",\"content\":\"--- a\\n+++ b\\n-max: 10\\n+max: 50\\n\"},{\"name\":\"note\",\"type\":\"text\",\"content\":\"Plain \\u003ctext\\u003e \\u0026 more\"},{\"name\":\"shot\",\"type\":\"image\",\"size\":108}],\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1,\"unseen\":true},{\"id\":\"p5\",\"kind\":\"task\",\"summary\":\"Run the tests​ now\",\"command\":\"go test ./... \\u0026\\u0026 echo \\\"done\\\"\",\"paste\":true,\"warning\":\"Check the output for private data.\",\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1,\"unseen\":true},{\"id\":\"p6\",\"kind\":\"question\",\"summary\":\"Which checks?\",\"options\":[{\"id\":\"unit\",\"label\":\"Unit tests\",\"description\":\"Fast\"},{\"id\":\"lint\",\"label\":\"Lint\"},{\"id\":\"e2e\",\"label\":\"End to end\"}],\"multiple\":true,\"maxChoices\":2,\"badge\":\"later\",\"source\":{\"agent\":\"w1\",\"name\":\"Worker\",\"transcript\":\"w1.jsonl\"},\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1,\"unseen\":true},{\"id\":\"p7\",\"kind\":\"status\",\"summary\":\"Build running\",\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1},{\"id\":\"p8\",\"kind\":\"decision\",\"summary\":\"Typed answers only?\",\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1,\"unseen\":true}]}\n"
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 400,
+   "body": "{\"error\":\"action: a decision pin takes answer, rephrase, dismiss\"}\n"
+  },
+  {
+   "status": 400,
+   "body": "{\"error\":\"an answer takes an option, text or both\"}\n"
+  },
+  {
+   "status": 400,
+   "body": "{\"error\":\"choice: only with the action answer\"}\n"
+  },
+  {
+   "status": 400,
+   "body": "{\"error\":\"text: at most 4000 characters (got 4001)\"}\n"
+  },
+  {
+   "status": 400,
+   "body": "{\"error\":\"output: only a task takes pasted output\"}\n"
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 400,
+   "body": "{\"error\":\"action: a critical pin takes acknowledge\"}\n"
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 400,
+   "body": "{\"error\":\"text: required for an answer to a approval\"}\n"
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 400,
+   "body": "{\"error\":\"choice: p6 takes several options, as choices\"}\n"
+  },
+  {
+   "status": 400,
+   "body": "{\"error\":\"choices: at most 2 (got 3)\"}\n"
+  },
+  {
+   "status": 400,
+   "body": "{\"error\":\"choices: \\\"unit\\\" appears twice\"}\n"
+  },
+  {
+   "status": 400,
+   "body": "{\"error\":\"choices: p8 takes one option, as choice\"}\n"
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 200,
+   "body": "{\"boards\":[{\"id\":\"<A>\",\"owner\":\"a\",\"pins\":7,\"queued\":4,\"unseen\":2,\"updatedAt\":\"<time>\",\"answeredAt\":\"<time>\"}]}\n"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"pins\":[{\"id\":\"p1\",\"kind\":\"decision\",\"summary\":\"Store \\\"boards\\\" as C:\\\\files — or SQLite?\",\"revision\":1,\"badge\":\"blocker\",\"queued\":true},{\"id\":\"p2\",\"kind\":\"critical\",\"summary\":\"Token in the log\",\"revision\":1,\"queued\":true},{\"id\":\"p4\",\"kind\":\"approval\",\"summary\":\"Raise the upload limit\",\"revision\":1,\"queued\":true},{\"id\":\"p5\",\"kind\":\"task\",\"summary\":\"Run the tests​ now\",\"revision\":1,\"queued\":true},{\"id\":\"p6\",\"kind\":\"question\",\"summary\":\"Which checks?\",\"revision\":1,\"badge\":\"later\",\"draft\":true},{\"id\":\"p7\",\"kind\":\"status\",\"summary\":\"Build running\",\"revision\":1},{\"id\":\"p8\",\"kind\":\"decision\",\"summary\":\"Typed answers only?\",\"revision\":1}],\"queued\":4}"
+  },
+  {
+   "isError": false,
+   "text": "{\"pin\":\"p3\",\"repinned\":\"the user had dismissed this status pin; it is on the board again with this update\",\"revision\":2}"
+  },
+  {
+   "isError": false,
+   "text": "{\"pin\":\"p1\",\"revision\":2,\"stale\":true}"
+  },
+  {
+   "isError": false,
+   "text": "{\"pin\":\"p6\",\"revision\":2,\"stale\":true}"
+  },
+  {
+   "isError": false,
+   "text": "{\"pin\":\"p7\",\"revision\":2}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"p2 is a critical pin: only the user removes or changes a critical pin, by acknowledging it\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"options: a status pin doesn't take this field\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"give at least one field to change\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"pin: required\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"no pin p99 on board <A>\"}"
+  },
+  {
+   "isError": false,
+   "text": "{\"pin\":\"p4\",\"revision\":2,\"stale\":true}"
+  },
+  {
+   "status": 200,
+   "body": "{\"id\":\"<A>\",\"owner\":\"a\",\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"lastPin\":8,\"pins\":[{\"id\":\"p1\",\"kind\":\"decision\",\"summary\":\"Files or SQLite?\",\"detail\":\"Tradeoffs: \\u003cfiles\\u003e \\u0026 \\\"sqlite\\\" \\u003e none\\ttab\\u2028sep\\u0007bell é 😀\\nSecond line.\",\"links\":[{\"kind\":\"issue\",\"target\":\"bd-12\",\"label\":\"Persist\"},{\"kind\":\"commit\",\"target\":\"example/pinboard@9928733\"},{\"kind\":\"file\",\"target\":\"main.go:12\"},{\"kind\":\"message\",\"target\":\"m-1\"},{\"kind\":\"transcript\",\"target\":\"t-1\"},{\"kind\":\"url\",\"target\":\"https://example.org/a?b=1\\u0026c=\\u003c2\\u003e\"}],\"options\":[{\"id\":\"files\",\"label\":\"One file per board\",\"description\":\"Atomic writes\"},{\"id\":\"sqlite\",\"label\":\"SQLite\"}],\"from\":{\"agent\":\"a\",\"name\":\"Orchestrator\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":2,\"previous\":{\"revision\":1,\"summary\":\"Store \\\"boards\\\" as C:\\\\files — or SQLite?\",\"detail\":\"Tradeoffs: \\u003cfiles\\u003e \\u0026 \\\"sqlite\\\" \\u003e none\\ttab\\u2028sep\\u0007bell é 😀\\nSecond line.\",\"links\":[{\"kind\":\"issue\",\"target\":\"bd-12\",\"label\":\"Persist\"},{\"kind\":\"commit\",\"target\":\"example/pinboard@9928733\"},{\"kind\":\"file\",\"target\":\"main.go:12\"},{\"kind\":\"message\",\"target\":\"m-1\"},{\"kind\":\"transcript\",\"target\":\"t-1\"},{\"kind\":\"url\",\"target\":\"https://example.org/a?b=1\\u0026c=\\u003c2\\u003e\"}],\"options\":[{\"id\":\"files\",\"label\":\"One file per board\",\"description\":\"Atomic writes\"},{\"id\":\"sqlite\",\"label\":\"SQLite\"}],\"badge\":\"blocker\"},\"changed\":true,\"answer\":{\"revision\":1,\"action\":\"answer\",\"choice\":\"sqlite\",\"at\":\"<time>\"}},{\"id\":\"p2\",\"kind\":\"critical\",\"summary\":\"Token in the log\",\"detail\":\"GH_TOKEN, a prefix only.\",\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1,\"answer\":{\"revision\":1,\"action\":\"acknowledge\",\"text\":\"rotated\",\"at\":\"<time>\"}},{\"id\":\"p3\",\"kind\":\"status\",\"summary\":\"Workers: 4/5 green\",\"from\":{\"agent\":\"a\",\"name\":\"Orchestrator\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":2},{\"id\":\"p4\",\"kind\":\"approval\",\"summary\":\"Raise the upload limit\",\"attachments\":[{\"name\":\"note\",\"type\":\"text\",\"content\":\"Only the note now\"},{\"name\":\"shot\",\"type\":\"image\",\"size\":108}],\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":2,\"previous\":{\"revision\":1,\"summary\":\"Raise the upload limit\",\"attachments\":[{\"name\":\"config/server.yaml\",\"type\":\"diff\",\"content\":\"--- a\\n+++ b\\n-max: 10\\n+max: 50\\n\"},{\"name\":\"note\",\"type\":\"text\",\"content\":\"Plain \\u003ctext\\u003e \\u0026 more\"},{\"name\":\"shot\",\"type\":\"image\",\"size\":108}]},\"changed\":true,\"answer\":{\"revision\":1,\"action\":\"rephrase\",\"text\":\"Which limit?\",\"at\":\"<time>\"}},{\"id\":\"p5\",\"kind\":\"task\",\"summary\":\"Run the tests​ now\",\"command\":\"go test ./... \\u0026\\u0026 echo \\\"done\\\"\",\"paste\":true,\"warning\":\"Check the output for private data.\",\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1,\"answer\":{\"revision\":1,\"action\":\"done\",\"text\":\"see output\",\"output\":\"line of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\n\",\"at\":\"<time>\"}},{\"id\":\"p6\",\"kind\":\"question\",\"summary\":\"Which checks?\",\"options\":[{\"id\":\"unit\",\"label\":\"Unit tests\",\"description\":\"Fast\"},{\"id\":\"lint\",\"label\":\"Lint\"}],\"multiple\":true,\"badge\":\"later\",\"source\":{\"agent\":\"w1\",\"name\":\"Worker\",\"transcript\":\"w1.jsonl\"},\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":2,\"previous\":{\"revision\":1,\"summary\":\"Which checks?\",\"options\":[{\"id\":\"unit\",\"label\":\"Unit tests\",\"description\":\"Fast\"},{\"id\":\"lint\",\"label\":\"Lint\"},{\"id\":\"e2e\",\"label\":\"End to end\"}],\"multiple\":true,\"maxChoices\":2,\"badge\":\"later\",\"source\":{\"agent\":\"w1\",\"name\":\"Worker\",\"transcript\":\"w1.jsonl\"}},\"changed\":true,\"unseen\":true,\"draft\":{\"revision\":1,\"choices\":[\"unit\"],\"text\":\"half\"}},{\"id\":\"p7\",\"kind\":\"status\",\"summary\":\"Build running\",\"detail\":\"Step 2 of 3\",\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":2,\"previous\":{\"revision\":1,\"summary\":\"Build running\"}},{\"id\":\"p8\",\"kind\":\"decision\",\"summary\":\"Typed answers only?\",\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1,\"unseen\":true}]}\n"
+  },
+  {
+   "status": 200,
+   "body": "{\"answers\":[{\"pin\":\"p1\",\"kind\":\"decision\",\"summary\":\"Files or SQLite?\",\"action\":\"answer\",\"revision\":1,\"pinRevision\":2,\"choice\":\"sqlite\",\"label\":\"SQLite\"},{\"pin\":\"p2\",\"kind\":\"critical\",\"summary\":\"Token in the log\",\"action\":\"acknowledge\",\"revision\":1,\"pinRevision\":1,\"text\":\"rotated\"},{\"pin\":\"p4\",\"kind\":\"approval\",\"summary\":\"Raise the upload limit\",\"action\":\"rephrase\",\"revision\":1,\"pinRevision\":2,\"text\":\"Which limit?\"},{\"pin\":\"p5\",\"kind\":\"task\",\"summary\":\"Run the tests​ now\",\"action\":\"done\",\"revision\":1,\"pinRevision\":1,\"file\":\"<state>/answers/<A>/p5-r1.txt\",\"size\":3266,\"head\":\"Text:\\nsee output\\n\\nOutput:\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\"}],\"text\":\"Pinboard answers (4), board <A>:\\n\\np1 decision \\\"Files or SQLite?\\\": answer\\nOption: SQLite\\n(answered against revision 1, now 2)\\n\\np2 critical \\\"Token in the log\\\": acknowledge\\n\\u003e rotated\\n\\np4 approval \\\"Raise the upload limit\\\": rephrase\\n\\u003e Which limit?\\n(answered against revision 1, now 2)\\n\\np5 task \\\"Run\\\\u00a0the tests\\\\u200b now\\\": done, 3.3 kB of text and output in <state>/answers/<A>/p5-r1.txt\\n\"}\n"
+  },
+  {
+   "status": 200,
+   "body": "{\"id\":\"<A>\",\"owner\":\"a\",\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"flushedAt\":\"<time>\",\"lastPin\":8,\"pins\":[{\"id\":\"p3\",\"kind\":\"status\",\"summary\":\"Workers: 4/5 green\",\"from\":{\"agent\":\"a\",\"name\":\"Orchestrator\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":2},{\"id\":\"p4\",\"kind\":\"approval\",\"summary\":\"Raise the upload limit\",\"attachments\":[{\"name\":\"note\",\"type\":\"text\",\"content\":\"Only the note now\"},{\"name\":\"shot\",\"type\":\"image\",\"size\":108}],\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":2,\"previous\":{\"revision\":1,\"summary\":\"Raise the upload limit\",\"attachments\":[{\"name\":\"config/server.yaml\",\"type\":\"diff\",\"content\":\"--- a\\n+++ b\\n-max: 10\\n+max: 50\\n\"},{\"name\":\"note\",\"type\":\"text\",\"content\":\"Plain \\u003ctext\\u003e \\u0026 more\"},{\"name\":\"shot\",\"type\":\"image\",\"size\":108}]},\"changed\":true,\"rephrase\":{\"note\":\"Which limit?\",\"at\":\"<time>\"}},{\"id\":\"p6\",\"kind\":\"question\",\"summary\":\"Which checks?\",\"options\":[{\"id\":\"unit\",\"label\":\"Unit tests\",\"description\":\"Fast\"},{\"id\":\"lint\",\"label\":\"Lint\"}],\"multiple\":true,\"badge\":\"later\",\"source\":{\"agent\":\"w1\",\"name\":\"Worker\",\"transcript\":\"w1.jsonl\"},\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":2,\"previous\":{\"revision\":1,\"summary\":\"Which checks?\",\"options\":[{\"id\":\"unit\",\"label\":\"Unit tests\",\"description\":\"Fast\"},{\"id\":\"lint\",\"label\":\"Lint\"},{\"id\":\"e2e\",\"label\":\"End to end\"}],\"multiple\":true,\"maxChoices\":2,\"badge\":\"later\",\"source\":{\"agent\":\"w1\",\"name\":\"Worker\",\"transcript\":\"w1.jsonl\"}},\"changed\":true,\"unseen\":true,\"draft\":{\"revision\":1,\"choices\":[\"unit\"],\"text\":\"half\"}},{\"id\":\"p7\",\"kind\":\"status\",\"summary\":\"Build running\",\"detail\":\"Step 2 of 3\",\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":2,\"previous\":{\"revision\":1,\"summary\":\"Build running\"}},{\"id\":\"p8\",\"kind\":\"decision\",\"summary\":\"Typed answers only?\",\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1,\"unseen\":true}]}\n"
+  },
+  {
+   "status": 200,
+   "body": "{\"restored\":4}\n"
+  },
+  {
+   "status": 200,
+   "body": "{\"restored\":0}\n"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"answers\":[{\"pin\":\"p2\",\"kind\":\"critical\",\"summary\":\"Token in the log\",\"action\":\"acknowledge\",\"revision\":1,\"pinRevision\":1,\"text\":\"rotated\"}],\"missing\":[\"p8\"],\"left\":3}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"answers\":[{\"pin\":\"p1\",\"kind\":\"decision\",\"summary\":\"Files or SQLite?\",\"action\":\"answer\",\"revision\":1,\"pinRevision\":2,\"choice\":\"sqlite\",\"label\":\"SQLite\"}],\"left\":2}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"count: 0 or more\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"limit: this tool doesn't take it\"}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"answers\":[{\"pin\":\"p4\",\"kind\":\"approval\",\"summary\":\"Raise the upload limit\",\"action\":\"rephrase\",\"revision\":1,\"pinRevision\":2,\"text\":\"Which limit?\"},{\"pin\":\"p5\",\"kind\":\"task\",\"summary\":\"Run the tests​ now\",\"action\":\"done\",\"revision\":1,\"pinRevision\":1,\"file\":\"<state>/answers/<A>/p5-r1.txt\",\"size\":3266,\"head\":\"Text:\\nsee output\\n\\nOutput:\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\\nline of output \\u003cok\\u003e \\u0026 more\"}],\"left\":0}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"pins\":[{\"id\":\"p3\",\"kind\":\"status\",\"summary\":\"Workers: 4/5 green\",\"revision\":2},{\"id\":\"p4\",\"kind\":\"approval\",\"summary\":\"Raise the upload limit\",\"revision\":2,\"rephrase\":{\"note\":\"Which limit?\",\"at\":\"<time>\"}},{\"id\":\"p6\",\"kind\":\"question\",\"summary\":\"Which checks?\",\"revision\":2,\"badge\":\"later\",\"draft\":true},{\"id\":\"p7\",\"kind\":\"status\",\"summary\":\"Build running\",\"revision\":2},{\"id\":\"p8\",\"kind\":\"decision\",\"summary\":\"Typed answers only?\",\"revision\":1}],\"queued\":0,\"files\":[{\"pin\":\"p5\",\"revision\":1,\"path\":\"<state>/answers/<A>/p5-r1.txt\",\"size\":3266}]}"
+  },
+  {
+   "status": 200,
+   "body": "{\"restored\":0}\n"
+  },
+  {
+   "isError": false,
+   "text": "{\"pin\":\"p4\",\"revision\":3}"
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"answers\":[{\"pin\":\"p6\",\"kind\":\"question\",\"summary\":\"Which checks?\",\"action\":\"answer\",\"revision\":2,\"pinRevision\":2,\"choices\":[\"lint\",\"unit\"],\"labels\":[\"Lint\",\"Unit tests\"],\"text\":\"long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é long text é \",\"source\":{\"agent\":\"w1\",\"name\":\"Worker\",\"transcript\":\"w1.jsonl\"}}],\"left\":1}"
+  },
+  {
+   "isError": false,
+   "text": "{\"missing\":[\"p2\"],\"removed\":[]}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"pins: give at least one pin ID\"}"
+  },
+  {
+   "isError": false,
+   "text": "{\"answers\":[{\"pin\":\"p4\",\"kind\":\"approval\",\"summary\":\"Raise the upload limit to 50 MB\",\"action\":\"approve\",\"revision\":3,\"pinRevision\":3,\"text\":\"go\"}],\"missing\":[\"p42\"],\"removed\":[\"p4\",\"p7\"]}"
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 200,
+   "body": "{\"answers\":[{\"pin\":\"p8\",\"kind\":\"decision\",\"summary\":\"Typed answers only?\",\"action\":\"answer\",\"revision\":1,\"pinRevision\":1,\"text\":\"Yes.\"}],\"text\":\"Pinboard answers (1), board <A>:\\n\\np8 decision \\\"Typed answers only?\\\": answer\\n\\u003e Yes.\\n\"}\n"
+  },
+  {
+   "status": 200,
+   "body": "{\"answers\":[],\"text\":\"\"}\n"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<B>\",\"pins\":0}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"pins\":0,\"from\":\"a\"}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":null,\"queued\":0}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":null,\"answers\":[],\"left\":0}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"you own no board; pin something or claim one with board_claim\"}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<C>\",\"pin\":\"p1\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"agent a owns board <C> with 1 pins; it can't take another board\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"agent a owns board <C> with 1 pins; it can't take another board\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"agent: required\"}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"owner\":\"c\"}"
+  },
+  {
+   "isError": true,
+   "text": "{\"error\":\"no board b-nope00\"}"
+  },
+  {
+   "status": 200,
+   "body": "{\"id\":\"<A>\",\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"flushedAt\":\"<time>\",\"lastPin\":8,\"pins\":[],\"dismissed\":[{\"id\":\"p3\",\"kind\":\"status\",\"summary\":\"Workers: 4/5 green\",\"from\":{\"agent\":\"a\",\"name\":\"Orchestrator\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":2}]}\n"
+  },
+  {
+   "status": 409,
+   "body": "{\"error\":\"agent a owns board <C> with 1 pins; it can't take another board\"}\n"
+  },
+  {
+   "status": 200,
+   "body": "{\"id\":\"<A>\",\"owner\":\"d\",\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"flushedAt\":\"<time>\",\"lastPin\":8,\"pins\":[],\"dismissed\":[{\"id\":\"p3\",\"kind\":\"status\",\"summary\":\"Workers: 4/5 green\",\"from\":{\"agent\":\"a\",\"name\":\"Orchestrator\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":2}]}\n"
+  },
+  {
+   "status": 200,
+   "body": "{\"id\":\"<A>\",\"owner\":\"d\",\"name\":\"The \\u003csession\\u003e \\u0026 co\",\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"flushedAt\":\"<time>\",\"lastPin\":8,\"pins\":[],\"dismissed\":[{\"id\":\"p3\",\"kind\":\"status\",\"summary\":\"Workers: 4/5 green\",\"from\":{\"agent\":\"a\",\"name\":\"Orchestrator\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":2}]}\n"
+  },
+  {
+   "status": 400,
+   "body": "{\"error\":\"name: one line, no line breaks\"}\n"
+  },
+  {
+   "status": 200,
+   "body": "{\"id\":\"<C>\",\"owner\":\"a\",\"name\":\"Second\",\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"lastPin\":1,\"pins\":[{\"id\":\"p1\",\"kind\":\"status\",\"summary\":\"A new board\",\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1}]}\n"
+  },
+  {
+   "status": 200,
+   "body": "{\"id\":\"<C>\",\"owner\":\"a\",\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"lastPin\":1,\"pins\":[{\"id\":\"p1\",\"kind\":\"status\",\"summary\":\"A new board\",\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1}]}\n"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"pin\":\"p9\"}"
+  },
+  {
+   "status": 404,
+   "body": "{\"error\":\"no pin p1 on board <A>\"}\n"
+  },
+  {
+   "status": 200,
+   "body": "{\"answers\":[],\"text\":\"\"}\n"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"pin\":\"p10\"}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"pin\":\"p11\"}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"pin\":\"p12\"}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"pin\":\"p13\"}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"pin\":\"p14\"}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"pin\":\"p15\"}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"pin\":\"p16\"}"
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "isError": false,
+   "text": "{\"pin\":\"p10\",\"revision\":2,\"stale\":true}"
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 200,
+   "body": "{\"answers\":[{\"pin\":\"p11\",\"kind\":\"approval\",\"summary\":\"Delete the old core\",\"action\":\"reject\",\"revision\":1,\"pinRevision\":1,\"text\":\"Not yet.\"},{\"pin\":\"p12\",\"kind\":\"task\",\"summary\":\"Restart the host\",\"action\":\"done\",\"revision\":1,\"pinRevision\":1,\"text\":\"Done.\",\"output\":\"ok\\n2 restarted\\n\"},{\"pin\":\"p15\",\"kind\":\"decision\",\"summary\":\"Reword me\",\"action\":\"rephrase\",\"revision\":1,\"pinRevision\":1,\"text\":\"Reword what?\"}],\"text\":\"Pinboard answers (3), board <A>:\\n\\np11 approval \\\"Delete the old core\\\": reject\\n\\u003e Not yet.\\n\\np12 task \\\"Restart the host\\\": done\\n\\u003e Done.\\nOutput:\\n\\u003e ok\\n\\u003e 2 restarted\\n\\np15 decision \\\"Reword me\\\": rephrase\\n\\u003e Reword what?\\n\"}\n"
+  },
+  {
+   "status": 200,
+   "body": "{\"restored\":3}\n"
+  },
+  {
+   "status": 200,
+   "body": "{\"answers\":[{\"pin\":\"p11\",\"kind\":\"approval\",\"summary\":\"Delete the old core\",\"action\":\"reject\",\"revision\":1,\"pinRevision\":1,\"text\":\"Not yet.\"},{\"pin\":\"p12\",\"kind\":\"task\",\"summary\":\"Restart the host\",\"action\":\"done\",\"revision\":1,\"pinRevision\":1,\"text\":\"Done.\",\"output\":\"ok\\n2 restarted\\n\"},{\"pin\":\"p15\",\"kind\":\"decision\",\"summary\":\"Reword me\",\"action\":\"rephrase\",\"revision\":1,\"pinRevision\":1,\"text\":\"Reword what?\"}],\"text\":\"Pinboard answers (3), board <A>:\\n\\np11 approval \\\"Delete the old core\\\": reject\\n\\u003e Not yet.\\n\\np12 task \\\"Restart the host\\\": done\\n\\u003e Done.\\nOutput:\\n\\u003e ok\\n\\u003e 2 restarted\\n\\np15 decision \\\"Reword me\\\": rephrase\\n\\u003e Reword what?\\n\"}\n"
+  },
+  {
+   "isError": false,
+   "text": "{\"pin\":\"p15\",\"revision\":2}"
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"pin\":\"p17\"}"
+  },
+  {
+   "status": 204,
+   "body": ""
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"answers\":[{\"pin\":\"p14\",\"kind\":\"critical\",\"summary\":\"Pushed to the wrong remote\",\"action\":\"acknowledge\",\"revision\":1,\"pinRevision\":1}],\"left\":2}"
+  },
+  {
+   "isError": false,
+   "text": "{\"board\":\"<A>\",\"name\":\"The \\u003csession\\u003e \\u0026 co\",\"pins\":[{\"id\":\"p9\",\"kind\":\"status\",\"summary\":\"Back on the old board\",\"revision\":1},{\"id\":\"p10\",\"kind\":\"decision\",\"summary\":\"Keep the old format?\",\"revision\":2,\"badge\":\"default\",\"draft\":true},{\"id\":\"p13\",\"kind\":\"question\",\"summary\":\"Which checks run?\",\"revision\":1,\"draft\":true},{\"id\":\"p15\",\"kind\":\"decision\",\"summary\":\"Reworded\",\"revision\":2,\"queued\":true},{\"id\":\"p17\",\"kind\":\"approval\",\"summary\":\"A second change\",\"revision\":1,\"queued\":true}],\"queued\":2,\"files\":[{\"pin\":\"p5\",\"revision\":1,\"path\":\"<state>/answers/<A>/p5-r1.txt\",\"size\":3266}]}"
+  },
+  {
+   "status": 200,
+   "body": "{\"id\":\"<A>\",\"owner\":\"d\",\"name\":\"The \\u003csession\\u003e \\u0026 co\",\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"flushedAt\":\"<time>\",\"lastPin\":17,\"pins\":[{\"id\":\"p9\",\"kind\":\"status\",\"summary\":\"Back on the old board\",\"from\":{\"agent\":\"d\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1},{\"id\":\"p10\",\"kind\":\"decision\",\"summary\":\"Keep the old format?\",\"detail\":\"A line.\\n\\nAnother with a tab\\tand \\u2029 and \\u0001.\",\"links\":[{\"kind\":\"url\",\"target\":\"http://example.org/x\",\"label\":\"Notes\"},{\"kind\":\"file\",\"target\":\"board/README.md:3\"}],\"options\":[{\"id\":\"keep\",\"label\":\"Keep it\"},{\"id\":\"drop\",\"label\":\"Drop it\"},{\"id\":\"both\",\"label\":\"Both\"}],\"badge\":\"default\",\"from\":{\"agent\":\"d\",\"name\":\"Second session\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":2,\"previous\":{\"revision\":1,\"summary\":\"Keep the \\\"old\\\" \\u003cformat\\u003e \\u0026 path C:\\\\state?\",\"detail\":\"A line.\\n\\nAnother with a tab\\tand \\u2029 and \\u0001.\",\"links\":[{\"kind\":\"url\",\"target\":\"http://example.org/x\",\"label\":\"Notes\"},{\"kind\":\"file\",\"target\":\"board/README.md:3\"}],\"options\":[{\"id\":\"keep\",\"label\":\"Keep\",\"description\":\"No migration\"},{\"id\":\"drop\",\"label\":\"Drop\"}],\"badge\":\"default\"},\"draft\":{\"revision\":1,\"choice\":\"keep\",\"text\":\"Thinking \\u003chard\\u003e \\u0026 long\"}},{\"id\":\"p13\",\"kind\":\"question\",\"summary\":\"Which checks run?\",\"options\":[{\"id\":\"unit\",\"label\":\"Unit tests\",\"description\":\"Fast\"},{\"id\":\"lint\",\"label\":\"Lint\"},{\"id\":\"e2e\",\"label\":\"End to end\"}],\"multiple\":true,\"maxChoices\":3,\"source\":{\"agent\":\"w2\",\"name\":\"Worker two\",\"transcript\":\"w2.jsonl\"},\"from\":{\"agent\":\"d\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1,\"unseen\":true,\"draft\":{\"revision\":1,\"choices\":[\"unit\",\"e2e\"]}},{\"id\":\"p15\",\"kind\":\"decision\",\"summary\":\"Reworded\",\"from\":{\"agent\":\"d\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":2,\"previous\":{\"revision\":1,\"summary\":\"Reword me\"},\"answer\":{\"revision\":2,\"action\":\"answer\",\"text\":\"Fine \\u0026 good\",\"at\":\"<time>\"}},{\"id\":\"p17\",\"kind\":\"approval\",\"summary\":\"A second change\",\"attachments\":[{\"name\":\"shot\",\"type\":\"image\",\"size\":108}],\"from\":{\"agent\":\"d\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1,\"answer\":{\"revision\":1,\"action\":\"approve\",\"at\":\"<time>\"}}],\"dismissed\":[{\"id\":\"p3\",\"kind\":\"status\",\"summary\":\"Workers: 4/5 green\",\"from\":{\"agent\":\"a\",\"name\":\"Orchestrator\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":2},{\"id\":\"p16\",\"kind\":\"status\",\"summary\":\"Dismissed later\",\"from\":{\"agent\":\"d\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1}]}\n"
+  },
+  {
+   "status": 200,
+   "body": "{\"id\":\"<C>\",\"owner\":\"a\",\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"lastPin\":1,\"pins\":[{\"id\":\"p1\",\"kind\":\"status\",\"summary\":\"A new board\",\"from\":{\"agent\":\"a\"},\"createdAt\":\"<time>\",\"updatedAt\":\"<time>\",\"revision\":1}]}\n"
+  },
+  {
+   "status": 404,
+   "body": "{\"error\":\"no board <B>\"}\n"
+  },
+  {
+   "status": 200,
+   "body": "{\"boards\":[{\"id\":\"<C>\",\"owner\":\"a\",\"pins\":1,\"queued\":0,\"unseen\":0,\"updatedAt\":\"<time>\"},{\"id\":\"<A>\",\"owner\":\"d\",\"name\":\"The \\u003csession\\u003e \\u0026 co\",\"pins\":5,\"queued\":2,\"unseen\":1,\"updatedAt\":\"<time>\",\"answeredAt\":\"<time>\"}]}\n"
+  }
+ ]
+}

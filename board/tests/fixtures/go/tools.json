@@ -1,0 +1,904 @@
+[
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": false
+  },
+  "description": "Pin a question the user has to decide, with an answer box right on the board. Use it for any choice that blocks or steers your work: which approach to take, whether to go ahead, whether to do more you would offer in chat, what a thing should be called.\n\nPhrase the summary as the question itself. Options are shortcuts (at most 6): the user may pick one, type an answer, or both, so a typed answer must be able to settle the question too. Set multiple when several options can hold at once (which checks to run, which platforms to cover): the user then ticks any number of them, at most maxChoices when you give it. Without multiple one click is the whole answer. Put the tradeoffs in detail, a short paragraph per option, and what you'd pick and why.\n\nbadge marks the pin without moving it: blocker when your work waits on the answer, default when you go on with a default you state in detail unless the user overrides it, later when you need it before a point you name (in summary or detail).\n\nThe answer reaches you in the answers message or with board_take, as the option ID with the option label and any text; with multiple, as choices with their labels. Don't ask the same thing in chat as well.\n\nExample:\n{\"summary\": \"Store boards as one JSON file each, or in one SQLite database?\", \"options\": [{\"id\": \"files\", \"label\": \"One file per board\", \"description\": \"Atomic writes, readable by hand\"}, {\"id\": \"sqlite\", \"label\": \"SQLite\"}], \"detail\": \"One file per board needs no dependency. SQLite gives transactions across boards, which nothing needs yet.\", \"links\": [{\"kind\": \"issue\", \"target\": \"bd-12\"}]}",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "badge": {
+     "description": "blocker: your work waits on the answer. default: you go on with the default stated in detail unless the user answers. later: needed before a point you name. Leave out when none fits.",
+     "enum": [
+      "blocker",
+      "default",
+      "later"
+     ],
+     "type": "string"
+    },
+    "detail": {
+     "description": "Markdown, shown folded under the summary: context, tradeoffs, what you tried. Raw text, not JSON-escaped: write real line breaks and plain quotes, since a \\n or \\\" shows as typed.",
+     "maxLength": 4000,
+     "type": "string"
+    },
+    "links": {
+     "description": "Point at your output, artifacts and files. A press opens a url on every host; a commit on GitHub and the agent of a message or transcript open where the host can; the rest is shown or copied.",
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "kind": {
+        "enum": [
+         "issue",
+         "commit",
+         "file",
+         "message",
+         "transcript",
+         "url"
+        ],
+        "type": "string"
+       },
+       "label": {
+        "description": "",
+        "maxLength": 80,
+        "type": "string"
+       },
+       "target": {
+        "description": "issue: an issue ID of your tracker, or the http(s) URL of the issue; commit: owner/repo@sha; file: path or path:line; message: a message ID of this session; transcript: a file path or session ID; url: an http(s) URL.",
+        "maxLength": 500,
+        "type": "string"
+       }
+      },
+      "required": [
+       "kind",
+       "target"
+      ],
+      "type": "object"
+     },
+     "maxItems": 10,
+     "type": "array"
+    },
+    "maxChoices": {
+     "description": "With multiple: at most this many options, from 2 up to the number of options; left out for no limit.",
+     "maximum": 6,
+     "minimum": 2,
+     "type": "integer"
+    },
+    "multiple": {
+     "description": "Let the user pick several options; the answer then has choices in place of choice. Needs at least 2 options.",
+     "type": "boolean"
+    },
+    "name": {
+     "description": "Who pins, shown on the pin.",
+     "maxLength": 60,
+     "type": "string"
+    },
+    "options": {
+     "description": "Shortcut answers; a typed answer is always taken too.",
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "description": {
+        "description": "",
+        "maxLength": 160,
+        "type": "string"
+       },
+       "id": {
+        "description": "Short stable ID, returned as the choice.",
+        "maxLength": 20,
+        "type": "string"
+       },
+       "label": {
+        "description": "",
+        "maxLength": 60,
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "label"
+      ],
+      "type": "object"
+     },
+     "maxItems": 6,
+     "type": "array"
+    },
+    "summary": {
+     "description": "What the pin is about: plain text, one line, fits on a card.",
+     "maxLength": 160,
+     "type": "string"
+    }
+   },
+   "required": [
+    "summary"
+   ],
+   "type": "object"
+  },
+  "name": "pin_decision"
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": false
+  },
+  "description": "Report something you did that can't be quietly fixed and that the user must know about now. Pin it as soon as you notice, before you go on. Examples:\n- a secret or private detail let out: a token in a log or a URL, a private detail in a commit, a post or an issue\n- data lost beyond repair: an rm, a force push, a dropped table, a file overwritten without a copy\n- an outward action taken by mistake: a post, a mail, a push to the wrong place\n\nSay what happened and where in the summary; in detail, what is exposed or lost, who can see it, and what you did about it already. Never repeat a secret: name it (GH_TOKEN, the home address) and show at most a prefix.\n\nThe pin stays until the user acknowledges it. pin_remove and pin_update refuse critical pins; pin a new one to add what you found out later.\n\nExample:\n{\"summary\": \"Force-pushed a stale branch over main of pinboard, 3 commits gone from the remote.\", \"detail\": \"I pushed with --force from an old worktree. The lost commits are still in the reflog of the main checkout; I pushed nothing since.\", \"links\": [{\"kind\": \"commit\", \"target\": \"example/pinboard@9928733\", \"label\": \"Last lost commit\"}]}",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "detail": {
+     "description": "Markdown, shown folded under the summary: context, tradeoffs, what you tried. Raw text, not JSON-escaped: write real line breaks and plain quotes, since a \\n or \\\" shows as typed.",
+     "maxLength": 4000,
+     "type": "string"
+    },
+    "links": {
+     "description": "Point at your output, artifacts and files. A press opens a url on every host; a commit on GitHub and the agent of a message or transcript open where the host can; the rest is shown or copied.",
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "kind": {
+        "enum": [
+         "issue",
+         "commit",
+         "file",
+         "message",
+         "transcript",
+         "url"
+        ],
+        "type": "string"
+       },
+       "label": {
+        "description": "",
+        "maxLength": 80,
+        "type": "string"
+       },
+       "target": {
+        "description": "issue: an issue ID of your tracker, or the http(s) URL of the issue; commit: owner/repo@sha; file: path or path:line; message: a message ID of this session; transcript: a file path or session ID; url: an http(s) URL.",
+        "maxLength": 500,
+        "type": "string"
+       }
+      },
+      "required": [
+       "kind",
+       "target"
+      ],
+      "type": "object"
+     },
+     "maxItems": 10,
+     "type": "array"
+    },
+    "name": {
+     "description": "Who pins, shown on the pin.",
+     "maxLength": 60,
+     "type": "string"
+    },
+    "summary": {
+     "description": "What the pin is about: plain text, one line, fits on a card.",
+     "maxLength": 160,
+     "type": "string"
+    }
+   },
+   "required": [
+    "summary"
+   ],
+   "type": "object"
+  },
+  "name": "pin_critical"
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": false
+  },
+  "description": "Pin a status the user should see at a glance: a test run, the state of workers, a long job. Keep one status pin per subject and overwrite it in place with pin_update as things move; an update of a status pin isn't highlighted, overwriting is what it is for. A finished status may stay on the board: it shows status pins in a section of their own, newest update first, and older ones scroll out of view. Remove one that turned out wrong. The user may dismiss it: that takes it off the board and sends you nothing, and your next pin_update of it pins it again as a fresh status.\n\nA status pin asks nothing. When you need something from the user, use another kind.\n\nExample:\n{\"summary\": \"Workers: core 3/5 tests green, plugin building, bridge waiting on both.\", \"name\": \"Orchestrator\"}",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "detail": {
+     "description": "Markdown, shown folded under the summary: context, tradeoffs, what you tried. Raw text, not JSON-escaped: write real line breaks and plain quotes, since a \\n or \\\" shows as typed.",
+     "maxLength": 4000,
+     "type": "string"
+    },
+    "links": {
+     "description": "Point at your output, artifacts and files. A press opens a url on every host; a commit on GitHub and the agent of a message or transcript open where the host can; the rest is shown or copied.",
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "kind": {
+        "enum": [
+         "issue",
+         "commit",
+         "file",
+         "message",
+         "transcript",
+         "url"
+        ],
+        "type": "string"
+       },
+       "label": {
+        "description": "",
+        "maxLength": 80,
+        "type": "string"
+       },
+       "target": {
+        "description": "issue: an issue ID of your tracker, or the http(s) URL of the issue; commit: owner/repo@sha; file: path or path:line; message: a message ID of this session; transcript: a file path or session ID; url: an http(s) URL.",
+        "maxLength": 500,
+        "type": "string"
+       }
+      },
+      "required": [
+       "kind",
+       "target"
+      ],
+      "type": "object"
+     },
+     "maxItems": 10,
+     "type": "array"
+    },
+    "name": {
+     "description": "Who pins, shown on the pin.",
+     "maxLength": 60,
+     "type": "string"
+    },
+    "summary": {
+     "description": "What the pin is about: plain text, one line, fits on a card.",
+     "maxLength": 160,
+     "type": "string"
+    }
+   },
+   "required": [
+    "summary"
+   ],
+   "type": "object"
+  },
+  "name": "pin_status"
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": false
+  },
+  "description": "Pin an exact change that waits on a go from the user, with what it changes attached: a config change, a migration, a push, a deletion. The user approves or rejects it, each with optional text, sends a comment alone, or asks for a rephrase. A comment alone is neither approve nor reject: work out from it what the user wants.\n\nAttachments (at most 5): diff or text with content (at most 32,000 characters each), or image with the absolute path of a PNG, JPEG, WebP or GIF of at most 5 MB, which the core reads when you pin and keeps with the board. Attach the diff itself.\n\nOne pin per topical change: unrelated changes get a pin each, so the user can approve one and reject another. One change stays in one pin however many hunks or files it spans.\n\nDo the change only after an approve arrives (in the answers message or with board_take).\n\nExample, one change over two files:\n{\"summary\": \"Raise the upload limit from 10 MB to 50 MB, in the server config and the nginx proxy.\", \"attachments\": [{\"name\": \"config/server.yaml\", \"type\": \"diff\", \"content\": \"--- a/config/server.yaml\\n+++ b/config/server.yaml\\n@@ -12,1 +12,1 @@\\n-max_upload_mb: 10\\n+max_upload_mb: 50\\n\"}, {\"name\": \"deploy/nginx.conf\", \"type\": \"diff\", \"content\": \"--- a/deploy/nginx.conf\\n+++ b/deploy/nginx.conf\\n@@ -8,1 +8,1 @@\\n-  client_max_body_size 10m;\\n+  client_max_body_size 50m;\\n\"}]}",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "attachments": {
+     "description": "What the change changes.",
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "content": {
+        "description": "For diff and text. Raw text, not JSON-escaped: write real line breaks and plain quotes, since a \\n or \\\" shows as typed.",
+        "maxLength": 32000,
+        "type": "string"
+       },
+       "name": {
+        "description": "",
+        "maxLength": 80,
+        "type": "string"
+       },
+       "path": {
+        "description": "For image: absolute path of a PNG, JPEG, WebP or GIF of at most 5 MB, read when pinned.",
+        "type": "string"
+       },
+       "type": {
+        "enum": [
+         "diff",
+         "text",
+         "image"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "name",
+       "type"
+      ],
+      "type": "object"
+     },
+     "maxItems": 5,
+     "type": "array"
+    },
+    "detail": {
+     "description": "Markdown, shown folded under the summary: context, tradeoffs, what you tried. Raw text, not JSON-escaped: write real line breaks and plain quotes, since a \\n or \\\" shows as typed.",
+     "maxLength": 4000,
+     "type": "string"
+    },
+    "links": {
+     "description": "Point at your output, artifacts and files. A press opens a url on every host; a commit on GitHub and the agent of a message or transcript open where the host can; the rest is shown or copied.",
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "kind": {
+        "enum": [
+         "issue",
+         "commit",
+         "file",
+         "message",
+         "transcript",
+         "url"
+        ],
+        "type": "string"
+       },
+       "label": {
+        "description": "",
+        "maxLength": 80,
+        "type": "string"
+       },
+       "target": {
+        "description": "issue: an issue ID of your tracker, or the http(s) URL of the issue; commit: owner/repo@sha; file: path or path:line; message: a message ID of this session; transcript: a file path or session ID; url: an http(s) URL.",
+        "maxLength": 500,
+        "type": "string"
+       }
+      },
+      "required": [
+       "kind",
+       "target"
+      ],
+      "type": "object"
+     },
+     "maxItems": 10,
+     "type": "array"
+    },
+    "name": {
+     "description": "Who pins, shown on the pin.",
+     "maxLength": 60,
+     "type": "string"
+    },
+    "summary": {
+     "description": "What the pin is about: plain text, one line, fits on a card.",
+     "maxLength": 160,
+     "type": "string"
+    }
+   },
+   "required": [
+    "summary"
+   ],
+   "type": "object"
+  },
+  "name": "pin_approval"
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": false
+  },
+  "description": "Pin something only the user can do: run a command with sudo, restart a service or an app, push to a remote you can't reach, sign in somewhere. Put the command in command (shown with a copy button). Set paste to true when you need the output back, and warning to say what to check before pasting (for example private paths).\n\nThe user answers done, with the pasted output and text, or answers with text when they can't or did something else.\n\nExample:\n{\"summary\": \"Restart PostgreSQL so the new max_connections takes effect.\", \"command\": \"sudo systemctl restart postgresql && systemctl status postgresql --no-pager\", \"paste\": true, \"warning\": \"Check the output for hostnames and paths before pasting.\"}",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "command": {
+     "description": "A command for the user to run, shown with a copy button.",
+     "maxLength": 2000,
+     "type": "string"
+    },
+    "detail": {
+     "description": "Markdown, shown folded under the summary: context, tradeoffs, what you tried. Raw text, not JSON-escaped: write real line breaks and plain quotes, since a \\n or \\\" shows as typed.",
+     "maxLength": 4000,
+     "type": "string"
+    },
+    "links": {
+     "description": "Point at your output, artifacts and files. A press opens a url on every host; a commit on GitHub and the agent of a message or transcript open where the host can; the rest is shown or copied.",
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "kind": {
+        "enum": [
+         "issue",
+         "commit",
+         "file",
+         "message",
+         "transcript",
+         "url"
+        ],
+        "type": "string"
+       },
+       "label": {
+        "description": "",
+        "maxLength": 80,
+        "type": "string"
+       },
+       "target": {
+        "description": "issue: an issue ID of your tracker, or the http(s) URL of the issue; commit: owner/repo@sha; file: path or path:line; message: a message ID of this session; transcript: a file path or session ID; url: an http(s) URL.",
+        "maxLength": 500,
+        "type": "string"
+       }
+      },
+      "required": [
+       "kind",
+       "target"
+      ],
+      "type": "object"
+     },
+     "maxItems": 10,
+     "type": "array"
+    },
+    "name": {
+     "description": "Who pins, shown on the pin.",
+     "maxLength": 60,
+     "type": "string"
+    },
+    "paste": {
+     "description": "Show a box for pasting the output back.",
+     "type": "boolean"
+    },
+    "summary": {
+     "description": "What the pin is about: plain text, one line, fits on a card.",
+     "maxLength": 160,
+     "type": "string"
+    },
+    "warning": {
+     "description": "Shown beside the paste box, for example: check the output for private data.",
+     "maxLength": 160,
+     "type": "string"
+    }
+   },
+   "required": [
+    "summary"
+   ],
+   "type": "object"
+  },
+  "name": "pin_task"
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": false
+  },
+  "description": "Relay a question a worker sent you onto your own board, as an orchestrator. source names the worker: agent ID, name and transcript. Phrase it as for pin_decision, with options (and multiple, maxChoices, badge) where they help, and add in detail what the worker needs and what you'd answer.\n\nThe answer comes to you, the board owner, like any other; route it back to the worker yourself.\n\nExample:\n{\"summary\": \"Should the board show answered pins until the flush, or hide them at once?\", \"options\": [{\"id\": \"keep\", \"label\": \"Keep them, marked as queued\"}, {\"id\": \"hide\", \"label\": \"Hide them at once\"}], \"source\": {\"agent\": \"a90f12c4-77de-4b3a-9e05-31c8d6f0b2e9\", \"name\": \"Board worker\", \"transcript\": \"a90f12c4-77de-4b3a-9e05-31c8d6f0b2e9\"}}",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "badge": {
+     "description": "blocker: your work waits on the answer. default: you go on with the default stated in detail unless the user answers. later: needed before a point you name. Leave out when none fits.",
+     "enum": [
+      "blocker",
+      "default",
+      "later"
+     ],
+     "type": "string"
+    },
+    "detail": {
+     "description": "Markdown, shown folded under the summary: context, tradeoffs, what you tried. Raw text, not JSON-escaped: write real line breaks and plain quotes, since a \\n or \\\" shows as typed.",
+     "maxLength": 4000,
+     "type": "string"
+    },
+    "links": {
+     "description": "Point at your output, artifacts and files. A press opens a url on every host; a commit on GitHub and the agent of a message or transcript open where the host can; the rest is shown or copied.",
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "kind": {
+        "enum": [
+         "issue",
+         "commit",
+         "file",
+         "message",
+         "transcript",
+         "url"
+        ],
+        "type": "string"
+       },
+       "label": {
+        "description": "",
+        "maxLength": 80,
+        "type": "string"
+       },
+       "target": {
+        "description": "issue: an issue ID of your tracker, or the http(s) URL of the issue; commit: owner/repo@sha; file: path or path:line; message: a message ID of this session; transcript: a file path or session ID; url: an http(s) URL.",
+        "maxLength": 500,
+        "type": "string"
+       }
+      },
+      "required": [
+       "kind",
+       "target"
+      ],
+      "type": "object"
+     },
+     "maxItems": 10,
+     "type": "array"
+    },
+    "maxChoices": {
+     "description": "With multiple: at most this many options, from 2 up to the number of options; left out for no limit.",
+     "maximum": 6,
+     "minimum": 2,
+     "type": "integer"
+    },
+    "multiple": {
+     "description": "Let the user pick several options; the answer then has choices in place of choice. Needs at least 2 options.",
+     "type": "boolean"
+    },
+    "name": {
+     "description": "Who pins, shown on the pin.",
+     "maxLength": 60,
+     "type": "string"
+    },
+    "options": {
+     "description": "Shortcut answers; a typed answer is always taken too.",
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "description": {
+        "description": "",
+        "maxLength": 160,
+        "type": "string"
+       },
+       "id": {
+        "description": "Short stable ID, returned as the choice.",
+        "maxLength": 20,
+        "type": "string"
+       },
+       "label": {
+        "description": "",
+        "maxLength": 60,
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "label"
+      ],
+      "type": "object"
+     },
+     "maxItems": 6,
+     "type": "array"
+    },
+    "source": {
+     "additionalProperties": false,
+     "properties": {
+      "agent": {
+       "description": "Agent ID of the worker that asked.",
+       "maxLength": 200,
+       "type": "string"
+      },
+      "name": {
+       "description": "",
+       "maxLength": 60,
+       "type": "string"
+      },
+      "transcript": {
+       "description": "Transcript of the worker: a file path or session ID.",
+       "maxLength": 500,
+       "type": "string"
+      }
+     },
+     "required": [
+      "agent"
+     ],
+     "type": "object"
+    },
+    "summary": {
+     "description": "What the pin is about: plain text, one line, fits on a card.",
+     "maxLength": 160,
+     "type": "string"
+    }
+   },
+   "required": [
+    "summary",
+    "source"
+   ],
+   "type": "object"
+  },
+  "name": "pin_question"
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": false
+  },
+  "description": "Change a pin of your board in place: give pin and the fields to change. Each given field replaces the old one whole (links, options and attachments too); fields you leave out stay. The fields are those of the kind of the pin. maxChoices: null takes the limit on the choices off, and so does multiple: false; an update that leaves fewer options than the limit gives a lower maxChoices or null with them.\n\nThe pin keeps the same ID and place, the revision goes up, and the wording before is kept for the user to compare. Every update of a pin other than a status is highlighted until the user has seen it. Use it to answer a rephrase request with clearer wording, to correct a pin, and to overwrite a status. A status the user dismissed comes back on the board, and the answer says so in repinned.\n\nstale: true in the answer means the user had typed or queued an answer against the earlier wording; it is kept and marked, and the answer will say which revision it was written against.\n\nCritical pins can't be updated.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "attachments": {
+     "description": "What the change changes.",
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "content": {
+        "description": "For diff and text. Raw text, not JSON-escaped: write real line breaks and plain quotes, since a \\n or \\\" shows as typed.",
+        "maxLength": 32000,
+        "type": "string"
+       },
+       "name": {
+        "description": "",
+        "maxLength": 80,
+        "type": "string"
+       },
+       "path": {
+        "description": "For image: absolute path of a PNG, JPEG, WebP or GIF of at most 5 MB, read when pinned.",
+        "type": "string"
+       },
+       "type": {
+        "enum": [
+         "diff",
+         "text",
+         "image"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "name",
+       "type"
+      ],
+      "type": "object"
+     },
+     "maxItems": 5,
+     "type": "array"
+    },
+    "badge": {
+     "description": "As for the pin tools; an empty string takes the badge off.",
+     "enum": [
+      "",
+      "blocker",
+      "default",
+      "later"
+     ],
+     "type": "string"
+    },
+    "command": {
+     "description": "A command for the user to run, shown with a copy button.",
+     "maxLength": 2000,
+     "type": "string"
+    },
+    "detail": {
+     "description": "Markdown, shown folded under the summary: context, tradeoffs, what you tried. Raw text, not JSON-escaped: write real line breaks and plain quotes, since a \\n or \\\" shows as typed.",
+     "maxLength": 4000,
+     "type": "string"
+    },
+    "links": {
+     "description": "Point at your output, artifacts and files. A press opens a url on every host; a commit on GitHub and the agent of a message or transcript open where the host can; the rest is shown or copied.",
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "kind": {
+        "enum": [
+         "issue",
+         "commit",
+         "file",
+         "message",
+         "transcript",
+         "url"
+        ],
+        "type": "string"
+       },
+       "label": {
+        "description": "",
+        "maxLength": 80,
+        "type": "string"
+       },
+       "target": {
+        "description": "issue: an issue ID of your tracker, or the http(s) URL of the issue; commit: owner/repo@sha; file: path or path:line; message: a message ID of this session; transcript: a file path or session ID; url: an http(s) URL.",
+        "maxLength": 500,
+        "type": "string"
+       }
+      },
+      "required": [
+       "kind",
+       "target"
+      ],
+      "type": "object"
+     },
+     "maxItems": 10,
+     "type": "array"
+    },
+    "maxChoices": {
+     "description": "As for the pin tools; null takes the limit off, and so does multiple: false. Left out, the limit stays: an update that leaves fewer options than the limit gives a lower one or null.",
+     "maximum": 6,
+     "minimum": 2,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "multiple": {
+     "description": "Let the user pick several options; the answer then has choices in place of choice. Needs at least 2 options.",
+     "type": "boolean"
+    },
+    "options": {
+     "description": "Shortcut answers; a typed answer is always taken too.",
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "description": {
+        "description": "",
+        "maxLength": 160,
+        "type": "string"
+       },
+       "id": {
+        "description": "Short stable ID, returned as the choice.",
+        "maxLength": 20,
+        "type": "string"
+       },
+       "label": {
+        "description": "",
+        "maxLength": 60,
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "label"
+      ],
+      "type": "object"
+     },
+     "maxItems": 6,
+     "type": "array"
+    },
+    "paste": {
+     "description": "Show a box for pasting the output back.",
+     "type": "boolean"
+    },
+    "pin": {
+     "description": "The pin ID.",
+     "type": "string"
+    },
+    "source": {
+     "additionalProperties": false,
+     "properties": {
+      "agent": {
+       "description": "Agent ID of the worker that asked.",
+       "maxLength": 200,
+       "type": "string"
+      },
+      "name": {
+       "description": "",
+       "maxLength": 60,
+       "type": "string"
+      },
+      "transcript": {
+       "description": "Transcript of the worker: a file path or session ID.",
+       "maxLength": 500,
+       "type": "string"
+      }
+     },
+     "required": [
+      "agent"
+     ],
+     "type": "object"
+    },
+    "summary": {
+     "description": "What the pin is about: plain text, one line, fits on a card.",
+     "maxLength": 160,
+     "type": "string"
+    },
+    "warning": {
+     "description": "Shown beside the paste box, for example: check the output for private data.",
+     "maxLength": 160,
+     "type": "string"
+    }
+   },
+   "required": [
+    "pin"
+   ],
+   "type": "object"
+  },
+  "name": "pin_update"
+ },
+ {
+  "annotations": {
+   "destructiveHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": false
+  },
+  "description": "Retract pins from your board: those that went stale, got answered some other way, or that other answers made moot. Give their IDs in pins and optionally a reason (kept for the log of the core, shown to nobody).\n\nA pin with a queued answer can be removed too: the answer comes back in answers, so nothing the user wrote is lost; act on it. Drafts on a removed pin are dropped. IDs not on the board come back in missing.\n\nCritical pins can't be removed: a critical pin among the pins refuses the whole call. Only the user removes a critical pin, by acknowledging it.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "pins": {
+     "description": "Pin IDs.",
+     "items": {
+      "type": "string"
+     },
+     "minItems": 1,
+     "type": "array"
+    },
+    "reason": {
+     "description": "Why, for the log of the core; shown to nobody.",
+     "maxLength": 160,
+     "type": "string"
+    }
+   },
+   "required": [
+    "pins"
+   ],
+   "type": "object"
+  },
+  "name": "pin_remove"
+ },
+ {
+  "annotations": {
+   "openWorldHint": false,
+   "readOnlyHint": true
+  },
+  "description": "Read your board without changing anything: board, name, every pin (id, kind, summary, revision, and queued, draft or rephrase where they apply) and queued, the number of answers waiting. files lists the files of large answers that are still on disk (pin, revision, path, size); delete them whenever you like. The user may answer pins at any time; queued: true shows which ones have an answer. Take the answers with board_take.\n\nCall it before asking the user again about anything on the board, and when you resume work. Without a board, board is null.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {},
+   "type": "object"
+  },
+  "name": "board_read"
+ },
+ {
+  "annotations": {
+   "destructiveHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": false
+  },
+  "description": "Take queued answers off your board. Without arguments it takes every answer; pins takes those of the listed pins, count at most that many, in board order (both together: at most count of the listed pins). Each answer comes once, in answers: pin, kind, summary, action, revision (of the answer), pinRevision, and choice with the option label (choices with labels for a pin with multiple), text, output and source where they apply. left counts the answers still queued; missing lists given pins without a queued answer.\n\nA large answer (text and output over 2,000 characters together) comes as file, size and head in place of text and output: the path of a plain text file on the host of the core, with sections \"Text:\" and \"Output:\", its size in bytes, and its first lines. Read or grep the file as you need it. With inline: true large answers come in full, for an agent that can't read files of that host. The answers message saves large answers to files the same way and gives each as a line with its path and size in place of the quoted text and output; its Option lines and the revision note follow as for any answer. You may delete answer files with rm whenever you no longer need them.\n\nWhat you take is gone from the queue for good: act on each answer. Pins answered with answer, approve, reject, done, acknowledge or dismiss leave the board. A dismiss is the user taking the ask off the board unanswered, with whatever text they typed: the pin is gone, so don't wait for an answer to it. A rephrase stays, with rephrase set, until you update the pin with pin_update. revision below pinRevision means the user answered an earlier wording.\n\nWhen the user types \"go pinboard\" in the chat, call it without arguments.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "count": {
+     "description": "Take at most this many, in board order; 0 or left out for no limit.",
+     "minimum": 0,
+     "type": "integer"
+    },
+    "inline": {
+     "description": "Hand large answers over in full instead of saving them to a file, for an agent that can't read files of the host the core runs on.",
+     "type": "boolean"
+    },
+    "pins": {
+     "description": "Pin IDs whose answers to take; leave out for every answer.",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "type": "object"
+  },
+  "name": "board_take"
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": false
+  },
+  "description": "Take over a board. With board (an ID): the board of another session moves to you whole, with every pin, draft and queued answer; use it first when your session takes over from another one. The previous owner comes back in from. You can't claim a board while yours still has pins; an empty board of yours is deleted.\n\nWithout board: creates your board. The host names a board after the session that owns it.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "board": {
+     "description": "The board ID to take over; leave out to create your own.",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "name": "board_claim"
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": false
+  },
+  "description": "Hand your board to another agent, given the agent ID: every pin, draft and queued answer goes along, and you own no board afterwards (your next pin starts a new one). The receiving agent must not own a board with pins; an empty board it owns is deleted.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "agent": {
+     "description": "Agent ID to hand the board to.",
+     "maxLength": 200,
+     "type": "string"
+    }
+   },
+   "required": [
+    "agent"
+   ],
+   "type": "object"
+  },
+  "name": "board_transfer"
+ }
+]

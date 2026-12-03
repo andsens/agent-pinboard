@@ -1,0 +1,256 @@
+{
+  "id": "b-jgb8yu",
+  "owner": "d",
+  "name": "The \u003csession\u003e \u0026 co",
+  "createdAt": "2026-12-03T08:39:15Z",
+  "updatedAt": "2026-12-03T08:39:15Z",
+  "flushedAt": "2026-12-03T08:39:15Z",
+  "lastPin": 17,
+  "pins": [
+    {
+      "id": "p9",
+      "kind": "status",
+      "summary": "Back on the old board",
+      "from": {
+        "agent": "d"
+      },
+      "createdAt": "2026-12-03T08:39:15Z",
+      "updatedAt": "2026-12-03T08:39:15Z",
+      "revision": 1
+    },
+    {
+      "id": "p10",
+      "kind": "decision",
+      "summary": "Keep the old format?",
+      "detail": "A line.\n\nAnother with a tab\tand \u2029 and \u0001.",
+      "links": [
+        {
+          "kind": "url",
+          "target": "http://example.org/x",
+          "label": "Notes"
+        },
+        {
+          "kind": "file",
+          "target": "board/README.md:3"
+        }
+      ],
+      "options": [
+        {
+          "id": "keep",
+          "label": "Keep it"
+        },
+        {
+          "id": "drop",
+          "label": "Drop it"
+        },
+        {
+          "id": "both",
+          "label": "Both"
+        }
+      ],
+      "badge": "default",
+      "from": {
+        "agent": "d",
+        "name": "Second session"
+      },
+      "createdAt": "2026-12-03T08:39:15Z",
+      "updatedAt": "2026-12-03T08:39:15Z",
+      "revision": 2,
+      "previous": {
+        "revision": 1,
+        "summary": "Keep the \"old\" \u003cformat\u003e \u0026 path C:\\state?",
+        "detail": "A line.\n\nAnother with a tab\tand \u2029 and \u0001.",
+        "links": [
+          {
+            "kind": "url",
+            "target": "http://example.org/x",
+            "label": "Notes"
+          },
+          {
+            "kind": "file",
+            "target": "board/README.md:3"
+          }
+        ],
+        "options": [
+          {
+            "id": "keep",
+            "label": "Keep",
+            "description": "No migration"
+          },
+          {
+            "id": "drop",
+            "label": "Drop"
+          }
+        ],
+        "badge": "default"
+      },
+      "draft": {
+        "revision": 1,
+        "choice": "keep",
+        "text": "Thinking \u003chard\u003e \u0026 long"
+      }
+    },
+    {
+      "id": "p13",
+      "kind": "question",
+      "summary": "Which checks run?",
+      "options": [
+        {
+          "id": "unit",
+          "label": "Unit tests",
+          "description": "Fast"
+        },
+        {
+          "id": "lint",
+          "label": "Lint"
+        },
+        {
+          "id": "e2e",
+          "label": "End to end"
+        }
+      ],
+      "multiple": true,
+      "maxChoices": 3,
+      "source": {
+        "agent": "w2",
+        "name": "Worker two",
+        "transcript": "w2.jsonl"
+      },
+      "from": {
+        "agent": "d"
+      },
+      "createdAt": "2026-12-03T08:39:15Z",
+      "updatedAt": "2026-12-03T08:39:15Z",
+      "revision": 1,
+      "unseen": true,
+      "draft": {
+        "revision": 1,
+        "choices": [
+          "unit",
+          "e2e"
+        ]
+      }
+    },
+    {
+      "id": "p15",
+      "kind": "decision",
+      "summary": "Reworded",
+      "from": {
+        "agent": "d"
+      },
+      "createdAt": "2026-12-03T08:39:15Z",
+      "updatedAt": "2026-12-03T08:39:15Z",
+      "revision": 2,
+      "previous": {
+        "revision": 1,
+        "summary": "Reword me"
+      },
+      "answer": {
+        "revision": 2,
+        "action": "answer",
+        "text": "Fine \u0026 good",
+        "at": "2026-12-03T08:39:15Z"
+      }
+    },
+    {
+      "id": "p17",
+      "kind": "approval",
+      "summary": "A second change",
+      "attachments": [
+        {
+          "name": "shot",
+          "type": "image",
+          "size": 108
+        }
+      ],
+      "from": {
+        "agent": "d"
+      },
+      "createdAt": "2026-12-03T08:39:15Z",
+      "updatedAt": "2026-12-03T08:39:15Z",
+      "revision": 1,
+      "answer": {
+        "revision": 1,
+        "action": "approve",
+        "at": "2026-12-03T08:39:15Z"
+      }
+    }
+  ],
+  "dismissed": [
+    {
+      "id": "p3",
+      "kind": "status",
+      "summary": "Workers: 4/5 green",
+      "from": {
+        "agent": "a",
+        "name": "Orchestrator"
+      },
+      "createdAt": "2026-12-03T08:39:15Z",
+      "updatedAt": "2026-12-03T08:39:15Z",
+      "revision": 2
+    },
+    {
+      "id": "p16",
+      "kind": "status",
+      "summary": "Dismissed later",
+      "from": {
+        "agent": "d"
+      },
+      "createdAt": "2026-12-03T08:39:15Z",
+      "updatedAt": "2026-12-03T08:39:15Z",
+      "revision": 1
+    }
+  ],
+  "flushed": [
+    {
+      "id": "p11",
+      "kind": "approval",
+      "summary": "Delete the old core",
+      "attachments": [
+        {
+          "name": "shot",
+          "type": "image",
+          "size": 108
+        },
+        {
+          "name": "main.go",
+          "type": "diff",
+          "content": "--- a/main.go\n+++ /dev/null\n"
+        }
+      ],
+      "from": {
+        "agent": "d"
+      },
+      "createdAt": "2026-12-03T08:39:15Z",
+      "updatedAt": "2026-12-03T08:39:15Z",
+      "revision": 1,
+      "answer": {
+        "revision": 1,
+        "action": "reject",
+        "text": "Not yet.",
+        "at": "2026-12-03T08:39:15Z"
+      }
+    },
+    {
+      "id": "p12",
+      "kind": "task",
+      "summary": "Restart the host",
+      "command": "systemctl restart host",
+      "paste": true,
+      "warning": "Check for hostnames.",
+      "from": {
+        "agent": "d"
+      },
+      "createdAt": "2026-12-03T08:39:15Z",
+      "updatedAt": "2026-12-03T08:39:15Z",
+      "revision": 1,
+      "answer": {
+        "revision": 1,
+        "action": "done",
+        "text": "Done.",
+        "output": "ok\n2 restarted\n",
+        "at": "2026-12-03T08:39:15Z"
+      }
+    }
+  ]
+}

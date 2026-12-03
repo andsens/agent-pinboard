@@ -29,6 +29,18 @@ One core serves a state directory at a time. A bare `./pinboard serve` takes the
 plugin uses: the cores of the plugins keep theirs in `paseo/` and `claude-code/` inside it.
 `./pinboard stop --state <dir>` ends a core.
 
+## Board library
+
+TypeScript in `board/` (details in [board/README.md](../board/README.md)): the pin model, the rules, the store and
+the tools of the core as a library without HTTP, for the plugins to keep the boards themselves. Nothing uses it
+yet.
+
+```sh
+cd board
+npm ci
+npm run typecheck && npm test
+```
+
 ## Paseo bridge
 
 TypeScript in `paseo/` (details, and the dev plugin, in [paseo/README.md](../paseo/README.md)):
@@ -76,7 +88,8 @@ that file with the path of a paseo CLI in a copy of the package.
 
 `.github/workflows/ci.yml` runs on every push to main and every pull request into main:
 
-- on Linux, in the dev shell of the flake: `nix flake check`, `go vet ./...`, `go test -race ./...`, the Paseo
+- on Linux, in the dev shell of the flake: `nix flake check`, `go vet ./...`, `go test -race ./...`, the board
+  library commands above, the Paseo
   commands above with `PINBOARD_BIN` naming a fresh core, so `tests/real-core.test.ts` runs too, and
   `claude plugin validate` and `claude plugin test` on `claude-code` with the newest Claude Code from npm.
 - on Windows and macOS: `go test ./...`. `.gitattributes` makes every checkout LF, since a Go test compares a file

@@ -1,0 +1,1383 @@
+[
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_decision",
+  "as": "A",
+  "args": {
+   "summary": "Store \"boards\" as C:\\files \u2014 or SQLite?",
+   "name": "Orchestrator",
+   "detail": "Tradeoffs: <files> & \"sqlite\" > none\ttab\u2028sep\u0007bell \u00e9 \ud83d\ude00\nSecond line.",
+   "badge": "blocker",
+   "options": [
+    {
+     "id": "files",
+     "label": "One file per board",
+     "description": "Atomic writes"
+    },
+    {
+     "id": "sqlite",
+     "label": "SQLite"
+    }
+   ],
+   "links": [
+    {
+     "kind": "issue",
+     "target": "bd-12",
+     "label": "Persist"
+    },
+    {
+     "kind": "commit",
+     "target": "example/pinboard@9928733"
+    },
+    {
+     "kind": "file",
+     "target": "main.go:12"
+    },
+    {
+     "kind": "message",
+     "target": "m-1"
+    },
+    {
+     "kind": "transcript",
+     "target": "t-1"
+    },
+    {
+     "kind": "url",
+     "target": "https://example.org/a?b=1&c=<2>"
+    }
+   ]
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_critical",
+  "args": {
+   "summary": "Token in the log",
+   "detail": "GH_TOKEN, a prefix only."
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_status",
+  "args": {
+   "summary": "Workers: 3/5 green",
+   "name": "Orchestrator"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_approval",
+  "args": {
+   "summary": "Raise the upload limit",
+   "attachments": [
+    {
+     "name": "config/server.yaml",
+     "type": "diff",
+     "content": "--- a\n+++ b\n-max: 10\n+max: 50\n"
+    },
+    {
+     "name": "note",
+     "type": "text",
+     "content": "Plain <text> & more"
+    },
+    {
+     "name": "shot",
+     "type": "image",
+     "path": "$IMG"
+    }
+   ]
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_task",
+  "args": {
+   "summary": "Run\u00a0the tests\u200b now",
+   "command": "go test ./... && echo \"done\"",
+   "paste": true,
+   "warning": "Check the output for private data."
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_question",
+  "args": {
+   "summary": "Which checks?",
+   "multiple": true,
+   "maxChoices": 2,
+   "options": [
+    {
+     "id": "unit",
+     "label": "Unit tests",
+     "description": "Fast"
+    },
+    {
+     "id": "lint",
+     "label": "Lint"
+    },
+    {
+     "id": "e2e",
+     "label": "End to end"
+    }
+   ],
+   "badge": "later",
+   "source": {
+    "agent": "w1",
+    "name": "Worker",
+    "transcript": "w1.jsonl"
+   }
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_status",
+  "args": {
+   "summary": "Build running"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_decision",
+  "args": {
+   "summary": "Typed answers only?"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_status",
+  "args": {
+   "summary": {
+    "$repeat": [
+     "x",
+     161
+    ]
+   }
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_status",
+  "args": {
+   "summary": "two\nlines"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_status",
+  "args": {
+   "summary": "  "
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_critical",
+  "args": {
+   "summary": "x",
+   "options": []
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_question",
+  "args": {
+   "summary": "x"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_decision",
+  "args": {
+   "summary": "x",
+   "multiple": true,
+   "maxChoices": 4,
+   "options": [
+    {
+     "id": "unit",
+     "label": "Unit tests",
+     "description": "Fast"
+    },
+    {
+     "id": "lint",
+     "label": "Lint"
+    },
+    {
+     "id": "e2e",
+     "label": "End to end"
+    }
+   ]
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_decision",
+  "args": {
+   "summary": "x",
+   "maxChoices": 0
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_decision",
+  "args": {
+   "summary": "x",
+   "badge": "urgent"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_decision",
+  "args": {
+   "summary": "x",
+   "options": [
+    {
+     "id": "a",
+     "label": "A"
+    },
+    {
+     "id": "a",
+     "label": "B"
+    }
+   ]
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_status",
+  "args": {
+   "summary": "x",
+   "links": [
+    {
+     "kind": "url",
+     "target": "javascript:alert(1)"
+    }
+   ]
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_status",
+  "args": {
+   "summary": "x",
+   "links": [
+    {
+     "kind": "web",
+     "target": "x"
+    }
+   ]
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_approval",
+  "args": {
+   "summary": "x",
+   "attachments": [
+    {
+     "name": "n",
+     "type": "diff",
+     "content": "c",
+     "size": 3
+    }
+   ]
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_approval",
+  "args": {
+   "summary": "x",
+   "attachments": [
+    {
+     "name": "n",
+     "type": "image",
+     "path": "relative.png"
+    }
+   ]
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_approval",
+  "args": {
+   "summary": "x",
+   "attachments": [
+    {
+     "name": "n",
+     "type": "video",
+     "content": "c"
+    }
+   ]
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_status",
+  "args": {
+   "summary": "x",
+   "name": {
+    "$repeat": [
+     "n",
+     61
+    ]
+   }
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_status",
+  "args": {
+   "summary": 5
+  },
+  "loose": true
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_status",
+  "args": {
+   "summary": "x",
+   "links": [
+    {
+     "kind": "file",
+     "target": "a",
+     "extra": 1
+    }
+   ]
+  },
+  "loose": true
+ },
+ {
+  "op": "get",
+  "board": "$A"
+ },
+ {
+  "op": "draft",
+  "board": "$A",
+  "pin": "p1",
+  "body": {
+   "choice": "files",
+   "text": "maybe"
+  }
+ },
+ {
+  "op": "draft",
+  "board": "$A",
+  "pin": "p1",
+  "body": {
+   "choice": "nope"
+  }
+ },
+ {
+  "op": "draft",
+  "board": "$A",
+  "pin": "p1",
+  "body": {
+   "action": "answer"
+  }
+ },
+ {
+  "op": "draft",
+  "board": "$A",
+  "pin": "p1",
+  "body": {
+   "revision": 7
+  }
+ },
+ {
+  "op": "draft",
+  "board": "$A",
+  "pin": "p99",
+  "body": {
+   "text": "x"
+  }
+ },
+ {
+  "op": "draft",
+  "board": "b-nope00",
+  "pin": "p1",
+  "body": {
+   "text": "x"
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p1",
+  "body": {
+   "action": "answer",
+   "choice": "files",
+   "text": "Files.\nKeep it <simple> & small.\n"
+  }
+ },
+ {
+  "op": "deleteAnswer",
+  "board": "$A",
+  "pin": "p1"
+ },
+ {
+  "op": "get",
+  "board": "$A"
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p1",
+  "body": {
+   "action": "answer",
+   "choice": "sqlite"
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p1",
+  "body": {
+   "action": "approve"
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p1",
+  "body": {
+   "action": "answer"
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p1",
+  "body": {
+   "action": "dismiss",
+   "choice": "files"
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p1",
+  "body": {
+   "action": "answer",
+   "text": {
+    "$repeat": [
+     "x",
+     4001
+    ]
+   }
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p1",
+  "body": {
+   "action": "answer",
+   "text": "t",
+   "output": "o"
+  }
+ },
+ {
+  "op": "seen",
+  "board": "$A",
+  "pin": "p2"
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p2",
+  "body": {
+   "action": "dismiss"
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p2",
+  "body": {
+   "action": "acknowledge",
+   "text": "rotated"
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p3",
+  "body": {
+   "action": "dismiss",
+   "text": "seen it"
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p4",
+  "body": {
+   "action": "answer"
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p4",
+  "body": {
+   "action": "rephrase",
+   "text": "Which limit?"
+  }
+ },
+ {
+  "op": "draft",
+  "board": "$A",
+  "pin": "p6",
+  "body": {
+   "choices": [
+    "unit",
+    "e2e"
+   ],
+   "text": "half"
+  }
+ },
+ {
+  "op": "draft",
+  "board": "$A",
+  "pin": "p6",
+  "body": {
+   "choice": "unit"
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p6",
+  "body": {
+   "action": "answer",
+   "choices": [
+    "unit",
+    "lint",
+    "e2e"
+   ]
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p6",
+  "body": {
+   "action": "answer",
+   "choices": [
+    "unit",
+    "unit"
+   ]
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p8",
+  "body": {
+   "action": "answer",
+   "choices": [
+    "unit"
+   ]
+  }
+ },
+ {
+  "op": "draft",
+  "board": "$A",
+  "pin": "p8",
+  "body": {
+   "text": "to drop"
+  }
+ },
+ {
+  "op": "deleteDraft",
+  "board": "$A",
+  "pin": "p8"
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p5",
+  "body": {
+   "action": "done",
+   "text": "see output",
+   "output": {
+    "$repeat": [
+     "line of output <ok> & more\n",
+     120
+    ]
+   }
+  }
+ },
+ {
+  "op": "list"
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "board_read",
+  "args": {}
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_update",
+  "args": {
+   "pin": "p3",
+   "summary": "Workers: 4/5 green"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_update",
+  "args": {
+   "pin": "p1",
+   "summary": "Files or SQLite?",
+   "badge": ""
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_update",
+  "args": {
+   "pin": "p6",
+   "options": [
+    {
+     "id": "unit",
+     "label": "Unit tests",
+     "description": "Fast"
+    },
+    {
+     "id": "lint",
+     "label": "Lint"
+    }
+   ],
+   "maxChoices": null
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_update",
+  "args": {
+   "pin": "p7",
+   "detail": "Step 2 of 3"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_update",
+  "args": {
+   "pin": "p2",
+   "summary": "never mind"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_update",
+  "args": {
+   "pin": "p7",
+   "options": []
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_update",
+  "args": {
+   "pin": "p7"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_update",
+  "args": {
+   "summary": "x"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_update",
+  "args": {
+   "pin": "p99",
+   "summary": "x"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_update",
+  "args": {
+   "pin": "p4",
+   "attachments": [
+    {
+     "name": "note",
+     "type": "text",
+     "content": "Only the note now"
+    },
+    {
+     "name": "shot",
+     "type": "image",
+     "path": "$IMG"
+    }
+   ]
+  }
+ },
+ {
+  "op": "get",
+  "board": "$A"
+ },
+ {
+  "op": "flush",
+  "board": "$A"
+ },
+ {
+  "op": "get",
+  "board": "$A"
+ },
+ {
+  "op": "unflush",
+  "board": "$A"
+ },
+ {
+  "op": "unflush",
+  "board": "$A"
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "board_take",
+  "args": {
+   "pins": [
+    "p2",
+    "p8"
+   ]
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "board_take",
+  "args": {
+   "count": 1
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "board_take",
+  "args": {
+   "count": -1
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "board_take",
+  "args": {
+   "limit": 1
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "board_take",
+  "args": {}
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "board_read",
+  "args": {}
+ },
+ {
+  "op": "unflush",
+  "board": "$A"
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_update",
+  "args": {
+   "pin": "p4",
+   "summary": "Raise the upload limit to 50 MB"
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p4",
+  "body": {
+   "action": "approve",
+   "text": "go"
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p6",
+  "body": {
+   "action": "answer",
+   "choices": [
+    "lint",
+    "unit"
+   ],
+   "text": {
+    "$repeat": [
+     "long text \u00e9 ",
+     250
+    ]
+   }
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "board_take",
+  "args": {
+   "pins": [
+    "p6"
+   ],
+   "inline": true
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_remove",
+  "args": {
+   "pins": [
+    "p2"
+   ]
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_remove",
+  "args": {
+   "pins": []
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_remove",
+  "args": {
+   "pins": [
+    "p4",
+    "p7",
+    "p42"
+   ],
+   "reason": "moot"
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p8",
+  "body": {
+   "action": "answer",
+   "text": "Yes."
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p3",
+  "body": {
+   "action": "dismiss"
+  }
+ },
+ {
+  "op": "flush",
+  "board": "$A"
+ },
+ {
+  "op": "flush",
+  "board": "$A"
+ },
+ {
+  "op": "tool",
+  "agent": "b",
+  "name": "board_claim",
+  "as": "B",
+  "args": {}
+ },
+ {
+  "op": "tool",
+  "agent": "b",
+  "name": "board_claim",
+  "args": {
+   "board": "$A"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "board_read",
+  "args": {}
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "board_take",
+  "args": {}
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "board_transfer",
+  "args": {
+   "agent": "b"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "pin_status",
+  "as": "C",
+  "args": {
+   "summary": "A new board"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "a",
+  "name": "board_claim",
+  "args": {
+   "board": "$A"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "b",
+  "name": "board_transfer",
+  "args": {
+   "agent": "a"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "b",
+  "name": "board_transfer",
+  "args": {
+   "agent": " "
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "b",
+  "name": "board_transfer",
+  "args": {
+   "agent": "c"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "b",
+  "name": "board_claim",
+  "args": {
+   "board": "b-nope00"
+  }
+ },
+ {
+  "op": "owner",
+  "board": "$A",
+  "body": {
+   "agent": null
+  }
+ },
+ {
+  "op": "owner",
+  "board": "$A",
+  "body": {
+   "agent": "a"
+  }
+ },
+ {
+  "op": "owner",
+  "board": "$A",
+  "body": {
+   "agent": " d "
+  }
+ },
+ {
+  "op": "name",
+  "board": "$A",
+  "body": {
+   "name": " The <session> & co "
+  }
+ },
+ {
+  "op": "name",
+  "board": "$A",
+  "body": {
+   "name": "two\nlines"
+  }
+ },
+ {
+  "op": "name",
+  "board": "$C",
+  "body": {
+   "name": "Second"
+  }
+ },
+ {
+  "op": "name",
+  "board": "$C",
+  "body": {
+   "name": null
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "d",
+  "name": "pin_status",
+  "args": {
+   "summary": "Back on the old board"
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p1",
+  "body": {
+   "action": "rephrase"
+  }
+ },
+ {
+  "op": "flush",
+  "board": "$A"
+ },
+ {
+  "op": "tool",
+  "agent": "d",
+  "name": "pin_decision",
+  "args": {
+   "summary": "Keep the \"old\" <format> & path C:\\state?",
+   "name": "Second session",
+   "detail": "A line.\n\nAnother with a tab\tand \u2029 and \u0001.",
+   "badge": "default",
+   "options": [
+    {
+     "id": "keep",
+     "label": "Keep",
+     "description": "No migration"
+    },
+    {
+     "id": "drop",
+     "label": "Drop"
+    }
+   ],
+   "links": [
+    {
+     "kind": "url",
+     "target": "http://example.org/x",
+     "label": "Notes"
+    },
+    {
+     "kind": "file",
+     "target": "board/README.md:3"
+    }
+   ]
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "d",
+  "name": "pin_approval",
+  "args": {
+   "summary": "Delete the old core",
+   "attachments": [
+    {
+     "name": "shot",
+     "type": "image",
+     "path": "$IMG"
+    },
+    {
+     "name": "main.go",
+     "type": "diff",
+     "content": "--- a/main.go\n+++ /dev/null\n"
+    }
+   ]
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "d",
+  "name": "pin_task",
+  "args": {
+   "summary": "Restart the host",
+   "command": "systemctl restart host",
+   "paste": true,
+   "warning": "Check for hostnames."
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "d",
+  "name": "pin_question",
+  "args": {
+   "summary": "Which checks run?",
+   "multiple": true,
+   "maxChoices": 3,
+   "options": [
+    {
+     "id": "unit",
+     "label": "Unit tests",
+     "description": "Fast"
+    },
+    {
+     "id": "lint",
+     "label": "Lint"
+    },
+    {
+     "id": "e2e",
+     "label": "End to end"
+    }
+   ],
+   "source": {
+    "agent": "w2",
+    "name": "Worker two",
+    "transcript": "w2.jsonl"
+   }
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "d",
+  "name": "pin_critical",
+  "args": {
+   "summary": "Pushed to the wrong remote",
+   "links": [
+    {
+     "kind": "commit",
+     "target": "example/pinboard@9928733",
+     "label": "The commit"
+    }
+   ]
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "d",
+  "name": "pin_decision",
+  "args": {
+   "summary": "Reword me"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "d",
+  "name": "pin_status",
+  "args": {
+   "summary": "Dismissed later"
+  }
+ },
+ {
+  "op": "draft",
+  "board": "$A",
+  "pin": "p10",
+  "body": {
+   "choice": "keep",
+   "text": "Thinking <hard> & long"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "d",
+  "name": "pin_update",
+  "args": {
+   "pin": "p10",
+   "summary": "Keep the old format?",
+   "options": [
+    {
+     "id": "keep",
+     "label": "Keep it"
+    },
+    {
+     "id": "drop",
+     "label": "Drop it"
+    },
+    {
+     "id": "both",
+     "label": "Both"
+    }
+   ]
+  }
+ },
+ {
+  "op": "seen",
+  "board": "$A",
+  "pin": "p10"
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p11",
+  "body": {
+   "action": "reject",
+   "text": "Not yet."
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p12",
+  "body": {
+   "action": "done",
+   "output": "ok\n2 restarted\n",
+   "text": "Done."
+  }
+ },
+ {
+  "op": "draft",
+  "board": "$A",
+  "pin": "p13",
+  "body": {
+   "choices": [
+    "unit",
+    "e2e"
+   ]
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p15",
+  "body": {
+   "action": "rephrase",
+   "text": "Reword what?"
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p16",
+  "body": {
+   "action": "dismiss"
+  }
+ },
+ {
+  "op": "flush",
+  "board": "$A"
+ },
+ {
+  "op": "unflush",
+  "board": "$A"
+ },
+ {
+  "op": "flush",
+  "board": "$A"
+ },
+ {
+  "op": "tool",
+  "agent": "d",
+  "name": "pin_update",
+  "args": {
+   "pin": "p15",
+   "summary": "Reworded"
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p15",
+  "body": {
+   "action": "answer",
+   "text": "Fine & good"
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p14",
+  "body": {
+   "action": "acknowledge"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "d",
+  "name": "pin_approval",
+  "args": {
+   "summary": "A second change",
+   "attachments": [
+    {
+     "name": "shot",
+     "type": "image",
+     "path": "$IMG"
+    }
+   ]
+  }
+ },
+ {
+  "op": "answer",
+  "board": "$A",
+  "pin": "p17",
+  "body": {
+   "action": "approve"
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "d",
+  "name": "board_take",
+  "args": {
+   "pins": [
+    "p14"
+   ]
+  }
+ },
+ {
+  "op": "tool",
+  "agent": "d",
+  "name": "board_read",
+  "args": {}
+ },
+ {
+  "op": "get",
+  "board": "$A"
+ },
+ {
+  "op": "get",
+  "board": "$C"
+ },
+ {
+  "op": "get",
+  "board": "$B"
+ },
+ {
+  "op": "list"
+ }
+]

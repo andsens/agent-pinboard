@@ -1,0 +1,20 @@
+{
+  "id": "b-5v8m1f",
+  "owner": "a",
+  "createdAt": "2026-12-03T08:39:15Z",
+  "updatedAt": "2026-12-03T08:39:15Z",
+  "lastPin": 1,
+  "pins": [
+    {
+      "id": "p1",
+      "kind": "status",
+      "summary": "A new board",
+      "from": {
+        "agent": "a"
+      },
+      "createdAt": "2026-12-03T08:39:15Z",
+      "updatedAt": "2026-12-03T08:39:15Z",
+      "revision": 1
+    }
+  ]
+}

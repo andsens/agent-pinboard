@@ -34,6 +34,14 @@ jobs:
           go test -race ./...
           go build -o "$RUNNER_TEMP/pinboard" .
 
+      - name: Board library
+        working-directory: board
+        run: |
+          npm ci
+          npm run typecheck
+          # tests/go-compat.test.ts compares with what a Go core answered, kept in tests/fixtures/go
+          npm test
+
       - name: Paseo plugin
         working-directory: paseo
         run: |
