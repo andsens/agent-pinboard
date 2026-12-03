@@ -394,7 +394,25 @@ export class Store {
    * changes nothing but that board. With `agent`, the board must still be owned by that agent, else MOVED is
    * thrown. After TRIES lost races the board is busy, which is a refusal: nothing changed.
    */
-  private async change<T>(id: string, fn: (b: Board) => Step<T>, agent?: string): Promise<T> {
+  private change<T>(id: string, fn: (b: Board) => Step<T>, agent?: string): Promise<T> {
+    // The changes this store makes to one board take turns, so that they race only with other stores: a host
+    // of one process then never loses a race against itself, however many calls arrive at once.
+    const before = this.turns.get(id) ?? Promise.resolve();
+    const mine = before.then(() => this.changeNow(id, fn, agent));
+    const done = mine.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.turns.set(id, done);
+    void done.then(() => {
+      if (this.turns.get(id) === done) this.turns.delete(id);
+    });
+    return mine;
+  }
+
+  private readonly turns = new Map<string, Promise<void>>();
+
+  private async changeNow<T>(id: string, fn: (b: Board) => Step<T>, agent?: string): Promise<T> {
     for (let i = 0; i < TRIES; i++) {
       if (i > 0) await this.pause(i - 1);
       const got = await this.entry(id);
