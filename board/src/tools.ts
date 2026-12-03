@@ -179,7 +179,7 @@ export function toolDefinitions(prefix = ""): ToolDefinition[] {
       inputSchema: object(
         {
           pins: { type: "array", items: { type: "string" }, minItems: 1, description: "Pin IDs." },
-          reason: str("Why, for the log of the core; shown to nobody.", CAPS.reason),
+          reason: str("Why, for the log of the plugin; shown to nobody.", CAPS.reason),
         },
         "pins",
       ),
@@ -204,7 +204,7 @@ export function toolDefinitions(prefix = ""): ToolDefinition[] {
         inline: {
           type: "boolean",
           description:
-            "Hand large answers over in full instead of saving them to a file, for an agent that can't read files of the host the core runs on.",
+            "Hand large answers over in full instead of saving them to a file, for an agent that can't read files of the machine Pinboard runs on.",
         },
       }),
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },

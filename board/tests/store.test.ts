@@ -1,4 +1,5 @@
-// The tests of internal/pinboard/store_test.go, case by case. Each test carries the name of the Go test it ports.
+// The tests of internal/pinboard/store_test.go of the Go core (in the git history up to v0.3.0), case by case.
+// Each test carries the name of the Go test it ports.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "vitest";

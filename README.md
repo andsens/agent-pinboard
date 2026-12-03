@@ -4,7 +4,8 @@ A board beside the chat where coding agents pin what they need from you: decisio
 critical incidents, and the status of long work. You answer the pins in any order, and the agent gets the answers
 the next time it is idle.
 
-It runs on your machine as one small binary, with plugins for [Claude Code](#claude-code) and [Paseo](#paseo).
+It comes as a plugin for [Claude Code](#claude-code) and one for [Paseo](#paseo), and each keeps its boards on your
+machine.
 
 <p>
 <a href="docs/images/claude-desktop-dark.png"><picture>
@@ -45,14 +46,9 @@ claude plugin install pinboard --marketplace andsens/pinboard
 Or at the prompt of a session: `/plugin install pinboard --marketplace andsens/pinboard`. In the desktop
 app: **+** next to the prompt box, Plugins, Add marketplace with `andsens/pinboard`, then Add plugin.
 
-On first start the plugin downloads the core of its release for Linux, macOS or Windows (x86 or arm) from GitHub
-and checks it against the release checksums, so nothing else needs installing. Where that can't work (no network, a
-platform without a core), point the setting Binary (`/plugin configure pinboard@pinboard`) at a `pinboard` binary.
-The binaries are not signed: macOS may quarantine the core and Windows SmartScreen may warn about it.
-
-Start a session and give the agent something that needs a choice. A band above the prompt shows the board once the
-first pin is up. More in
-[claude-code/README.md](claude-code/README.md).
+It needs Claude Code 2.1.334 or newer and nothing else. Start a session and give the agent something that needs a
+choice. A band above the prompt shows the board once the first pin is up, and opens it in a pane beside the chat.
+More, including the Nix package and a checkout, in [claude-code/README.md](claude-code/README.md).
 
 ### Paseo
 
@@ -62,11 +58,8 @@ Requires Paseo 0.18.0 or later. In a terminal on the machine that runs the Paseo
 paseo plugin install github:andsens/pinboard:paseo
 ```
 
-That installs the latest release. When the plugin first starts, it downloads the core for your platform (Linux, macOS
-or Windows, x86 or arm) and checks it against the checksums of the release, so there is nothing else to install.
-Restart open agents so they pick up the pinboard tools.
-
-To update, run `paseo plugin update pinboard`. The plugin downloads the core of the new release on its next start.
+That installs the latest release, and there is nothing else to install. Restart open agents so they pick up the
+pinboard tools. To update, run `paseo plugin update pinboard`.
 
 Using it:
 
@@ -74,6 +67,8 @@ Using it:
   composer and opens the board in a panel beside the agent. The pill shows a dot while something on the board is new.
 - The panel works in every Paseo client: desktop, web, iOS and Android.
 - Settings are under Settings > Plugins > Pinboard.
+
+More, including the Nix package and the dev plugin, in [paseo/README.md](paseo/README.md).
 
 ## What goes on a board
 
@@ -94,32 +89,6 @@ Pins point at what the agent made with links (an issue, a commit, a file, a mess
 an approval, with attachments (diffs, text, images). A press on a link opens what the board can open (a URL, a commit
 on GitHub, the agent of a message) and copies the rest.
 
-## Other installs
-
-### Paseo with Nix
-
-Take the plugin from the flake. It brings its own core and downloads nothing. With the NixOS module of Paseo
-(`nixosModules.paseo` of `github:getpaseo/paseo`):
-
-```nix
-# flake inputs
-pinboard.url = "github:andsens/pinboard";
-# NixOS configuration
-services.paseo.settings = {
-  pluginsEnabled = true;
-  plugins.pinboard = {
-    source = "directory";
-    path = "${inputs.pinboard.packages.${pkgs.stdenv.hostPlatform.system}.paseo-plugin}";
-  };
-};
-```
-
-`services.paseo.settings` replaces `config.json` of the daemon on every start, so the rest of the Paseo settings
-go there too. The flake builds its packages for `x86_64-linux` and `aarch64-linux` only.
-
-To work on the plugin itself, install it from a checkout as `pinboard-dev`: see Dev plugin in
-[paseo/README.md](paseo/README.md).
-
 ## How answers reach the agent
 
 1. The first pin of a session creates its board. Each session has one board.
@@ -133,31 +102,25 @@ An unanswered pin stays until you get to it, and the agent is told to read nothi
 
 ## Where things live
 
-Each plugin runs a core of its own. A core listens on `127.0.0.1` only, on port 48790 for Paseo and 48791 for
-Claude Code unless the setting Port of the plugin names another, and refuses every request from a web page of any other origin or with a `Host` header that names another host. Boards are JSON files, one per board, under
-`$XDG_STATE_HOME/pinboard` (`~/.local/state/pinboard` without that variable), `~/Library/Application Support/pinboard`
-on macOS or `%LOCALAPPDATA%\pinboard` on Windows: those of Paseo agents in `paseo/` there, those of Claude Code
-sessions in `claude-code/`. Each of the two is the state directory of one core. Nothing leaves the machine.
-Boards of 0.2.x lie in the directory above the two and are not moved: see Updating from 0.2.x in
-[paseo/README.md](paseo/README.md), which has the commands that move them, and in
-[claude-code/README.md](claude-code/README.md).
+Each plugin keeps its boards itself, as JSON files in a state directory of its own under
+`$XDG_STATE_HOME/pinboard` (`~/.local/state/pinboard` without that variable),
+`~/Library/Application Support/pinboard` on macOS or `%LOCALAPPDATA%\pinboard` on Windows: those of Paseo agents in
+`paseo/` there, those of Claude Code sessions in `claude-code/`. Neither starts a process of its own or listens on a
+port, and nothing leaves the machine.
 
-A core writes its address to `core.json` in its state directory. Every interactive Paseo agent that the plugin
-gives the pinboard tools, and every Claude Code session whose plugin has a core, has that address in the
-environment as `PINBOARD_URL` ([docs/contracts.md](docs/contracts.md), section 6), which scripts read in place of a
-port. `pinboard stop` asks the core of a
-state directory to exit.
+## Updating from 0.3.0
 
-```
-pinboard serve [--listen <addr>] [--state <dir>] [--detach]
-pinboard stop [--state <dir>]
-pinboard --version
-```
+Up to 0.3.0 each plugin started a Go core that kept the boards and served the tools. The plugins now keep the boards
+themselves, read the boards of 0.3.0 as they are, and stop a core of 0.3.0 that still runs. What changes, and what to
+do, is in Updating from 0.3.0 in [paseo/README.md](paseo/README.md) and Updating in
+[claude-code/README.md](claude-code/README.md). Boards of 0.2.x are not moved: Updating from 0.2.x in
+[paseo/README.md](paseo/README.md) has the commands that move them.
 
 ## Documentation
 
 - [docs/development.md](docs/development.md): building, testing, the Nix flake, releasing.
-- [docs/contracts.md](docs/contracts.md): the pin model, the HTTP API and the MCP tools.
+- [docs/contracts.md](docs/contracts.md): the pin model, the tools, the state directory and the two hosts.
+- [board/README.md](board/README.md): the board library and what holds with several processes on one directory.
 - [claude-code/README.md](claude-code/README.md), [paseo/README.md](paseo/README.md): the Claude Code plugin
   and the Paseo plugin.
 

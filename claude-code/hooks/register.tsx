@@ -34,7 +34,7 @@ const TOO_OLD =
 // engine fields (tool_use_id, the agent loop) into the input.
 const TOOLS = toolDefinitions(PREFIX)
 const PROPS = new Map(TOOLS.map(t => [t.name as string, new Set(Object.keys((t.inputSchema as { properties?: object }).properties ?? {}))]))
-// The instructions for a session, which an MCP server would give as its server instructions.
+// The instructions for a session, for the system prompt and the skill.
 const INSTRUCTIONS = instructions(PREFIX)
 
 const board = atom({ plugin: 'pinboard', key: 'board' } as const, null as BoardView)
@@ -1067,13 +1067,12 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // The instructions of the board library, which an MCP client would take from its server and put in the system
-  // prompt. Where a guard plugin sends prompt.compose on past this hook or drops the section, the skill
-  // pinboard:pinboard carries them.
+  // The instructions of the board library, as a section of the system prompt. Where a guard plugin sends
+  // prompt.compose on past this hook or drops the section, the skill pinboard:pinboard carries them.
   on('prompt.compose', async ($, e, next) => {
     const composed = await next(e)
     if (live.off || live.closed !== '') return composed
-    const text = `# Pinboard\n\nThe instructions of the server behind the ${PREFIX} tools:\n\n${INSTRUCTIONS}`
+    const text = `# Pinboard\n\n${INSTRUCTIONS}`
     return { sections: [...composed.sections, { id: `${PLUGIN}:instructions`, text, scope: 'session' as const }] }
   })
 

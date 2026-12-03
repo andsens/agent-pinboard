@@ -53,8 +53,8 @@ takes, and `tests/tools.test.ts` checks the round trip for every tool. Paseo che
 before the tool runs, so a value of the wrong type, a field the tool doesn't know, or a `null` for a field that is
 left out is refused with the issues of the schema.
 
-The same hook appends the instructions of the library to the system prompt (`appendSystemPrompt`), with the one
-sentence about who enabled the MCP server worded for the plugin. Opens for history get neither.
+The same hook appends the instructions of the library to the system prompt (`appendSystemPrompt`), as they are.
+Opens for history get neither.
 
 ## Boards
 
@@ -105,7 +105,8 @@ Up to 0.3.0 the plugin started a Go core, which held the boards and gave agents 
   plugin asks it to exit (`POST /api/exit` with that ID) and waits up to 10 seconds for the pid to go; health
   answering with another ID means the pid and the URL belong to other programs. When the core doesn't answer or
   doesn't go, or `core.json` can't be read, the plugin leaves the boards closed and says why in the panel and in
-  `paseo plugin logs`; stop the core (`pinboard stop --state <dir>`, or end the process) and open the panel again.
+  `paseo plugin logs`, naming the pid of the core where it can. Only then is there something to do by hand: end
+  that process (its pid is in `core.json`), then open the panel again.
   `core.json`, `core.log` and `lock` stay in the directory, unused.
 - The boards stay where they were and are read as they are.
 - The settings Binary, Port, Core URL and Checkout are gone, and nothing is downloaded.
@@ -121,9 +122,8 @@ earlier versions stay where they were and are not moved, so an agent starts with
 on it.
 
 To keep them, move each board to its host while nothing writes the boards: disable this plugin with
-`paseo plugin disable pinboard`, close the Claude Code sessions and stop the core of the Claude Code plugin
-([claude-code/README.md](../claude-code/README.md), Stopping and uninstalling), and stop a core of 0.2.x that still
-runs (it listens on port 48790).
+`paseo plugin disable pinboard`, close the Claude Code sessions, and stop a core of 0.2.x that still runs (it
+listens on port 48790; Updating in [claude-code/README.md](../claude-code/README.md) has the commands).
 A board is `boards/<board>.json`, with its image attachments in `boards/<board>/` and its large answers in
 `answers/<board>/`. Its `owner`, near the top of the file, is the ID of the Paseo agent or of the Claude Code
 session. Both are UUIDs and look alike: a Paseo agent is one that `paseo agent ls -a -g --json` lists, and a Claude
@@ -194,6 +194,27 @@ npm run build       # bundles both entries to dist/ as a check of the import rul
 Packaging: ship `paseo-plugin.json`, `OVERVIEW.md`, `index.client.tsx`, `index.server.ts`, `client/`, `server/` and
 `shared/` (the `files` of `package.json`); all imports are the host's, so no `node_modules`.
 `server/default-paseo.ts` may name a paseo CLI to use when the Paseo app gives none.
+
+## Nix install
+
+Take the plugin from the flake. With the NixOS module of Paseo (`nixosModules.paseo` of `github:getpaseo/paseo`):
+
+```nix
+# flake inputs
+pinboard.url = "github:andsens/pinboard";
+# NixOS configuration
+services.paseo.settings = {
+  pluginsEnabled = true;
+  plugins.pinboard = {
+    source = "directory";
+    path = "${inputs.pinboard.packages.${pkgs.stdenv.hostPlatform.system}.paseo-plugin}";
+  };
+};
+```
+
+`services.paseo.settings` replaces `config.json` of the daemon on every start, so the rest of the Paseo settings
+go there too. The flake builds its packages for `x86_64-linux` and `aarch64-linux` only, and the flake input reads
+the default branch `stable`, so it takes the newest release.
 
 ## Release install
 

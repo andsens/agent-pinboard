@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach } from "vitest";
 import { nodeStorage } from "../server/board/node/storage";
 import { Store, type StoreOptions } from "../server/board/src/index";
@@ -20,7 +20,7 @@ export function tempDir(): string {
 /** A store on a temporary state directory. */
 export async function tempStore(options: StoreOptions = {}): Promise<{ store: Store; dir: string }> {
   const dir = tempDir();
-  return { store: await Store.open(nodeStorage, dir, { log: () => {}, ...options }), dir };
+  return { store: await Store.open(nodeStorage, dir, { sep, log: () => {}, ...options }), dir };
 }
 
 /** A board of `agent` with one decision pin and an answer queued on it. */

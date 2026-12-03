@@ -5,7 +5,9 @@
 // from after and never a part of either. The version of a file is a hash of its text. The condition of a write
 // is checked and the file replaced inside a queue per path, which holds within this process only: two processes
 // on one state directory could both pass the check. Creating a file is the exception, since a hard link fails
-// when the name is taken, in any process.
+// when the name is taken, in any process. Where the file system has no hard links, an exclusive create takes its
+// place: still create-only in any process, but the content is then written in place, so a reader may see the new
+// file before it is whole.
 //
 // A hash as the version means that a text written twice has the same version. That is harmless here: a change
 // computed from a text is right for a file that holds that text again.
@@ -54,6 +56,48 @@ function tempFor(path: string): string {
   return join(dirname(path), scratchName(basename(path).slice(0, 40), Date.now(), Math.random));
 }
 
+/** Codes of a file system without hard links, where creating falls back to an exclusive create. */
+const NO_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"]);
+
+/** Tries and the pause between them for a rename that Windows refuses while another handle has the target open. */
+const RENAME_TRIES = 5;
+const RENAME_PAUSE_MS = 50;
+
+/** Renames `from` over `to`, trying again on Windows while the target is held open, by a reader or a scanner. */
+async function rename(from: string, to: string): Promise<void> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fs.rename(from, to);
+    } catch (e) {
+      const held = process.platform === "win32" && (code(e) === "EPERM" || code(e) === "EBUSY");
+      if (!held || i === RENAME_TRIES) throw e;
+      await new Promise((resolve) => setTimeout(resolve, RENAME_PAUSE_MS * i));
+    }
+  }
+}
+
+/** Creates `path` with `text` only while the name is free, in place; false when it is taken. */
+async function createInPlace(path: string, text: string): Promise<boolean> {
+  let file: fs.FileHandle;
+  try {
+    file = await fs.open(path, "wx", 0o600);
+  } catch (e) {
+    if (code(e) === "EEXIST") return false;
+    throw e;
+  }
+  try {
+    await file.writeFile(text, "utf8");
+    await file.sync();
+  } catch (e) {
+    // the name is this call's alone, and a part of a text is no file to leave behind
+    await file.close();
+    await fs.rm(path, { force: true });
+    throw e;
+  }
+  await file.close();
+  return true;
+}
+
 /** Writes a temporary file beside `path`, on disk before it gets its name, and makes the directories above. */
 async function writeTemp(path: string, text: string): Promise<string> {
   await fs.mkdir(dirname(path), { recursive: true, mode: 0o700 });
@@ -95,11 +139,12 @@ export const nodeStorage: Storage = {
           try {
             await fs.link(temp, path);
           } catch (e) {
-            if (code(e) !== "EEXIST") throw e;
-            return { ok: false, version: await current(path) };
+            if (code(e) === "EEXIST") return { ok: false, version: await current(path) };
+            if (!NO_LINKS.has(code(e) ?? "")) throw e;
+            if (!(await createInPlace(path, text))) return { ok: false, version: await current(path) };
           }
         } else {
-          await fs.rename(temp, path);
+          await rename(temp, path);
         }
       } finally {
         await fs.rm(temp, { force: true });
@@ -169,7 +214,7 @@ export const nodeStorage: Storage = {
         } finally {
           await source.close();
         }
-        await fs.rename(temp, to);
+        await rename(temp, to);
       } catch (e) {
         await fs.rm(temp, { force: true });
         throw e;

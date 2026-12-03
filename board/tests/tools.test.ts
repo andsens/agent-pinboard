@@ -1,5 +1,6 @@
-// The tests of internal/server/server_test.go that test what the tools do to a board. Each test carries the name
-// of the Go test it ports; the tests of HTTP, the MCP transport and the process are left with the Go core.
+// The tests of internal/server/server_test.go of the Go core (in the git history up to v0.3.0) that test what the
+// tools do to a board. Each test carries the name of the Go test it ports; the tests of HTTP, the MCP transport
+// and the process went with the core.
 import * as fs from "node:fs";
 import { expect, test } from "vitest";
 import type { JsonSchema, Store } from "../src/index";

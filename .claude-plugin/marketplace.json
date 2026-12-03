@@ -12,7 +12,7 @@
         "path": "claude-code",
         "ref": "stable"
       },
-      "description": "A board where agents pin what needs the user: starts the core, gives each session its pinboard tools, delivers queued answers when idle"
+      "description": "A board where agents pin what needs the user: keeps the board of each session, gives it the pinboard tools, delivers queued answers when idle, and draws the board in a pane beside the chat"
     }
   ]
 }

@@ -56,7 +56,10 @@ export function outputPlaceholder(pin: Pin): string {
   return pin.warning ? `Paste the output here · ${pin.warning}` : "Paste the output here";
 }
 
-/** What a pin of a kind this board doesn't know says in place of actions (a newer core may send one); else null. */
+/**
+ * What a pin of a kind this board doesn't know says in place of actions (a board file of a newer version may hold
+ * one); else null.
+ */
 export function unknownKind(pin: Pin): string | null {
   return actionsOf(pin.kind).length ? null : `A "${pin.kind}" pin. This version of the board doesn't know the kind and can't answer it.`;
 }

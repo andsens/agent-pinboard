@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        # go and nodejs of the flake, as in `nix develop`
+        # nodejs of the flake, as in `nix develop`
         shell: nix develop -c bash -eo pipefail {0}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,18 +28,12 @@ jobs:
       - name: Flake check
         run: nix flake check -L
 
-      - name: Core
-        run: |
-          go vet ./...
-          go test -race ./...
-          go build -o "$RUNNER_TEMP/pinboard" .
-
       - name: Board library
         working-directory: board
         run: |
           npm ci
           npm run typecheck
-          # tests/go-compat.test.ts compares with what a Go core answered, kept in tests/fixtures/go
+          # tests/go-compat.test.ts compares with what the last Go core answered, frozen in tests/fixtures/go
           npm test
 
       - name: Copies of the board library
@@ -61,20 +55,38 @@ jobs:
           claude plugin validate claude-code
           claude plugin test claude-code
 
-  # The releases ship cores for Windows and macOS, and some failures show on one system only
-  go:
+
+  # The Paseo plugin runs on Windows and macOS too, with the Node storage of the board library, and file systems
+  # differ there (separators, renames over open files, file modes)
+  node:
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      # the major version of nodejs in the dev shell of the flake
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          go-version-file: go.mod
+          node-version: 24
 
-      - run: go test ./...
+      - name: Board library
+        working-directory: board
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+
+      - name: Paseo plugin
+        working-directory: paseo
+        run: |
+          npm ci
+          npm run typecheck
+          npm test

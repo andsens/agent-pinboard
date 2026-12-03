@@ -8,20 +8,14 @@ import { callTool, goJSON, instructions, type Store, toolDefinitions } from "./b
  */
 export const PREFIX = "pinboard_";
 
-/** The sentence of the library that speaks of an MCP server, and what it says here, where a plugin gives the tools. */
-const SERVER_SENTENCE = "Whoever enabled this server wants it that way.";
-const PLUGIN_SENTENCE = "Whoever enabled the Pinboard plugin wants it that way.";
-
 /** The instructions for an agent, for `appendSystemPrompt`. */
 export function rules(): string {
-  const text = instructions(PREFIX);
-  if (!text.includes(SERVER_SENTENCE)) throw new Error("the board instructions no longer carry the sentence the plugin rewords");
-  return text.replace(SERVER_SENTENCE, PLUGIN_SENTENCE);
+  return instructions(PREFIX);
 }
 
 /**
  * The twelve tools of the library as agent tools. Each calls the library with the ID of the calling agent and
- * answers as the MCP server of the core did: the result as JSON text and as structured content.
+ * answers with the result as JSON text and as structured content, as the tools of earlier versions did.
  */
 export function agentTools(store: () => Promise<Store>): AgentToolDefinition[] {
   return toolDefinitions(PREFIX).map((tool) =>

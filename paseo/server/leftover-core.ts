@@ -67,8 +67,8 @@ export async function stopLeftoverCore(state: string, stopMs = STOP_MS): Promise
   const until = Date.now() + stopMs;
   const still = (how: string) =>
     new Error(
-      `${what} still runs on ${state} and ${how}. The boards stay closed until it is gone: stop it (pinboard stop ` +
-        "--state with that directory, or end the process), then open the board again.",
+      `${what} still runs on ${state} and ${how}. The boards stay closed until it is gone: end that process, ` +
+        "then open the board again.",
     );
 
   for (;;) {

@@ -8,7 +8,9 @@ updates:
       interval: weekly
 
   - package-ecosystem: npm
-    directory: /paseo
+    directories:
+      - /board
+      - /paseo
     target-branch: main
     schedule:
       interval: weekly

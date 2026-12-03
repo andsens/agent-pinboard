@@ -1,17 +1,20 @@
 // The library against the Go core: fixtures/scenario.json is a list of calls, fixtures/go holds what a Go core
-// answered to each and the state directory it left (fixtures/generate.mjs writes both). The library gives the
-// same answers, with the same keys in the same order, and leaves the same files, byte for byte, once the times,
-// the random board IDs and the place of the state directory are taken out.
+// answered to each and the state directory it left, frozen since the Go core left the repository (go-fixtures.ts).
+// The library gives the same answers, with the same keys in the same order, and leaves the same files, byte for
+// byte, once the times, the random board IDs and the place of the state directory are taken out, and the texts
+// the library reworded since are put in.
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import type { AnswerOut, BoardSummary, ReplyInput } from "../src/index";
 import { BoardError, callTool, decodeBoard, encodeBoard, goJSON, Store } from "../src/index";
+import { goDir, goFixture } from "./go-fixtures";
 import { open, pngFile, tempDir } from "./helpers";
 import { nodeStorage } from "../node/storage";
 
-const fixtures = path.join(path.dirname(new URL(import.meta.url).pathname), "fixtures");
-const goState = path.join(fixtures, "go", "state");
+const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
+const goState = path.join(goDir, "state");
 
 interface Step {
   op: string;
@@ -29,7 +32,7 @@ interface Step {
 type Got = { isError: boolean; text: string } | { status: number; body: string };
 
 const steps = JSON.parse(fs.readFileSync(path.join(fixtures, "scenario.json"), "utf8")) as Step[];
-const go = JSON.parse(fs.readFileSync(path.join(fixtures, "go", "run.json"), "utf8")) as {
+const go = JSON.parse(goFixture("run.json")) as {
   boards: Record<string, string>;
   steps: Got[];
 };
@@ -74,7 +77,15 @@ test("the calls of the scenario give the answers of the Go core and leave its fi
     return v;
   };
   const normal = (text: string): string => {
-    let out = text.split(dir).join("<state>").replace(TIME, "<time>");
+    let out = text.split(dir).join("<state>");
+    if (path.sep === "\\") {
+      // the Go core ran with "/": a path under the state directory, escaped in JSON, gets those separators
+      out = out
+        .split(JSON.stringify(dir).slice(1, -1))
+        .join("<state>")
+        .replace(/<state>((?:\\\\[^"\\\s]+)+)/g, (_, rest: string) => "<state>" + rest.split("\\\\").join("/"));
+    }
+    out = out.replace(TIME, "<time>");
     for (const [name, id] of Object.entries(vars)) out = out.split(id).join(`<${name}>`);
     return out;
   };

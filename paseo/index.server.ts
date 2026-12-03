@@ -1,5 +1,6 @@
 import { type PluginHandlerContext, type PluginServerContext, execCommand } from "@getpaseo/plugin/server";
 import { accessSync, constants, statSync } from "node:fs";
+import { sep } from "node:path";
 import { watchAgents } from "./server/agents";
 import { nodeStorage } from "./server/board/node/storage";
 import { BoardError, Store } from "./server/board/src/index";
@@ -65,6 +66,8 @@ export default function contribute(server: PluginServerContext) {
     const stopped = await stopLeftoverCore(state);
     if (stopped) log(stopped);
     const store: Store = await Store.open(nodeStorage, state, {
+      // the separator of the platform, which also tells the store what an absolute image path looks like
+      sep,
       log: (line) => log(line),
       onChange: (board, list) => {
         if (current?.store !== store) return;

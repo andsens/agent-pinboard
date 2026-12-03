@@ -1,6 +1,8 @@
-// The guidance tests of internal/server/server_test.go. Each test carries the name of the Go test it ports.
+// The guidance tests of the Go core (internal/server/server_test.go, in the git history up to v0.3.0). Each test
+// carries the name of the Go test it ports.
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import type { Link } from "../src/index";
 import {
@@ -13,10 +15,11 @@ import {
   TOOL_NAMES,
   toolDefinitions,
 } from "../src/index";
+import { goFixture, goRaw, REWORDED } from "./go-fixtures";
 import { open } from "./helpers";
 
 const chars = (s: string): number => Array.from(s).length;
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = path.dirname(fileURLToPath(import.meta.url));
 
 // The instructions name no address: agents point at a pin by its ID, and the host shows the board
 test("TestInstructionsNameNoAddress", () => {
@@ -87,11 +90,22 @@ test("TestSkillCarriesInstructions", () => {
   expect(fs.readFileSync(skill, "utf8")).toContain(instructions("mcp__pinboard__"));
 });
 
-// Not in the Go tests: the texts and schemas are those the Go core served, and the prefix reaches every tool name.
-test("the tools and instructions are those of the Go core", () => {
-  const go = path.join(here, "fixtures", "go");
-  expect(instructions()).toBe(fs.readFileSync(path.join(go, "instructions.txt"), "utf8"));
-  expect(toolDefinitions()).toEqual(JSON.parse(fs.readFileSync(path.join(go, "tools.json"), "utf8")));
+// Not in the Go tests: the texts and schemas are those the Go core served, but for the rewordings of
+// go-fixtures.ts, and the prefix reaches every tool name.
+test("the tools and instructions are those of the Go core, reworded where they named it", () => {
+  expect(instructions()).toBe(goFixture("instructions.txt"));
+  expect(toolDefinitions()).toEqual(JSON.parse(goFixture("tools.json")));
+});
+
+test("every rewording replaces a text the Go core gave", () => {
+  const raw = ["instructions.txt", "tools.json", "run.json"].map(goRaw).join("\n");
+  for (const [then, now] of REWORDED) {
+    expect(raw, then).toContain(then);
+    expect(raw, now).not.toContain(now);
+  }
+  // no text for agents names the core any more
+  const texts = [instructions(), JSON.stringify(toolDefinitions())];
+  for (const text of texts) expect(text).not.toMatch(/\bthe core\b|\bthis server\b/);
 });
 
 test("a prefix names every tool the texts mention", () => {

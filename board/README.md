@@ -1,9 +1,10 @@
 # Board library
 
-What the Go core knows about boards, as a TypeScript library without HTTP and without a process of its own: the
-pin model, the rules for pins and answers, the store that keeps each board in a file, the tools agents pin
-through, and the texts that tell agents how to use them. The Paseo plugin and the Claude Code mod are to keep the
-boards themselves with it. The contract is [docs/contracts.md](../docs/contracts.md), sections 2 to 5.
+The boards of Pinboard as a TypeScript library without a process of its own: the pin model, the rules for pins
+and answers, the store that keeps each board in a file, the tools agents pin through, and the texts that tell
+agents how to use them. The Paseo plugin and the Claude Code plugin keep the boards themselves with it. It took
+over from the Go core of 0.3.0 and before, whose files and answers it keeps. The contract is
+[docs/contracts.md](../docs/contracts.md), sections 2 to 6.
 
 The files in `src/` import nothing but each other: no Node module and no npm package. A host that can load only
 plain `.ts` files with relative imports can load them as they are. `tsconfig.json` checks `src/` without the
@@ -58,9 +59,9 @@ else await store.unflush(board, answers); // the send failed: back in the queue
 - **Validation**: the library checks every input itself, by the rules of the Go core. They cover every cap and
   every required field of the schemas. Where the Go core took more than the schemas say, the library does too: a
   field given as `null` counts as left out, and a pin tool takes an empty `badge`. A refusal for a broken rule
-  (a cap, a required field, a wrong option) has the text of the Go core. A refusal for a value of the wrong type
-  or for a field the tool doesn't know is worded by the library, since the Go core left those to its JSON
-  decoder. Every public function throws only `BoardError` for bad input, with status 400, 404 or 409; any other
+  (a cap, a required field, a wrong option) has the text of the Go core, but where that named the core. A
+  refusal for a value of the wrong type or for a field the tool doesn't know is worded by the library, since the
+  Go core left those to its JSON decoder. Every public function throws only `BoardError` for bad input, with status 400, 404 or 409; any other
   error is a failure of the storage.
 
 ## Storage
@@ -99,7 +100,9 @@ never read back by the store, and images go through `copy`: a storage that frame
 
 `node/storage.ts` is the storage over the file system of Node, for a host where one process serves the state
 directory. It replaces a file through a temporary file and a rename, takes a hash of the text as the version,
-and checks the condition inside a queue per path. That queue holds within one process only. It is no part of
+and checks the condition inside a queue per path. That queue holds within one process only. It creates a file
+with a hard link, and with an exclusive create where the file system has none, which writes the content in
+place. On Windows a rename that finds the target held open is tried again a few times. It is no part of
 the library: it imports Node modules.
 
 One call of a host may be limited in size (4 MiB in Claude Code), and an image may be larger (5 MiB). The store
@@ -238,10 +241,10 @@ npm run typecheck   # src/ without Node types, then the tests with them
 npm test
 ```
 
-- `tests/store.test.ts` ports `internal/pinboard/store_test.go` case by case, each test under the name of the Go
-  test.
-- `tests/tools.test.ts` and `tests/guidance.test.ts` port the tests of `internal/server/server_test.go` that
-  test boards, tools and guidance. The tests of HTTP, the MCP transport and the process stay with the Go core.
+- `tests/store.test.ts` ports `internal/pinboard/store_test.go` of the Go core case by case, each test under the
+  name of the Go test.
+- `tests/tools.test.ts` and `tests/guidance.test.ts` port the tests of `internal/server/server_test.go` of the Go
+  core that test boards, tools and guidance. Both Go files are in the git history up to v0.3.0.
 - `tests/shared.test.ts` runs several stores on one directory over the Node storage.
 - `tests/adversarial.test.ts` runs four stores at once against `tests/memory-storage.ts`, a storage in memory
   that lets one call through at a time in an order a seed gives, refuses conditional writes at random and, for
@@ -254,5 +257,6 @@ npm test
 - `tests/contract.test.ts` covers the edges: a busy board, failures of the storage, the clean-up, odd input.
 - `tests/frame.test.ts` and `tests/node-storage.test.ts` test the frame and the Node storage.
 - `tests/go-compat.test.ts` runs the calls of `tests/fixtures/scenario.json` and compares every answer and every
-  file left with what a Go core gave (`tests/fixtures/go/`). While the Go core is in the repository,
-  `tests/fixtures/generate.mjs` writes those fixtures anew; the header of that file says how.
+  file left with what a Go core gave (`tests/fixtures/go/`). The core is gone from the repository, so these
+  fixtures are frozen and can't be made again. The few texts the library has reworded since are listed in
+  `tests/go-fixtures.ts` and put into the fixtures before the comparison.

@@ -8,7 +8,7 @@ export function expandHome(path: string): string {
 
 /**
  * The state directory of the boards when the State setting is empty: `paseo` in the state directory of pinboard,
- * where the core of earlier versions kept them, found the way stateDir in main.go finds that one. Throws without
+ * where the core of earlier versions kept them, found by the rules that core went by. Throws without
  * the variable the system goes by.
  */
 export function stateHome(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string {

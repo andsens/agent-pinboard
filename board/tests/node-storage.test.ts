@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "vitest";
 import { nodeStorage as st } from "../node/storage";
-import { tempDir } from "./helpers";
+import { posixModes, tempDir } from "./helpers";
 
 const mode = (p: string): number => fs.statSync(p).mode & 0o777;
 
@@ -25,9 +25,11 @@ test("a write holds only on the version it was given", async () => {
   // a version for a file that is gone
   expect(await st.write(path.join(path.dirname(file), "none"), "x", { ifVersion: 5 })).toEqual({ ok: false, version: 0 });
   // parents came with the first write, closed to others, and no temporary file stayed
-  expect(mode(file)).toBe(0o600);
-  expect(mode(path.dirname(file))).toBe(0o700);
-  expect(mode(path.dirname(path.dirname(file)))).toBe(0o700);
+  if (posixModes) {
+    expect(mode(file)).toBe(0o600);
+    expect(mode(path.dirname(file))).toBe(0o700);
+    expect(mode(path.dirname(path.dirname(file)))).toBe(0o700);
+  }
   expect(fs.readdirSync(path.dirname(file))).toEqual(["f.json"]);
 });
 
@@ -70,8 +72,10 @@ test("list, stat, ranged reads and copy", async () => {
   const big = new Uint8Array(5 * 1024 * 1024).map((_, i) => i % 251);
   fs.writeFileSync(path.join(dir, "big"), big);
   await st.copy(path.join(dir, "big"), path.join(dir, "sub", "copy"));
-  expect(mode(path.join(dir, "sub", "copy"))).toBe(0o600);
-  expect(mode(path.join(dir, "sub"))).toBe(0o700);
+  if (posixModes) {
+    expect(mode(path.join(dir, "sub", "copy"))).toBe(0o600);
+    expect(mode(path.join(dir, "sub"))).toBe(0o700);
+  }
   expect(await st.stat(path.join(dir, "sub", "copy"))).toEqual({ kind: "file", size: big.length });
   expect(await st.stat(path.join(dir, "sub"))).toMatchObject({ kind: "dir" });
   expect(await st.readBytes(path.join(dir, "sub", "copy"), { offset: 250, length: 4 })).toEqual(

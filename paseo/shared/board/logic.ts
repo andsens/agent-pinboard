@@ -137,7 +137,9 @@ export const QUEUED_LABEL: Record<Action, string> = {
 export const TEXT_CAP = 4000;
 export const OUTPUT_CAP = 16000;
 
-/** The actions of a kind; none for a kind this board doesn't know (a newer core may send one). */
+/**
+ * The actions of a kind; none for a kind this board doesn't know (a board file of a newer version may hold one).
+ */
 export function actionsOf(kind: Kind): Action[] {
   return (ACTIONS as Partial<Record<string, Action[]>>)[kind] ?? [];
 }

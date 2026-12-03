@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { chmodSync, writeFileSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import contribute from "../index.server";
 import { nodeStorage } from "../server/board/node/storage";
@@ -103,6 +103,15 @@ describe("agent.open.before", () => {
     expect(rules).not.toMatch(/MCP|server/);
     expect(request.tools.find((t) => t.name === "pinboard_pin_status")!.description).toContain("pinboard_pin_update");
     expect(await p.open("a1", "history")).toBeUndefined();
+  });
+
+  it("opens the store with the path separator of the platform", async () => {
+    const opened = vi.spyOn(Store, "open");
+    cleanups.push(() => opened.mockRestore());
+    const p = plugin(tempDir());
+    await p.call("a1", "pin_status", { summary: "Building" });
+    expect(opened).toHaveBeenCalled();
+    for (const [, , options] of opened.mock.calls) expect(options?.sep).toBe(sep);
   });
 
   it("leaves an agent alone that has a pinboard MCP server of its own", async () => {
@@ -256,7 +265,8 @@ describe("a core left from 0.3.0", () => {
     expect(core.exits).toEqual([]);
   });
 
-  it("keeps the store closed when core.json can't be read", async () => {
+  // Windows has no mode that makes a file unreadable to its owner
+  it.skipIf(process.platform === "win32")("keeps the store closed when core.json can't be read", async () => {
     if (process.getuid?.() === 0) return;
     const state = tempDir();
     writeFileSync(join(state, "core.json"), "{}");

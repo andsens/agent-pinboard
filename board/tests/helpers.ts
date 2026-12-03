@@ -18,7 +18,8 @@ export async function open(
   options: StoreOptions = {},
   storage: Storage = nodeStorage,
 ): Promise<{ s: Store; dir: string }> {
-  return { s: await Store.open(storage, dir, options), dir };
+  // the separator of the platform, as a host on it gives: a Windows path is absolute only with "\\"
+  return { s: await Store.open(storage, dir, { sep: path.sep, ...options }), dir };
 }
 
 /** Expects a refusal whose message contains `want`. */
@@ -54,3 +55,6 @@ export function pngFile(extra = 100): { file: string; data: Uint8Array } {
 }
 
 export const exists = (file: string): boolean => fs.existsSync(file);
+
+/** Windows has no POSIX file modes: tests of 0600 and 0700 hold elsewhere only. */
+export const posixModes = process.platform !== "win32";

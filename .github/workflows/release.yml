@@ -1,10 +1,10 @@
 # Releases a tag v<version> pushed on a commit of main: git tag v<version> && git push origin v<version>
-# It makes a GitHub release of the tag with a core for every platform as assets (scripts/bundle-plugins.sh), and
-# points the default branch stable at a commit on top of the tag that writes the version into the Paseo plugin
-# (paseo/server/version.ts) and the Claude Code plugin (claude-code/.claude-plugin/plugin.json). That commit merges
-# the previous stable, so stable fast-forwards from release to release, and main stays untouched. Each plugin, as
-# installed from stable, downloads the core of its version from the release on first start. The marketplace entry
-# names the branch stable, and the version in plugin.json makes each release an update for Claude Code.
+# It makes a GitHub release of the tag with generated notes, and points the default branch stable at a commit on top
+# of the tag that writes the version into the Paseo plugin (paseo/server/version.ts) and the Claude Code plugin
+# (claude-code/.claude-plugin/plugin.json). That commit merges the previous stable, so stable fast-forwards from
+# release to release, and main stays untouched. Both plugins install and update from stable: the marketplace entry
+# names the branch, and the version in plugin.json makes each release an update for Claude Code. Nothing is built or
+# uploaded, since each plugin is its folder as it is.
 name: Release
 
 on:
@@ -15,9 +15,6 @@ permissions:
   contents: write
   # The CI runs of the tagged commit
   actions: read
-  # Build provenance of the cores: a signing token, and writing the attestations
-  id-token: write
-  attestations: write
 
 concurrency:
   group: release
@@ -44,6 +41,12 @@ jobs:
             echo "::error::$TAG is on a commit that main lacks"
             exit 1
           fi
+          # stable fast-forwards to every release, so an older version would move it back to older code
+          latest=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vxF "$TAG" | sort -V | tail -n 1 || true)
+          if [[ -n $latest && $(printf '%s\n%s\n' "$latest" "$TAG" | sort -V | tail -n 1) != "$TAG" ]]; then
+            echo "::error::$TAG is no higher than $latest, the latest release tag: tag a version above it"
+            exit 1
+          fi
 
       - name: Require a green CI run of the tagged commit
         run: |
@@ -64,14 +67,6 @@ jobs:
           fi
           exit 1
 
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-
-      - name: Flake check
-        run: nix flake check -L
-
-      - name: Build the release assets with the cores
-        run: nix develop -c scripts/bundle-plugins.sh "$RUNNER_TEMP/assets"
-
       - name: Release commit
         run: |
           git config user.name "github-actions[bot]"
@@ -89,13 +84,9 @@ jobs:
           stable=$(git commit-tree "$(git write-tree)" "${parents[@]}" -m "chore: Release $TAG")
           echo "STABLE=$stable" >> "$GITHUB_ENV"
 
-      - name: Attest the build provenance of the cores
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: ${{ runner.temp }}/assets/*.tar.gz
-
+      # A rerun after a failed push to stable finds the release made already, and goes on to the push
       - name: GitHub release
-        run: gh release create "$TAG" --verify-tag --generate-notes --title "$TAG" "$RUNNER_TEMP"/assets/*
+        run: gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes --title "$TAG"
 
       - name: Point stable at the release
         run: git push -q origin "$STABLE:refs/heads/stable"

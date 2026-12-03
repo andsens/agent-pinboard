@@ -59,7 +59,7 @@ export function parseContent(kind: string, fields: Record<string, unknown>, into
       case "attachments": {
         const attachments = decodeAttachments(v, k, true);
         attachments.forEach((a, i) => {
-          if (a.size) throw invalid(`attachments[${i}].size: set by the core; give path`);
+          if (a.size) throw invalid(`attachments[${i}].size: set by Pinboard; give path`);
         });
         put(k, attachments);
         break;

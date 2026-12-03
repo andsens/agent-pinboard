@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Board, StoreOptions } from "../src/index";
 import { BoardError, CAPS, encodeBoard, scratchName, Store, validateContent } from "../src/index";
-import { decision, me, open, refused } from "./helpers";
+import { decision, me, open, posixModes, refused } from "./helpers";
 import { MemoryStorage } from "./memory-storage";
 
 const STATE = "/state";
@@ -293,6 +293,7 @@ test("the state directory holds boards, answers and markers, each closed to othe
   const fs = await import("node:fs");
   const mode = (p: string): number => fs.statSync(p).mode & 0o777;
   expect(file).toBe(path.join(dir, "answers", board, `${pin}-r1.txt`));
+  if (!posixModes) return;
   for (const f of [file, path.join(dir, "boards", board + ".json")]) expect(mode(f), f).toBe(0o600);
   for (const d of ["boards", "answers", "owners", path.join("answers", board)]) expect(mode(path.join(dir, d)), d).toBe(0o700);
 });

@@ -31,7 +31,7 @@ type Namer = (name: ToolName) => string;
 /** The instructions for a session, naming each tool with the prefix in front. */
 export function instructions(prefix = ""): string {
   const t: Namer = (name) => prefix + name;
-  return `Every ask of the user goes on this pinboard, never only in chat: decisions, approvals, offers to do more ("shall I…", "say if…"), tasks only they can do, questions relayed from workers, critical incidents. Whoever enabled this server wants it that way. The board stays in view while chat scrolls past, and they answer each pin there, in any order. A command the user has to run goes in a ${t("pin_task")} with the command in its command field, where it stays in view and has a copy button. Chat may show code as well.
+  return `Every ask of the user goes on this pinboard, never only in chat: decisions, approvals, offers to do more ("shall I…", "say if…"), tasks only they can do, questions relayed from workers, critical incidents. Whoever enabled the Pinboard plugin wants it that way. The board stays in view while chat scrolls past, and they answer each pin there, in any order. A command the user has to run goes in a ${t("pin_task")} with the command in its command field, where it stays in view and has a copy button. Chat may show code as well.
 
 In chat, at most one line that points at the pin by its ID ("on the board as p12"); don't repeat the question or its options. A turn that would end on questions ends with pins instead. Long work gets a status pin. Chat keeps explanations and results. After any answer, on the board or in chat, the next ask goes on the board too.
 
@@ -89,7 +89,7 @@ Example:
 
   pin_approval: (t) => `Pin an exact change that waits on a go from the user, with what it changes attached: a config change, a migration, a push, a deletion. The user approves or rejects it, each with optional text, sends a comment alone, or asks for a rephrase. A comment alone is neither approve nor reject: work out from it what the user wants.
 
-Attachments (at most 5): diff or text with content (at most 32,000 characters each), or image with the absolute path of a PNG, JPEG, WebP or GIF of at most 5 MB, which the core reads when you pin and keeps with the board. Attach the diff itself.
+Attachments (at most 5): diff or text with content (at most 32,000 characters each), or image with the absolute path of a PNG, JPEG, WebP or GIF of at most 5 MB, which Pinboard reads when you pin and keeps with the board. Attach the diff itself.
 
 One pin per topical change: unrelated changes get a pin each, so the user can approve one and reject another. One change stays in one pin however many hunks or files it spans.
 
@@ -120,7 +120,7 @@ stale: true in the answer means the user had typed or queued an answer against t
 
 Critical pins can't be updated.`,
 
-  pin_remove: () => `Retract pins from your board: those that went stale, got answered some other way, or that other answers made moot. Give their IDs in pins and optionally a reason (kept for the log of the core, shown to nobody).
+  pin_remove: () => `Retract pins from your board: those that went stale, got answered some other way, or that other answers made moot. Give their IDs in pins and optionally a reason (kept for the log of the plugin, shown to nobody).
 
 A pin with a queued answer can be removed too: the answer comes back in answers, so nothing the user wrote is lost; act on it. Drafts on a removed pin are dropped. IDs not on the board come back in missing.
 
@@ -132,7 +132,7 @@ Call it before asking the user again about anything on the board, and when you r
 
   board_take: (t) => `Take queued answers off your board. Without arguments it takes every answer; pins takes those of the listed pins, count at most that many, in board order (both together: at most count of the listed pins). Each answer comes once, in answers: pin, kind, summary, action, revision (of the answer), pinRevision, and choice with the option label (choices with labels for a pin with multiple), text, output and source where they apply. left counts the answers still queued; missing lists given pins without a queued answer.
 
-A large answer (text and output over 2,000 characters together) comes as file, size and head in place of text and output: the path of a plain text file on the host of the core, with sections "Text:" and "Output:", its size in bytes, and its first lines. Read or grep the file as you need it. With inline: true large answers come in full, for an agent that can't read files of that host. The answers message saves large answers to files the same way and gives each as a line with its path and size in place of the quoted text and output; its Option lines and the revision note follow as for any answer. You may delete answer files with rm whenever you no longer need them.
+A large answer (text and output over 2,000 characters together) comes as file, size and head in place of text and output: the path of a plain text file on the machine Pinboard runs on, with sections "Text:" and "Output:", its size in bytes, and its first lines. Read or grep the file as you need it. With inline: true large answers come in full, for an agent that can't read files of that machine. The answers message saves large answers to files the same way and gives each as a line with its path and size in place of the quoted text and output; its Option lines and the revision note follow as for any answer. You may delete answer files with rm whenever you no longer need them.
 
 What you take is gone from the queue for good: act on each answer. Pins answered with answer, approve, reject, done, acknowledge or dismiss leave the board. A dismiss is the user taking the ask off the board unanswered, with whatever text they typed: the pin is gone, so don't wait for an answer to it. A rephrase stays, with rephrase set, until you update the pin with ${t("pin_update")}. revision below pinRevision means the user answered an earlier wording.
 
