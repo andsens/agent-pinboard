@@ -56,10 +56,12 @@ What it does:
   resume the process goes on under another one, and the tools, the pane and the delivery follow it. The board of the
   session before stays with that session ID. The server instructions from `initialize` go into the system prompt as the section
   `pinboard:instructions` (a `prompt.compose` hook), absent until the core answered; a session keeps the system prompt
-  of its first request, so a core that answers later reaches the next session or the prompt after a compaction. An
-  organization can run a guard plugin that keeps plugins out of the system prompt: then the section is missing, with
-  no error, and the model loads the same text as the skill `pinboard:pinboard` before pinning or asking the user
-  anything. A Go test keeps the skill in step with the instructions of the core. The tools are answered at `tool.call`, which skips the permission check: `tool.run`
+  of its first request, so a core that answers later reaches the next session or the prompt after a compaction. On a
+  machine with managed settings, and in a Team or Enterprise organization, the built-in plugin `sec-default` keeps
+  every plugin a person installs or loads by path out of the system prompt: then the section is missing, the session
+  shows a notice that the `prompt.compose` hook was skipped, and the model loads the same text as the skill
+  `pinboard:pinboard` before pinning or asking the user anything. The section comes back when the managed settings
+  enable the plugin themselves: see With managed settings under Installing. A Go test keeps the skill in step with the instructions of the core. The tools are answered at `tool.call`, which skips the permission check: `tool.run`
   reaches a tool only by its exact name, and the names come from the core at run time.
 - **Delivery** (implicit Go): every second it reads `GET /api/boards` and finds the board the session owns. When the
   session runs no turn and the board has had no answer change for 3 seconds, it flushes the queue and submits the text
@@ -146,6 +148,28 @@ not started, and a toast says so once. Build it
 with `nix build .#pinboard` in the checkout, or with `go build` (`CGO_ENABLED=0` on NixOS). A session in a terminal
 reloads the module after every save; the desktop app's sessions do so with `CLAUDE_CODE_PLUGIN_DIR_WATCH=1` set the same
 way as `CLAUDE_CODE_PLUGIN_DIRS`.
+
+### With managed settings
+
+Where managed settings exist (`managed-settings.json` or a file in `managed-settings.d` of the Claude Code
+directory of the system), a plugin installed by a person works, but its rules stay out of the system prompt and
+reach the model only as the skill. To get the section, the managed settings name a marketplace with the plugin,
+enable the plugin and list it in `appendPlugins`:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "pinboard": { "source": { "source": "directory", "path": "/path/to/marketplace" } }
+  },
+  "enabledPlugins": { "pinboard@pinboard": true },
+  "appendPlugins": ["pinboard@pinboard"]
+}
+```
+
+The folder at `path` holds `.claude-plugin/marketplace.json` with a plugin `pinboard` whose `source` is the
+plugin folder beside it (`"./pinboard"`, a copy of `claude-code/`). Leave the plugin out of
+`CLAUDE_CODE_PLUGIN_DIRS` then, or it loads twice. `prependPlugins` stays unset: setting it takes `sec-default`
+out of its seat. Seen to work with Claude Code 2.1.334.
 
 ## Stopping and uninstalling
 
