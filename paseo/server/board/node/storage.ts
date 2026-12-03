@@ -59,9 +59,9 @@ function tempFor(path: string): string {
 /** Codes of a file system without hard links, where creating falls back to an exclusive create. */
 const NO_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"]);
 
-/** Tries and the pause between them for a rename that Windows refuses while another handle has the target open. */
-const RENAME_TRIES = 5;
-const RENAME_PAUSE_MS = 50;
+/** Tries and the longest pause between them for a rename that Windows refuses while another handle has the target open. */
+const RENAME_TRIES = 20;
+const RENAME_PAUSE_MS = 100;
 
 /** Renames `from` over `to`, trying again on Windows while the target is held open, by a reader or a scanner. */
 async function rename(from: string, to: string): Promise<void> {
@@ -71,7 +71,8 @@ async function rename(from: string, to: string): Promise<void> {
     } catch (e) {
       const held = process.platform === "win32" && (code(e) === "EPERM" || code(e) === "EBUSY");
       if (!held || i === RENAME_TRIES) throw e;
-      await new Promise((resolve) => setTimeout(resolve, RENAME_PAUSE_MS * i));
+      // a random pause, so that a reader in a loop and this rename do not keep meeting
+      await new Promise((resolve) => setTimeout(resolve, 5 + Math.random() * Math.min(RENAME_PAUSE_MS, 10 * i)));
     }
   }
 }

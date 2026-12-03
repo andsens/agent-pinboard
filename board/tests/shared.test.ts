@@ -57,9 +57,14 @@ test("a reader never sees a part of a board file", async () => {
   const { board } = await one.addPin(me, "status", { summary: "x".repeat(160), detail: "y".repeat(4000) });
   let writing = true;
   const writes = (async () => {
-    for (let i = 0; i < 40; i++) await one.addPin(me, "status", { summary: `s${i}`, detail: "z".repeat(4000) });
-    writing = false;
+    try {
+      for (let i = 0; i < 40; i++) await one.addPin(me, "status", { summary: `s${i}`, detail: "z".repeat(4000) });
+    } finally {
+      // a writer that failed ends the reads too, and the test fails on its error below
+      writing = false;
+    }
   })();
+  writes.catch(() => {});
   let reads = 0;
   while (writing) {
     // a board is replaced in one step, so get and list parse a whole file
