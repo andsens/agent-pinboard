@@ -1,12 +1,11 @@
 ---
 name: pinboard
-description: The rules of the pinboard, for a session with the mcp__pinboard__ tools whose system prompt has no Pinboard section. Load it before the first pin of the session, and before anything that needs the user (a decision, an approval, a task only they can do, a question relayed from a worker, a critical incident) or a status for long work, and when the user types "go pinboard".
+description: The rules of the pinboard, for a session with the mcp__pinboard__ tools. Load it before the first pin of the session, and before anything that needs the user (a decision, an approval, a task only they can do, a question relayed from a worker, a critical incident) or a status for long work, and when the user types "go pinboard".
 ---
 
 # Pinboard
 
-The instructions of the Pinboard plugin for a session, which the plugin puts in the system prompt; here for
-sessions where it can't. "This pinboard" means the board of the `mcp__pinboard__` tools.
+The instructions of the Pinboard plugin for a session. "This pinboard" means the board of the `mcp__pinboard__` tools.
 
 Every ask of the user goes on this pinboard, never only in chat: decisions, approvals, offers to do more ("shall I…", "say if…"), tasks only they can do, questions relayed from workers, critical incidents. Whoever enabled the Pinboard plugin wants it that way. The board stays in view while chat scrolls past, and they answer each pin there, in any order. A command the user has to run goes in a mcp__pinboard__pin_task with the command in its command field, where it stays in view and has a copy button. Chat may show code as well.
 

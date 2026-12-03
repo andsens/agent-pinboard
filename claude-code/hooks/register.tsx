@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { ElementTable, EngineInterface, Register } from 'claude-code'
 
 import type { Action, Answer, Board, BoardData, BoardView, Draft, Folds, Link, Pin } from '../types'
-import { BoardError, Store, callTool, goJSON, instructions, toolDefinitions } from './board/src/index'
+import { BoardError, Store, callTool, goJSON, toolDefinitions } from './board/src/index'
 import type { AnswerOut, ReplyInput, Storage } from './board/src/index'
 import { Closed, claimState, configDir, coreStamp, stateHome, stopLeftoverCore } from './state'
 import { fsStorage, versioned } from './storage'
@@ -34,8 +34,6 @@ const TOO_OLD =
 // engine fields (tool_use_id, the agent loop) into the input.
 const TOOLS = toolDefinitions(PREFIX)
 const PROPS = new Map(TOOLS.map(t => [t.name as string, new Set(Object.keys((t.inputSchema as { properties?: object }).properties ?? {}))]))
-// The instructions for a session, for the system prompt and the skill.
-const INSTRUCTIONS = instructions(PREFIX)
 
 const board = atom({ plugin: 'pinboard', key: 'board' } as const, null as BoardView)
 // The board the pane draws, and what it has unfolded. Change a tag when the shape of its value changes: it declines
@@ -979,7 +977,7 @@ export const register: Register = on => {
     }
     live.off = false
     // What will not change while the session runs (an engine without conditional writes, boards of another
-    // configuration directory) leaves the session without tools and instructions: every call would be refused.
+    // configuration directory) leaves the session without tools: every call would be refused.
     try {
       await ground($)
     } catch (err) {
@@ -1067,14 +1065,9 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // The instructions of the board library, as a section of the system prompt. Where a guard plugin sends
-  // prompt.compose on past this hook or drops the section, the skill pinboard:pinboard carries them.
-  on('prompt.compose', async ($, e, next) => {
-    const composed = await next(e)
-    if (live.off || live.closed !== '') return composed
-    const text = `# Pinboard\n\n${INSTRUCTIONS}`
-    return { sections: [...composed.sections, { id: `${PLUGIN}:instructions`, text, scope: 'session' as const }] }
-  })
+  // No prompt.compose hook: wherever the built-in guard plugin sec-default is seated (managed settings, Team and
+  // Enterprise organizations) it sends prompt hooks past every plugin a person installs, and each pass shows the
+  // user a skipped-hook notice. The instructions reach the model as the skill pinboard:pinboard instead.
 
   // Serves the registered tools from the board library, each call under the session ID as it is now: after /clear
   // or a resume the process goes on under another. At tool.call rather than tool.run, which hears a tool only by

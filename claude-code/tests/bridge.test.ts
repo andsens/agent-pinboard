@@ -121,15 +121,14 @@ test('an unflush that the store turns down is not tried again', async ($, on) =>
   expect(w.prompts[1]).toContain('second')
 })
 
-test('the system prompt gets a section with the instructions of the board library', async ($, on) => {
+test('the system prompt gets no section: the guard plugin would pass a prompt.compose hook by with a notice', async ($, on) => {
   on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'You are Claude.', scope: 'shared' as const }] }))
   const facts = { model: 'm', promptModel: 'm', surfaces: ['desktop' as const], tools: [], outputStyle: null, traits: [] }
   const w = world()
   await start($, on, w)
+  expect(w.tools.length).toBeGreaterThan(0)
   const { sections } = await $.prompt.compose(facts)
-  expect(sections.map(s => s.id)).toEqual(['intro', 'pinboard:instructions'])
-  expect(sections[1]?.scope).toBe('session')
-  expect(sections[1]?.text).toContain('mcp__pinboard__pin_task')
+  expect(sections.map(s => s.id)).toEqual(['intro'])
   expect(w.toasts).toEqual([])
 })
 

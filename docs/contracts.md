@@ -344,9 +344,9 @@ call as busy ([board/README.md](../board/README.md)).
 ### Guidance
 
 How agents use the board lives in the library: the instructions for a session (`instructions(prefix)`) and the tool
-descriptions. Each host puts the instructions in the system prompt (section 7). Claude Code cuts both at 4,096
-characters, so the instructions stay under 3,072 characters without a prefix and every description under 3,840,
-checked by a test. The texts speak of Pinboard, the plugin and the host, so they hold in both hosts as they are.
+descriptions. The Paseo bridge puts the instructions in the system prompt, the Claude Code bridge ships them as a
+skill (section 7). Claude Code cuts both at 4,096 characters, so the instructions stay under 3,072 characters without
+a prefix and every description under 3,840, checked by a test. The texts speak of Pinboard, the plugin and the host, so they hold in both hosts as they are.
 
 The instructions cover:
 
@@ -489,9 +489,9 @@ The plugin in `claude-code/`, one hooks module, Claude Code 2.1.334 or newer; de
 - **Tools**: registered at session start with `$.tool.register` as `mcp__pinboard__<name>` and answered at
   `tool.call`, with the session ID, read at every call, as the agent ID. An error result comes back as the denial
   text. Inside a session that Paseo runs (`PASEO_AGENT_ID` set) the plugin stands down.
-- **Rules**: the instructions with the prefix `mcp__pinboard__` go in the system prompt as the section
-  `pinboard:instructions` (`prompt.compose`). Where a guard plugin keeps that section out, the skill
-  `pinboard:pinboard` carries the same text.
+- **Rules**: the instructions with the prefix `mcp__pinboard__` are the skill `pinboard:pinboard`. Nothing goes in
+  the system prompt: the guard plugin `sec-default` passes the prompt hooks of a plugin a person installs by, with a
+  notice to the user each time.
 - **Pane**: a band above the prompt while the session owns a board, with a dot while something is unseen and the
   number of queued answers, opens the pane (also `/pinboard-pane`), the board drawn with the elements of the plugin
   API. The module reads the board of the session once a second, which is how a claim by another session shows.

@@ -15,12 +15,12 @@ The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, it
 | `hooks/state.ts` | The state directory, the check of the configuration directory, the core left from 0.3.0 |
 | `hooks/board/src/` | The board library: a copy of `board/src` made by `node scripts/sync-board.mjs`. Generated; edit `board/` |
 | `types/index.d.ts` | The plugin state the band and the pane read: the board of the session, what the pane unfolded |
-| `skills/pinboard/SKILL.md` | The same instructions as a skill, for sessions without the system-prompt section |
+| `skills/pinboard/SKILL.md` | The instructions of the library as a skill, the way the rules reach the model |
 | `tests/world.ts` | The engine for the tests: files in memory, with writes on a condition |
 | `tests/store.test.ts`, `tests/open.test.ts`, `tests/storage.test.ts` | The start and the first pin; opening the boards and what other sessions do to them (old engine, configuration directory, core from 0.3.0); framed files and torn reads |
 | `tests/faults.test.ts` | The engine misbehaving: midway reads, failing writes, torn files, a core of 0.3.0 that comes back |
 | `scripts/multi-session.sh`, `scripts/driver/` | Real sessions at once on one temporary state directory, with no model call |
-| `tests/bridge.test.ts`, `tests/pane.test.tsx` | Delivery, tools and the system prompt; the pane. `claude plugin test claude-code` runs all of them |
+| `tests/bridge.test.ts`, `tests/pane.test.tsx` | Delivery and tools; the pane. `claude plugin test claude-code` runs all of them |
 
 ## What it does
 
@@ -51,12 +51,11 @@ The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, it
   the library comes back as the denial text (JSON with `error`). `tool.call` skips the permission check. A first pin
   or a claim can wait up to about 7 seconds on a busy board (see the library), and a board that stays busy is refused
   with the words of the library.
-- **System prompt**: the text `instructions('mcp__pinboard__')` of the library goes into the system prompt as the
-  section `pinboard:instructions` (a `prompt.compose` hook), so the tool names in it carry the prefix. With managed
-  settings, and in a Team or Enterprise organization, the built-in plugin `sec-default` keeps every plugin a person
-  installs out of the system prompt: the session then shows a notice that the hook was skipped, and the model loads the
-  same text as the skill `pinboard:pinboard` before pinning anything. The section comes back when the managed settings
-  enable the plugin themselves (With managed settings, below).
+- **Rules**: the text `instructions('mcp__pinboard__')` of the library, with the tool names under their prefix, is
+  the skill `pinboard:pinboard`, which the model loads before its first pin. The plugin puts nothing in the system
+  prompt: wherever the built-in plugin `sec-default` is seated (on a machine with managed settings, and in a Team or
+  Enterprise organization) it sends every prompt hook of a plugin a person installs on past it, and the session shows
+  a notice for each one it passed.
 - **Poll**: once a second the module reads the board of the session, one file. That is how a claim or a transfer by
   another session shows. A session without a board looks for one every 5 seconds, which can mean reading every board.
 - **Delivery** (implicit Go): when the session runs no turn and the board has had no answer change for 3 seconds, the
@@ -64,10 +63,10 @@ The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, it
   `delivered`. When the submit fails or the prompt is refused (a hook, a limit of the host) it puts the answers back
   with `unflush` and tries again after 30 seconds. Only the session that owns a board delivers it. When answers stay
   queued all the same, type `go pinboard` in the chat: the agent then takes every queued answer itself.
-- **Inside Paseo**: in a session that Paseo runs, the plugin stands down: no boards, no tools, no delivery, no
-  `/pinboard-pane` and no system-prompt section. It takes that from `PASEO_AGENT_ID` in the environment at session
-  start. Such a session gets its board from the Paseo plugin, and has none when that plugin is not installed or the
-  agent is not interactive. A board the band or the pane still held from a session outside Paseo is dropped.
+- **Inside Paseo**: in a session that Paseo runs, the plugin stands down: no boards, no tools, no delivery and no
+  `/pinboard-pane`. It takes that from `PASEO_AGENT_ID` in the environment at session start. Such a session gets its
+  board from the Paseo plugin, and has none when that plugin is not installed or the agent is not interactive. A
+  board the band or the pane still held from a session outside Paseo is dropped.
 - **Band**: above the prompt, while the session owns a board: "Pinboard", a dot while something on the board is unseen,
   the number of queued answers, and Open on the right, which opens the pane.
 - **Pane**: the board, drawn with the elements of the plugin API beside the chat (the desktop app, the terminal in
@@ -141,28 +140,6 @@ git clone https://github.com/andsens/pinboard
 
 A session in a terminal reloads the module after every save; the desktop app's sessions do so with
 `CLAUDE_CODE_PLUGIN_DIR_WATCH=1` set the same way as `CLAUDE_CODE_PLUGIN_DIRS`.
-
-### With managed settings
-
-Where managed settings exist (`managed-settings.json` or a file in `managed-settings.d` of the Claude Code
-directory of the system), a plugin installed by a person works, but its rules stay out of the system prompt and
-reach the model only as the skill. To get the section, the managed settings name a marketplace with the plugin,
-enable the plugin and list it in `appendPlugins`:
-
-```json
-{
-  "extraKnownMarketplaces": {
-    "pinboard": { "source": { "source": "directory", "path": "/path/to/marketplace" } }
-  },
-  "enabledPlugins": { "pinboard@pinboard": true },
-  "appendPlugins": ["pinboard@pinboard"]
-}
-```
-
-The folder at `path` holds `.claude-plugin/marketplace.json` with a plugin `pinboard` whose `source` is the
-plugin folder beside it (`"./pinboard"`, a copy of `claude-code/`). Leave the plugin out of
-`CLAUDE_CODE_PLUGIN_DIRS` then, or it loads twice. `prependPlugins` stays unset: setting it takes `sec-default`
-out of its seat. Seen to work with Claude Code 2.1.330.
 
 ## Updating
 
