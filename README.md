@@ -139,9 +139,11 @@ Claude Code unless the setting Port of the plugin names another, and refuses eve
 on macOS or `%LOCALAPPDATA%\pinboard` on Windows: those of Paseo agents in `paseo/` there, those of Claude Code
 sessions in `claude-code/`. Each of the two is the state directory of one core. Nothing leaves the machine.
 Boards of 0.2.x lie in the directory above the two and are not moved: see Updating from 0.2.x in
-[paseo/README.md](paseo/README.md) and [claude-code/README.md](claude-code/README.md).
+[paseo/README.md](paseo/README.md), which has the commands that move them, and in
+[claude-code/README.md](claude-code/README.md).
 
-A core writes its address to `core.json` in its state directory, and a session with a board has it in the
+A core writes its address to `core.json` in its state directory. Every interactive Paseo agent that the plugin
+gives the pinboard tools, and every Claude Code session whose plugin has a core, has that address in the
 environment as `PINBOARD_URL` ([docs/contracts.md](docs/contracts.md), section 6), which scripts read in place of a
 port. `pinboard stop` asks the core of a
 state directory to exit.

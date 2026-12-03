@@ -280,11 +280,11 @@ export type CoreFile = { url: string; id: string }
 
 /**
  * The `core.json` of a state directory, which each core writes once it listens; undefined without one, and for one
- * without an ID, which names no core.
+ * without an ID, which names no core. `sysname` is the word of uname, for the separator, as in `stateHome`.
  */
-export async function coreFile($: EngineInterface, dir: string): Promise<CoreFile | undefined> {
+export async function coreFile($: EngineInterface, dir: string, sysname: string): Promise<CoreFile | undefined> {
   try {
-    const file = json(await $.fs.read(`${dir}${dir.startsWith('/') ? '/' : '\\'}core.json`))
+    const file = json(await $.fs.read(`${dir}${sysname === 'Windows_NT' ? '\\' : '/'}core.json`))
     const url = field(file, 'url')
     const id = field(file, 'id')
     return typeof url === 'string' && typeof id === 'string' && id !== '' ? { url, id } : undefined
@@ -310,7 +310,17 @@ export async function probe($: EngineInterface, file: CoreFile): Promise<Core | 
 }
 
 /** Where every core listened before each host had a core of its own. */
-export const OLD_CORE = 'http://127.0.0.1:48790'
+export const OLD_PORT = 48790
+export const OLD_CORE = `http://127.0.0.1:${OLD_PORT}`
+
+/**
+ * The command that ends the program listening on a TCP port, as stopListener in paseo/server/core.ts: for PowerShell
+ * on Windows, for a shell elsewhere. `sysname` is the word of uname.
+ */
+export function stopListener(port: number, sysname: string): string {
+  if (sysname === 'Windows_NT') return `Stop-Process -Id (Get-NetTCPConnection -LocalPort ${port} -State Listen).OwningProcess`
+  return sysname === 'Linux' ? `fuser -k -TERM ${port}/tcp` : `lsof -ti tcp:${port} -s tcp:LISTEN | xargs kill`
+}
 
 /**
  * Whether a core from before `core.json` still runs at `OLD_CORE`: its health is a bare 204 and it lists boards. Such

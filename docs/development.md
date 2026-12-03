@@ -50,8 +50,9 @@ claude plugin test claude-code
 ```
 
 From a checkout the plugin starts `pinboard` from the PATH, or the binary of the setting Binary. Point Binary at
-the core built from the same checkout: the plugin finds its core through `core.json` and `GET /api/health`, which a
-core of 0.2.x lacks, and it doesn't start a binary that knows no `--version`.
+the core built from the same checkout: the plugin finds its core through `core.json` and the `id` in the answer of
+`GET /api/health`. A core of 0.2.x writes no `core.json` and answers the health with a bare `204`, and the plugin
+doesn't start a binary that knows no `--version`.
 
 ## Nix
 

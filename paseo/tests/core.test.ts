@@ -6,7 +6,21 @@ import { EventEmitter } from "node:events";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { CoreServer, type Launch, baseOf, checkCore, launchOf, listenAddr, listeningUrl, mcpUrl, serveArgs, stateHome, stopChild } from "../server/core";
+import {
+  CoreServer,
+  type Launch,
+  baseOf,
+  checkCore,
+  commandLine,
+  launchOf,
+  listenAddr,
+  listeningUrl,
+  mcpUrl,
+  serveArgs,
+  stateHome,
+  stopChild,
+  stopListener,
+} from "../server/core";
 
 const spawnIt = ({ command, args }: Launch) => spawn(command, args, { stdio: "pipe" }) as ChildProcessWithoutNullStreams;
 const terminate = async (child: ChildProcessWithoutNullStreams) => {
@@ -198,25 +212,68 @@ describe("CoreServer", () => {
     await expect(core.url({ binary: "/nonexistent/pinboard", state: "" })).rejects.toThrow(/ENOENT/);
     await expect(core.url({ binary: script(`exec sleep 30`), state: "" })).rejects.toThrow(/no "listening" line within 300 ms/);
     for (const line of ["/s is served by the core at http://127.0.0.1:9001 (pid 7, version 1.2.3)", "/s is locked by another core, which doesn't answer"]) {
-      await expect(core.url({ binary: script(`echo "pinboard: ${line}" >&2; exit 1`), state: "/s" })).rejects.toThrow(
-        /\/s is .* Another core serves the state directory: .*pinboard-dev.*started by hand or left behind.* stop that core with: pinboard stop --state \/s$/,
+      const bin = script(`echo "pinboard: ${line}" >&2; exit 1`);
+      const error: Error = await core.url({ binary: bin, state: "/s" }).then(
+        () => new Error("started"),
+        (e) => e,
       );
+      expect(error.message).toMatch(/\/s is .* Another core serves the state directory: .*pinboard-dev.*started by hand or left behind.* stop that core with: /);
+      // the binary the plugin started, which a release install has in no PATH
+      expect(error.message.endsWith(`stop that core with: ${bin} stop --state /s`)).toBe(true);
     }
     await core.stop();
   });
 
-  it("says who holds the port: a core from before the lock by its bare 204, with the command that stops it", async () => {
+  it("names the stop command with the binary it starts and the state directory, quoted for the shell", async () => {
+    const lock = `echo "pinboard: it is served by the core at http://127.0.0.1:9001 (pid 7, version 1.2.3)" >&2; exit 1`;
+    const hint = async (core: CoreServer, config: Parameters<CoreServer["url"]>[0]) => {
+      const message: string = await core.url(config).then(
+        () => "started",
+        (e: Error) => e.message,
+      );
+      return message.slice(message.indexOf("stop that core with: "));
+    };
+    const core = () => new CoreServer(spawnIt, terminate, () => {}, script(lock), "/tmp/dev core/pinboard");
+    // the default path of macOS has a space
+    expect(await hint(core(), { binary: "", state: "/Users/u/Library/Application Support/pinboard/paseo" })).toMatch(
+      /^stop that core with: \S+\/pinboard stop --state '\/Users\/u\/Library\/Application Support\/pinboard\/paseo'$/,
+    );
+    // a relative state directory as the core resolves it
+    expect(await hint(core(), { binary: "", state: "rel dir" })).toContain(` stop --state '${join(process.cwd(), "rel dir")}'`);
+    // a name on PATH stays a name
+    const onPath = new CoreServer(() => spawnIt({ command: script(lock), args: [], group: false }), terminate, () => {}, "pinboard");
+    expect(await hint(onPath, { binary: "", state: "/s" })).toBe("stop that core with: pinboard stop --state /s");
+    // a dev core is the one built from the checkout
+    const dev = new CoreServer(() => spawnIt({ command: script(lock), args: [], group: false }), terminate, () => {}, "pinboard", "/tmp/dev core/pinboard");
+    expect(await hint(dev, { binary: "", state: "/s", checkout: "/c" })).toBe("stop that core with: '/tmp/dev core/pinboard' stop --state /s");
+
+    expect(commandLine(["/opt/it's/pinboard", "stop", "--state", "/a b"], "linux")).toBe(`'/opt/it'\\''s/pinboard' stop --state '/a b'`);
+    expect(commandLine(["C:\\bin\\pinboard.exe", "stop", "--state", "C:\\Users\\a b\\it's"], "win32")).toBe("C:\\bin\\pinboard.exe stop --state 'C:\\Users\\a b\\it''s'");
+    expect(commandLine(["C:\\Program Files\\pinboard.exe", "stop"], "win32")).toBe("& 'C:\\Program Files\\pinboard.exe' stop");
+  });
+
+  it("says who holds the port: a core from before the lock by its bare 204 and its board list, with the command that stops the holder", async () => {
     const taken = (port: number) => script(`echo "pinboard: 127.0.0.1:${port} is taken by another program (address already in use)" >&2; exit 1`);
-    const answers: [string, (res: ServerResponse) => void, RegExp][] = [
-      ["an earlier core", (res) => res.writeHead(204).end(), /address already in use.* A core of an earlier version still runs on port \d+, .*stop the old one with: pkill -x pinboard$/],
-      ["a core of today", (res) => res.writeHead(200).end('{"name":"pinboard","version":"1.2.3","state":"/s","id":"x"}'), /Another program holds the port: stop it, or set another Port in the Pinboard settings$/],
-      ["another program", (res) => res.writeHead(404).end(), /Another program holds the port: stop it, or set another Port in the Pinboard settings$/],
+    const other = /Another program holds the port: stop it, or set another Port in the Pinboard settings$/;
+    const boards = (res: ServerResponse) => res.writeHead(200).end('{"boards":[]}');
+    const answers: [string, (req: IncomingMessage, res: ServerResponse) => void, RegExp, string[]][] = [
+      [
+        "an earlier core",
+        (req, res) => (req.url === "/api/health" ? res.writeHead(204).end() : boards(res)),
+        /address already in use.* A core of an earlier version still runs on port \d+, .*may belong to a Paseo or a Claude Code session with an older pinboard plugin, which starts it again: update or close that first, then stop the core with: /,
+        ["GET /api/health", "GET /api/boards"],
+      ],
+      ["a core of today", (_, res) => res.writeHead(200).end('{"name":"pinboard","version":"1.2.3","state":"/s","id":"x"}'), other, ["GET /api/health"]],
+      ["another program", (_, res) => res.writeHead(404).end(), other, ["GET /api/health"]],
+      // a bare 204 alone is no core
+      ["a program that answers 204 to everything", (_, res) => res.writeHead(204).end(), other, ["GET /api/health", "GET /api/boards"]],
+      ["a program with a 204 and another list", (req, res) => (req.url === "/api/health" ? res.writeHead(204).end() : res.writeHead(200).end("[]")), other, ["GET /api/health", "GET /api/boards"]],
     ];
-    for (const [what, answer, want] of answers) {
+    for (const [what, answer, want, asks] of answers) {
       const asked: string[] = [];
       const program = await standIn((req, res) => {
         asked.push(`${req.method} ${req.url}`);
-        answer(res);
+        answer(req, res);
       });
       try {
         const error: Error = await new CoreServer(spawnIt, terminate).url({ binary: taken(program.port), state: "/s", port: String(program.port) }).then(
@@ -225,7 +282,10 @@ describe("CoreServer", () => {
         );
         expect(`${what}: ${error.message}`).toMatch(want);
         expect(error.message.includes("set another Port")).toBe(what !== "an earlier core");
-        expect(asked).toEqual(["GET /api/health"]);
+        // the holder of the port goes, and no other process of that name
+        if (what === "an earlier core") expect(error.message.endsWith(`stop the core with: ${stopListener(String(program.port))}`)).toBe(true);
+        expect(error.message).not.toMatch(/pkill|taskkill/);
+        expect(asked, what).toEqual(asks);
       } finally {
         program.close();
       }
@@ -233,6 +293,57 @@ describe("CoreServer", () => {
     // nobody answers there any more
     const { port } = await standIn(() => {}).then((p) => (p.close(), p));
     await expect(new CoreServer(spawnIt, terminate).url({ binary: taken(port), state: "/s", port: String(port) })).rejects.toThrow(/set another Port in the Pinboard settings$/);
+
+    expect(stopListener("48790", "linux")).toBe("fuser -k -TERM 48790/tcp");
+    expect(stopListener("48790", "darwin")).toBe("lsof -ti tcp:48790 -s tcp:LISTEN | xargs kill");
+    expect(stopListener("48790", "win32")).toBe("Stop-Process -Id (Get-NetTCPConnection -LocalPort 48790 -State Listen).OwningProcess");
+  });
+
+  it("keeps a failed start for a while: the uses that follow fail the same way and start nothing", async () => {
+    const program = await standIn((_, res) => res.writeHead(404).end());
+    const bin = script(`echo "pinboard: 127.0.0.1:${program.port} is taken by another program (address already in use)" >&2; exit 1`);
+    const spawned = vi.fn(spawnIt);
+    const core = new CoreServer(spawned, terminate, () => {}, "pinboard", "pinboard-dev", undefined, undefined, 400);
+    const config = { binary: bin, state: "/s", port: String(program.port) };
+    const failure = () => core.url(config).then(() => new Error("started"), (e: Error) => e);
+    try {
+      const first = await failure();
+      expect(first.message).toMatch(/Another program holds the port/);
+      // every agent launch asks for the core
+      expect(await failure()).toBe(first);
+      expect(await failure()).toBe(first);
+      expect(spawned).toHaveBeenCalledTimes(1);
+      // a changed setting starts at once, and drops the failure
+      const ok = script(`echo "listening http://127.0.0.1:5555"; exec sleep 30`);
+      expect(await core.url({ ...config, binary: ok })).toBe("http://127.0.0.1:5555");
+      expect(await failure()).not.toBe(first);
+      expect(spawned).toHaveBeenCalledTimes(3);
+      // so does a stop
+      await core.stop();
+      await failure();
+      expect(spawned).toHaveBeenCalledTimes(4);
+      // and the time
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      await failure();
+      expect(spawned).toHaveBeenCalledTimes(5);
+    } finally {
+      await core.stop();
+      program.close();
+    }
+  });
+
+  it("keeps no failure of a start that a stop ended", async () => {
+    const bin = script(`exec sleep 30`);
+    const core = new CoreServer(spawnIt, terminate);
+    const url = core.url({ binary: bin, state: "" });
+    url.catch(() => {});
+    await vi.waitFor(() => expect(core["running"]?.child).toBeDefined());
+    await core.stop();
+    await expect(url).rejects.toThrow(/exited \(SIGTERM\)/);
+    const ok = core.url({ binary: bin, state: "" });
+    ok.catch(() => {});
+    await vi.waitFor(() => expect(core["running"]?.child).toBeDefined());
+    await core.stop();
   });
 
   it("restarts the core when the port changes", async () => {
@@ -264,6 +375,26 @@ describe("CoreServer", () => {
     expect(Date.now() - before).toBeLessThan(2000);
     expect(child.signalCode).toBe("SIGTERM");
     expect(closed).not.toHaveBeenCalled();
+  });
+
+  it("stops when the signal can't be sent, as a taskkill that fails", async () => {
+    const bin = script(`echo "listening http://127.0.0.1:4444"; exec sleep 30`);
+    const core = new CoreServer(
+      spawnIt,
+      async (child, signal) => {
+        if (signal === "SIGTERM") throw new Error("taskkill: exit 1");
+        child.kill(signal);
+      },
+      () => {},
+      "pinboard",
+      "pinboard-dev",
+      undefined,
+      100,
+    );
+    await core.url({ binary: bin, state: "" });
+    const child = core["running"]!.child;
+    await expect(core.stop()).resolves.toBeUndefined();
+    await vi.waitFor(() => expect(child.signalCode).toBe("SIGKILL"));
   });
 
   it("kills a core that does not exit on the signal, and carries on", async () => {
@@ -360,7 +491,7 @@ describe("a core left on the state directory", () => {
     ];
     for (const [what, args, asked] of cases) {
       const w = await world(...args);
-      const core = new CoreServer(spawnIt, terminate);
+      const core = new CoreServer(spawnIt, terminate, () => {}, "pinboard", "pinboard-dev", undefined, undefined, 0);
       try {
         await expect(core.url(w.config), what).rejects.toThrow(/is served by the core at .* Another core serves the state directory/);
         expect(w.asked, what).toEqual(asked);
@@ -404,6 +535,60 @@ describe("a core left on the state directory", () => {
       await core.stop();
       writeFileSync(w.left, "");
       expect(await core.url(w.config)).toBe("http://127.0.0.1:5555");
+      expect(w.asked).toEqual(exits);
+    } finally {
+      await core.stop();
+      w.close();
+    }
+  });
+
+  it("stays at the start after a stop of the core of another state directory: a changed State setting", async () => {
+    const w = await world(named);
+    const core = new CoreServer(spawnIt, terminate);
+    try {
+      // the own core, on the directory of the setting before
+      await core.url({ binary: script(`echo "listening http://127.0.0.1:4444"; exec sleep 30`), state: "/elsewhere" });
+      // the core on the new directory was started by hand
+      await expect(core.url(w.config)).rejects.toThrow(/is served by the core at/);
+      expect(w.asked).toEqual([]);
+    } finally {
+      await core.stop();
+      w.close();
+    }
+  });
+
+  it("is asked to exit at the next start on its directory, also after a core on another directory", async () => {
+    const w = await world(named);
+    rmSync(w.left);
+    const core = new CoreServer(spawnIt, terminate);
+    try {
+      await core.url(w.config);
+      await core.url({ binary: script(`echo "listening http://127.0.0.1:4444"; exec sleep 30`), state: "/elsewhere" });
+      writeFileSync(w.left, "");
+      expect(await core.url(w.config)).toBe("http://127.0.0.1:5555");
+      expect(w.asked).toEqual(exits);
+    } finally {
+      await core.stop();
+      w.close();
+    }
+  });
+
+  it("is asked to exit at the start after a stop when the Binary script was gone already, its core in the background", async () => {
+    const w = await world(named);
+    rmSync(w.left);
+    // the stand-in for the core holds the streams for a moment after the script
+    const bin = script(
+      `if [ -e "${w.left}" ]; then echo "pinboard: ${w.state} is served by the core at ${w.origin} (pid 7, version 1.2.3)" >&2; exit 1; fi\n` +
+        `echo "listening http://127.0.0.1:5555"; sleep 2 &`,
+    );
+    const core = new CoreServer(spawnIt, terminate);
+    try {
+      await core.url({ ...w.config, binary: bin });
+      const child = core["running"]!.child;
+      await vi.waitFor(() => expect(child.exitCode).toBe(0));
+      await core.stop();
+      writeFileSync(w.left, "");
+      expect(await core.url({ ...w.config, binary: bin })).toBe("http://127.0.0.1:5555");
       expect(w.asked).toEqual(exits);
     } finally {
       await core.stop();

@@ -46,7 +46,8 @@ What it does:
 - **Inside Paseo**: in a session that Paseo runs, the plugin stands down: no core, no tools, no delivery, no
   `/pinboard-pane` and no system-prompt section. It takes that from `PASEO_AGENT_ID` in the environment at session
   start, whatever `PINBOARD_URL` says. Such a session gets its board from the Paseo plugin, and has no board when the
-  Paseo plugin is not installed.
+  Paseo plugin is not installed or has no core, or when the agent is not interactive. A board the band or the pane
+  still held from a session outside Paseo is dropped.
 - **Tools**: in place of an MCP server entry, the plugin reads `initialize` and `tools/list` from
   `<core>/mcp?agent=<session ID>` and registers each tool as `mcp__pinboard__<tool>`, answering the calls by
   forwarding them to the core with the same address, with only the properties of the input schema of the tool (the
@@ -160,13 +161,18 @@ uninstall first.
 
 Up to 0.2.x both plugins shared one core on port 48790, with the boards of both in the state directory of pinboard.
 The core of this plugin now listens on 48791.
-The boards of Claude Code sessions stay there and are not moved, so a session starts without its earlier board and
-the pins on it. To keep the old boards, copy `boards/` of the state directory of pinboard into
-`claude-code/boards/` while no core runs.
+The boards of Claude Code sessions stay there, among those of Paseo agents, and are not moved, so a session starts
+without its earlier board and the pins on it. To keep the old boards, move those of Claude Code sessions into
+`claude-code/` there while no core runs: Updating from 0.2.x in [paseo/README.md](../paseo/README.md) says how to
+tell the boards of the two apart, with the commands that move each to its place.
 
-A core of 0.2.x that still runs is not replaced, and has no stop command: stop it by name, with `pkill -x pinboard`
-on Linux and macOS or `taskkill /IM pinboard.exe /F` on Windows, which stops every core, those of this version too. While it runs it also holds
-the port of the Paseo plugin. The plugin says so once in a toast, when it starts its first core and finds the old one on port 48790.
+A core of 0.2.x that still runs is not replaced, and has no stop command. While it runs it also holds the port of
+the Paseo plugin. The plugin says so once in a toast, when it starts its first core and finds the old one on port
+48790 (its health is a bare `204` and it lists boards). That core may belong to a Paseo or a Claude Code session with
+an older pinboard plugin, which starts it again: update the plugin there or close the session first. The toast then
+gives the command that ends the program listening on port 48790 and no other core: `fuser -k -TERM 48790/tcp` on
+Linux, `lsof -ti tcp:48790 -s tcp:LISTEN | xargs kill` on macOS, and in PowerShell on Windows
+`Stop-Process -Id (Get-NetTCPConnection -LocalPort 48790 -State Listen).OwningProcess`.
 
 ### Uninstalling
 
@@ -175,8 +181,8 @@ drop the marketplace, and stop the core. These files stay until deleted by hand:
 
 - **State**: `$XDG_STATE_HOME/pinboard/claude-code`, or `~/.local/state/pinboard/claude-code` without that variable;
   `~/Library/Application Support/pinboard/claude-code` on macOS and `%LOCALAPPDATA%\pinboard\claude-code` on Windows. It holds `boards/` (one JSON file per board, image attachments
-  in a folder per board), `answers/` (large answers saved as files), `core.json` (the address, process ID and version
-  of the core), `lock` and `core.log`, the output of the core, which only grows. The core of the Paseo plugin
+  in a folder per board), `answers/` (large answers saved as files), `core.json` (the address, process ID, version
+  and ID of the core), `lock` and `core.log`, the output of the core, which only grows. The core of the Paseo plugin
   keeps its state beside it, in `paseo/` of the folder above.
 - **Cached cores**: `pinboard/cores/` in the cache directory named under Core above, one folder per release. The
   Paseo plugin uses the same cache.

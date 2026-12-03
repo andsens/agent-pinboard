@@ -19,6 +19,8 @@ export const DEFAULT_PORT = 48790;
 const HEALTH_TIMEOUT_MS = 2_000;
 /** How long a core that was told to stop gets to exit before it is killed. */
 const STOP_TIMEOUT_MS = 5_000;
+/** How long a failed start stands for the uses that follow, each of which would start a core that fails the same way. */
+const FAILURE_MS = 10_000;
 
 export interface ServeConfig {
   /** The pinboard binary: a path (a leading `~` is the home directory), or a name on PATH; empty for the default. */
@@ -193,6 +195,34 @@ export async function exitCoreOf(state: string): Promise<boolean> {
   return exit?.status === 202;
 }
 
+/**
+ * Whether a core from before the lock and `core.json` answers at `origin`: its health is a bare 204 and it lists
+ * boards.
+ */
+async function oldCoreAt(origin: string): Promise<boolean> {
+  if ((await ask(`${origin}/api/health`))?.status !== 204) return false;
+  const boards = await ask(`${origin}/api/boards`);
+  return boards?.status === 200 && Array.isArray(boards.body?.boards);
+}
+
+/** The command that ends the program listening on a TCP port: for PowerShell on Windows, for a shell elsewhere. */
+export function stopListener(port: string, platform: NodeJS.Platform = process.platform): string {
+  if (platform === "win32") return `Stop-Process -Id (Get-NetTCPConnection -LocalPort ${port} -State Listen).OwningProcess`;
+  return platform === "linux" ? `fuser -k -TERM ${port}/tcp` : `lsof -ti tcp:${port} -s tcp:LISTEN | xargs kill`;
+}
+
+/**
+ * A command line of words, each quoted where the shell would split or expand it: for PowerShell on Windows, which
+ * runs a quoted command behind `&`, for a POSIX shell elsewhere.
+ */
+export function commandLine(words: string[], platform: NodeJS.Platform = process.platform): string {
+  const windows = platform === "win32";
+  const quoted = words.map((word) =>
+    (windows ? /^[\w@%+=:,./\\-]+$/ : /^[\w@%+=:,./-]+$/).test(word) ? word : `'${word.replace(/'/g, windows ? "''" : "'\\''")}'`,
+  );
+  return (windows && quoted[0] !== words[0] ? "& " : "") + quoted.join(" ");
+}
+
 /** The MCP URL of the core for one agent (contract section 5). */
 export function mcpUrl(base: string, agentId: string): string {
   const url = new URL("mcp", base);
@@ -202,6 +232,10 @@ export function mcpUrl(base: string, agentId: string): string {
 
 interface Running {
   key: string;
+  /** The state directory, as the core resolves it. */
+  state: string;
+  /** Set by `stop`: what the start says from then on is no failure to keep. */
+  stopped?: boolean;
   /** The process of the latest start, and whether its streams closed. */
   child: ChildProcessWithoutNullStreams;
   closed: boolean;
@@ -216,12 +250,19 @@ interface Running {
  *
  * A start that finds a core on the state directory asks that core to exit and starts once more, when the core can be
  * a leftover of this plugin: at the first start (the daemon before was killed and its core lives on) and at the
- * start after a stop (a Binary that is a script leaves the core behind when the script is stopped). At any other
- * start the core belongs to another plugin that runs, and stays.
+ * next start on a state directory whose core this plugin stopped (a Binary that is a script leaves the core behind,
+ * when the script is stopped and when it ended by itself). At any other start the core belongs to another plugin
+ * that runs, or to whoever started it by hand, and stays.
+ *
+ * A failed start stands for `failureMs`: a use within that time fails with the same error and starts nothing. A
+ * change of what the core starts with, and a stop, drop it.
  */
 export class CoreServer {
   private running: Running | null = null;
-  private takeOver = true;
+  private first = true;
+  /** The state directories whose core this plugin stopped, until the next start there. */
+  private readonly stopped = new Set<string>();
+  private failed: { key: string; error: Error; until: number } | null = null;
 
   constructor(
     private readonly spawn: Spawn,
@@ -231,6 +272,7 @@ export class CoreServer {
     private readonly devBinary = "pinboard-dev",
     private readonly timeoutMs?: number,
     private readonly stopMs = STOP_TIMEOUT_MS,
+    private readonly failureMs = FAILURE_MS,
   ) {}
 
   async url(config: ServeConfig): Promise<string> {
@@ -241,22 +283,29 @@ export class CoreServer {
       serveArgs(config),
     ]);
     if (this.running && this.running.key !== key) await this.stop();
+    if (this.failed && (this.failed.key !== key || Date.now() >= this.failed.until)) this.failed = null;
+    if (this.failed) throw this.failed.error;
     if (!this.running) this.running = this.start(key, config);
     return this.running.url;
   }
 
   async stop(): Promise<void> {
-    const child = this.running?.child;
+    const running = this.running;
     this.running = null;
-    if (!child || child.exitCode !== null || child.signalCode !== null) return;
-    this.takeOver = true;
+    this.failed = null;
+    if (!running) return;
+    running.stopped = true;
+    const child = running.child;
+    // also behind a script that is gone already: its core may live on
+    this.stopped.add(running.state);
+    if (child.exitCode !== null || child.signalCode !== null) return;
     // `exit`: the streams of a core behind a script stay open after the script is gone, and `close` never comes
     let timer: NodeJS.Timeout | undefined;
     const gone = new Promise<boolean>((resolve) => {
       child.once("exit", () => resolve(true));
       timer = setTimeout(() => resolve(false), this.stopMs);
     });
-    await this.terminate(child, "SIGTERM");
+    await this.terminate(child, "SIGTERM").catch(() => {});
     if (!(await gone)) {
       this.log(`pinboard serve did not exit within ${this.stopMs} ms: killing it`);
       await this.terminate(child, "SIGKILL").catch(() => {});
@@ -269,30 +318,34 @@ export class CoreServer {
     const timeoutMs = this.timeoutMs ?? (config.checkout?.trim() ? DEV_START_TIMEOUT_MS : START_TIMEOUT_MS);
     // as the core resolves it
     const state = resolvePath(launch.cwd ?? "", stateOf(config));
-    let takeOver = this.takeOver;
-    this.takeOver = false;
-    const running = { key, closed: false } as Running;
+    let takeOver = this.first || this.stopped.has(state);
+    this.first = false;
+    this.stopped.delete(state);
+    const running = { key, state, closed: false } as Running;
     const clear = () => {
       if (this.running === running) this.running = null;
     };
+    // the core this start runs, for the hint: a path as it is found from here, a name on PATH as it is
+    const built = launch.group && !config.binary.trim() ? this.devBinary : launch.command;
+    const binary = /[\\/]/.test(built) ? resolvePath(launch.cwd ?? "", built) : built;
     let stderr = "";
     const failure = async (what: string) => {
       const detail = stderr.trim();
       let hint = "";
       if (/address already in use/i.test(detail)) {
         const addr = listenAddr(config.port);
-        // a core from before the lock and `core.json` answers its health with a bare 204
-        const old = (await ask(`http://${addr}/api/health`))?.status === 204;
-        hint = old
-          ? `. A core of an earlier version still runs on port ${addr.split(":")[1]}, with the boards of earlier ` +
-            "sessions. Paseo has a core of its own now; stop the old one with: " +
-            (process.platform === "win32" ? "taskkill /IM pinboard.exe /F" : "pkill -x pinboard")
+        const port = addr.split(":")[1]!;
+        hint = (await oldCoreAt(`http://${addr}`))
+          ? `. A core of an earlier version still runs on port ${port}, with the boards of earlier sessions; Paseo ` +
+            "has a core of its own now. The old one may belong to a Paseo or a Claude Code session with an older " +
+            "pinboard plugin, which starts it again: update or close that first, then stop the core with: " +
+            stopListener(port)
           : ". Another program holds the port: stop it, or set another Port in the Pinboard settings";
       } else if (/is served by the core at|is locked by another core/.test(detail)) {
         hint =
           ". Another core serves the state directory: the plugin is enabled under its other ID as well (pinboard and " +
           "pinboard-dev), another Paseo daemon runs it, or a core was started by hand or left behind. Disable that " +
-          `plugin, or stop that core with: pinboard stop --state ${state}`;
+          `plugin, or stop that core with: ${commandLine([binary, "stop", "--state", state])}`;
       }
       return new Error(`${launch.command} ${launch.args.join(" ")}: ${what}${detail ? `: ${detail}` : ""}${hint}`);
     };
@@ -344,16 +397,21 @@ export class CoreServer {
       return url;
     };
 
-    running.url = serve().catch(async (error: Error) => {
-      const again = takeOver && /is served by the core at/.test(stderr) && (await exitCoreOf(state));
-      takeOver = false;
-      if (again && this.running === running) {
-        this.log(`asked the core left on ${state} to exit; starting once more`);
-        return serve();
-      }
-      if (running.closed) clear();
-      throw error;
-    });
+    running.url = serve()
+      .catch(async (error: Error) => {
+        const again = takeOver && /is served by the core at/.test(stderr) && (await exitCoreOf(state));
+        takeOver = false;
+        if (again && this.running === running) {
+          this.log(`asked the core left on ${state} to exit; starting once more`);
+          return serve();
+        }
+        if (running.closed) clear();
+        throw error;
+      })
+      .catch((error: Error) => {
+        if (!running.stopped) this.failed = { key, error, until: Date.now() + this.failureMs };
+        throw error;
+      });
     running.url.catch(() => {});
     return running;
   }

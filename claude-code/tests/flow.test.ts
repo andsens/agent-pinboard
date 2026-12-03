@@ -521,12 +521,16 @@ test('a session outside Paseo that inherits a PINBOARD_URL gets its board here',
   expect(w.set).toEqual([`PINBOARD_URL=${A}`])
 })
 
-test('a core from before core.json on port 48790 is pointed out once, with the command that stops it', async ($, on) => {
+test('a core from before core.json on port 48790 is pointed out once, with whose it may be and the command that stops the holder of the port', async ($, on) => {
   const w = world({ programs: new Map([[OLD, { old: true }]]), serve: () => ({ exitCode: 1, stderr: 'no' }) })
   const clock = await start($, on, w)
   const notices = () => w.toasts.filter(t => t.includes('48790'))
   expect(notices().length).toBe(1)
-  expect(notices()[0]).toMatch(/pkill -x pinboard/)
+  expect(notices()[0]).toMatch(
+    /may belong to a Paseo or a Claude Code session with an older pinboard plugin, which starts it again: update or close that first, then stop the core with: fuser -k -TERM 48790\/tcp$/,
+  )
+  // by name, the cores in use would go too
+  expect(notices()[0]).not.toMatch(/pkill|taskkill/)
   expect(w.reqs.every(r => r.startsWith('GET'))).toBe(true)
   // the next start, still without a core.json, says nothing again
   await seconds(clock, 40)

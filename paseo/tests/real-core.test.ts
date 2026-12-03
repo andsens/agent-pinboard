@@ -1,6 +1,6 @@
 // Against a real `pinboard serve`, when PINBOARD_BIN names the binary (go build -o /tmp/pinboard . in the
 // repo root); skipped otherwise.
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { type ChildProcessWithoutNullStreams, execFileSync, spawn } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -140,11 +140,25 @@ describe.skipIf(!BIN)("against the real core", () => {
 
 describe.skipIf(!BIN)("one core per state directory", () => {
   // stops as terminateProcess of the SDK does: the signal, without waiting for the exit
-  const plugin = () =>
+  // `failureMs`: how long a failed start stands, 0 where the test starts again at once
+  const plugin = (failureMs?: number) =>
     new CoreServer(
       ({ command, args }) => spawn(command, args, { stdio: "pipe" }) as ChildProcessWithoutNullStreams,
       async (child, signal) => void child.kill(signal),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      failureMs,
     );
+  // a core started by hand
+  const byHand = async (state: string) => {
+    const child = spawn(BIN!, ["serve", "--listen", "127.0.0.1:0", "--state", state], { stdio: "pipe" });
+    const exited = new Promise<number | null>((resolve) => child.once("exit", resolve));
+    const url = listeningUrl(await new Promise<string>((resolve) => child.stdout.once("data", (d) => resolve(String(d).trim()))))!;
+    return { child, exited, url };
+  };
 
   const tempState = () => mkdtempSync(join(tmpdir(), "pinboard-state-"));
   const health = (url: string) =>
@@ -172,7 +186,7 @@ describe.skipIf(!BIN)("one core per state directory", () => {
 
   it("leaves the core to the plugin that loaded last: the other fails with the holder, and gets it back after a stop", async () => {
     const config = { binary: BIN!, state: tempState(), port: "0" };
-    const one = plugin();
+    const one = plugin(0);
     const two = plugin();
     try {
       const url = await one.url(config);
@@ -186,7 +200,8 @@ describe.skipIf(!BIN)("one core per state directory", () => {
         (e) => e,
       );
       expect(error.message).toContain(`${config.state} is served by the core at ${url} (pid `);
-      expect(error.message).toMatch(new RegExp(`Another core serves the state directory.* pinboard stop --state ${config.state}$`));
+      expect(error.message).toMatch(/Another core serves the state directory/);
+      expect(error.message.endsWith(` stop that core with: ${BIN} stop --state ${config.state}`)).toBe(true);
       expect(await two.url(config)).toBe(url);
       expect(await health(url)).toBe(200);
       // the switch between pinboard and pinboard-dev: one plugin stops its core, the other starts one
@@ -215,6 +230,75 @@ describe.skipIf(!BIN)("one core per state directory", () => {
     } finally {
       await core.stop();
       await exitCoreOf(config.state);
+    }
+  });
+
+  it("leaves a core started by hand on the directory of a changed State setting, and names a stop command that works there", async () => {
+    // the default path of macOS has a space
+    const state = join(tempState(), "Application Support", "pinboard");
+    const hand = await byHand(state);
+    const core = plugin(0);
+    try {
+      const own = await core.url({ binary: BIN!, state: tempState(), port: "0" });
+      // the State setting changes: the own core stops, and the one on the new directory is not its leftover
+      const error: Error = await core.url({ binary: BIN!, state, port: "0" }).then(
+        () => new Error("the plugin took the core started by hand"),
+        (e) => e,
+      );
+      expect(error.message).toContain(`is served by the core at ${hand.url} (pid `);
+      expect(await health(own)).toBe("refused");
+      expect(await health(hand.url)).toBe(200);
+      expect(hand.child.exitCode).toBeNull();
+
+      const command = error.message.slice(error.message.indexOf("stop that core with: ") + "stop that core with: ".length);
+      expect(command).toBe(`${BIN} stop --state '${state}'`);
+      execFileSync("sh", ["-c", command], { stdio: "pipe" });
+      expect(await hand.exited).toBe(0);
+      expect(await core.url({ binary: BIN!, state, port: "0" })).toBe(hand.url);
+    } finally {
+      await core.stop();
+      hand.child.kill("SIGKILL");
+    }
+  });
+
+  it("takes the core that a Binary script put in the background before it ended", async () => {
+    const wrapper = join(mkdtempSync(join(tmpdir(), "pinboard-core-")), "pinboard");
+    writeFileSync(wrapper, `#!/bin/sh\n"${BIN}" "$@" &\n`);
+    chmodSync(wrapper, 0o755);
+    const config = { binary: wrapper, state: tempState(), port: "0" };
+    const pid = () => (JSON.parse(readFileSync(join(config.state, "core.json"), "utf8")) as { pid: number }).pid;
+    const core = plugin();
+    try {
+      const url = await core.url(config);
+      const first = pid();
+      await vi.waitFor(() => expect(core["running"]!.child.exitCode).toBe(0));
+      await core.stop();
+      expect(await health(url)).toBe(200);
+      // a start that took nothing over would fail on the lock
+      expect(await core.url(config)).toBe(url);
+      expect(pid()).not.toBe(first);
+    } finally {
+      await core.stop();
+      await exitCoreOf(config.state);
+    }
+  });
+
+  it("keeps the failure of a start on a taken port, so the next agent launch waits for no second start", { timeout: 30_000 }, async () => {
+    const holder = await byHand(tempState());
+    const core = plugin();
+    const config = { binary: BIN!, state: tempState(), port: new URL(holder.url).port };
+    const failure = () => core.url(config).then(() => new Error("started"), (e: Error) => e);
+    try {
+      const first = await failure();
+      expect(first.message).toMatch(/address already in use.*Another program holds the port/);
+      const before = Date.now();
+      expect(await failure()).toBe(first);
+      expect(Date.now() - before).toBeLessThan(500);
+      expect(await health(holder.url)).toBe(200);
+    } finally {
+      await core.stop();
+      holder.child.kill("SIGTERM");
+      await holder.exited;
     }
   });
 });

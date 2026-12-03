@@ -43,20 +43,28 @@ first, the one of the core before it). Every interactive agent gets the MCP serv
 environment, for scripts (`docs/contracts.md`, section 6). The port stays the same across restarts of the core, plugin
 reloads and the switch to the dev plugin and back, so that URL keeps working in open agents. When another program
 holds the port, the core waits 5 seconds for it, then fails with an error naming the port, shown on the board and in
-`paseo plugin logs`. When that program is a core of 0.2.x, which the Claude Code plugin of that version started and
-which outlives it, the error says so and gives the command that stops it: `pkill -x pinboard` on Linux and macOS,
-`taskkill /IM pinboard.exe /F` on Windows.
+`paseo plugin logs`. When that program is a core of 0.2.x (its health is a bare `204` and it lists boards), the
+error says so. Such a core was started by an older pinboard plugin of Paseo, in another daemon, or of Claude Code,
+where it outlives the session, and an open session of that plugin starts it again: update the plugin there or close
+the session first. The error then gives the command that ends the program listening on the port and no other core:
+`fuser -k -TERM <port>/tcp` on Linux, `lsof -ti tcp:<port> -s tcp:LISTEN | xargs kill` on macOS, and in PowerShell
+on Windows `Stop-Process -Id (Get-NetTCPConnection -LocalPort <port> -State Listen).OwningProcess`. A failed start
+stands for 10 seconds: an agent launch or another use in that time gets the same error at once and starts no core.
+A change of the settings Binary, State, Port or Checkout drops it.
 
-One core serves a state directory at a time. The first start after the plugin loaded, and the start after the plugin
-stopped its core, may find a core left on the directory: the core of a daemon that was killed, or the core behind a
-Binary that is a script, which the stop of the script leaves running. The plugin asks that core to exit
-(`POST /api/exit` with the ID of `core.json`, once the health of the core carries that ID) and starts once more. Any
-other start that finds another core on the directory fails with
-`<dir> is served by the core at <url> (pid <n>, version <version>)` and the hint "Another core serves the state
+One core serves a state directory at a time. The first start after the plugin loaded, and the next start on a state
+directory whose core the plugin stopped, may find a core left on the directory: the core of a daemon that was
+killed, or the core behind a Binary that is a script, which lives on when the script is stopped or has ended by
+itself. The plugin asks that core to exit (`POST /api/exit` with the ID of `core.json`, once the health of the core
+carries that ID) and starts once more. Any other start that finds another core on the directory fails, also the
+start on a new directory after a change of the setting State, where the core is one somebody else started. It fails
+with `<dir> is served by the core at <url> (pid <n>, version <version>)` and the hint "Another core serves the state
 directory: the plugin is enabled under its other ID as well (pinboard and pinboard-dev), another Paseo daemon runs
-it, or a core was started by hand or left behind. Disable that plugin, or stop that core with: pinboard stop --state
-<dir>", on the board and in `paseo plugin logs`. With the plugin enabled under both IDs, or in two daemons of one
-user, the one that loaded last has the core and the other shows that error.
+it, or a core was started by hand or left behind. Disable that plugin, or stop that core with: <binary> stop --state
+<dir>", on the board and in `paseo plugin logs`. `<binary>` is the core the plugin starts, by its path where it has
+one, and both are quoted where the shell needs it (for PowerShell on Windows). With the plugin enabled under both
+IDs, or in two daemons of one user, the one that loaded last has the core; the other shows that error and gives new
+agents no pinboard, so enable only one of the two IDs.
 
 The state directory is the setting State (a leading `~` is the home directory). With the setting empty it is `paseo`
 in the state directory of pinboard: `$XDG_STATE_HOME/pinboard/paseo`, or `~/.local/state/pinboard/paseo` without that
@@ -83,18 +91,39 @@ answers wait in the core and can be taken back on the board. When answers stay q
 Up to 0.2.x the core of the plugin kept its state in the state directory of pinboard itself, with the boards of
 Claude Code sessions among those of Paseo agents. It now keeps it in `paseo/` there. The boards and answer files of
 earlier versions stay where they were and are not moved, so an agent starts without its earlier board and the pins
-on it. To keep them, stop the core with `paseo plugin disable pinboard`, move them and enable the plugin again. On
-Linux with the default path:
+on it.
+
+To keep them, move each board to the core of its host while no core runs: stop the core of this plugin with
+`paseo plugin disable pinboard`, close the Claude Code sessions and stop the core of the Claude Code plugin
+([claude-code/README.md](../claude-code/README.md), Stopping and uninstalling), and stop a core of 0.2.x that still runs (above).
+A board is `boards/<board>.json`, with its image attachments in `boards/<board>/` and its large answers in
+`answers/<board>/`. Its `owner`, near the top of the file, is the ID of the Paseo agent or of the Claude Code
+session. Both are UUIDs and look alike: a Paseo agent is one that `paseo agent ls -a -g --json` lists, and a Claude
+Code session has its transcript in `~/.claude/projects/<project>/<session ID>.jsonl`. These commands move each board
+by that, in a POSIX shell with `paseo` on the PATH:
 
 ```sh
-cd ~/.local/state/pinboard && mkdir -p paseo/boards paseo/answers
-mv -n boards/* paseo/boards/; mv -n answers/* paseo/answers/
+cd "${XDG_STATE_HOME:-$HOME/.local/state}/pinboard"   # macOS: cd "$HOME/Library/Application Support/pinboard"
+agents=$(paseo agent ls -a -g --json)
+for f in boards/*.json; do
+  [ -e "$f" ] || continue
+  b=$(basename "$f" .json)
+  owner=$(sed -n 's/^  "owner": "\(.*\)",$/\1/p' "$f")
+  if [ -n "$owner" ] && printf '%s' "$agents" | grep -qF "\"$owner\""; then to=paseo
+  elif [ -n "$owner" ] && ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$owner".jsonl > /dev/null 2>&1; then to=claude-code
+  else echo "$f stays: its owner (${owner:-none}) is no agent and no session found"; continue
+  fi
+  mkdir -p "$to/boards" "$to/answers"
+  mv -n "$f" "$to/boards/"
+  [ ! -d "boards/$b" ] || mv -n "boards/$b" "$to/boards/"
+  [ ! -d "answers/$b" ] || mv -n "answers/$b" "$to/answers/"
+done
 ```
 
-On macOS the same, after `cd ~/Library/Application\ Support/pinboard`. A folder that is missing or empty has nothing
-to move, and `mv` says so. The boards of Claude Code sessions among them can go to `claude-code/boards/` the same
-way ([claude-code/README.md](../claude-code/README.md), Updating from 0.2.x), or stay where they are, where no core reads
-them. Answers sent before the move name the files by their old paths.
+A board of an agent that was deleted, of a session whose transcript is gone, or without an owner stays where it is,
+where no core reads it, and the loop names it; move it by hand the same way to the host it belongs to. On Windows
+the folders are the same under `%LOCALAPPDATA%\pinboard`. Then enable the plugin again. Answers sent before the move
+name the files by their old paths.
 
 ## Shared board rules
 

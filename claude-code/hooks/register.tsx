@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { ElementTable, EngineInterface, PluginOptions, Register } from 'claude-code'
 
 import type { Action, Answer, Board, BoardData, BoardView, Draft, Folds, Link, Pin } from '../types'
-import { ask, cacheHome, coreFile, downloadCore, oldCoreRuns, older, platform, probe, releaseTag, releasesUrl, stateHome } from './core'
+import { OLD_PORT, ask, cacheHome, coreFile, downloadCore, oldCoreRuns, older, platform, probe, releaseTag, releasesUrl, stateHome, stopListener } from './core'
 import type { Core } from './core'
 
 // Delivery waits this long after the last answer change (docs/contracts.md section 7).
@@ -207,8 +207,8 @@ async function wantedVersion($: EngineInterface): Promise<string | null | undefi
   }
 }
 
-const liveCore = async ($: EngineInterface): Promise<Core | undefined> => {
-  const file = await coreFile($, live.state)
+const liveCore = async ($: EngineInterface, sysname: string): Promise<Core | undefined> => {
+  const file = await coreFile($, live.state, sysname)
   return file === undefined ? undefined : probe($, file)
 }
 
@@ -216,7 +216,7 @@ const liveCore = async ($: EngineInterface): Promise<Core | undefined> => {
 // on Windows, no console) and outlives Claude Code, with its output in core.log in its state directory, and the call
 // returns once it listens. Whatever the start says, the probe decides: one that lost the state directory to the start
 // of another session fails, and finds the core of that session.
-async function startCore($: EngineInterface): Promise<Core | undefined> {
+async function startCore($: EngineInterface, sysname: string): Promise<Core | undefined> {
   const binary = await resolveCore($)
   if (binary === undefined) return undefined
   // A binary from before `--version` writes no core.json: its core would never be found again, so it is not started.
@@ -234,7 +234,7 @@ async function startCore($: EngineInterface): Promise<Core | undefined> {
   } catch (err) {
     failure = String(err).slice(0, 200)
   }
-  const core = await liveCore($)
+  const core = await liveCore($, sysname)
   if (core === undefined) {
     // The words of the core for a taken port (listen in main.go).
     const taken = /address already in use/.test(failure)
@@ -249,14 +249,13 @@ async function startCore($: EngineInterface): Promise<Core | undefined> {
 }
 
 // One release only: a detached core from before each host had a core of its own may still run on the old port,
-// and nothing but the user can stop it.
+// and nothing but the user can stop it. The command ends the holder of the port and no other core.
 async function pointOutOldCore($: EngineInterface, sysname: string) {
   if (live.oldCoreChecked) return
   live.oldCoreChecked = true
   if (!(await oldCoreRuns($))) return
-  const stop = sysname === 'Windows_NT' ? 'taskkill /IM pinboard.exe /F' : 'pkill -x pinboard'
   $.ui.toast(
-    `Pinboard: a core of an earlier version still runs on port 48790, with the boards of earlier sessions. Claude Code has a core of its own now; stop the old one with: ${stop}`,
+    `Pinboard: a core of an earlier version still runs on port ${OLD_PORT}, with the boards of earlier sessions; Claude Code has a core of its own now. The old one may belong to a Paseo or a Claude Code session with an older pinboard plugin, which starts it again: update or close that first, then stop the core with: ${stopListener(OLD_PORT, sysname)}`,
   )
 }
 
@@ -268,7 +267,7 @@ async function ensure($: EngineInterface): Promise<boolean> {
   live.state ||= await stateHome($, sysname)
   const now = await $.clock.now()
   const mayStart = now - live.startedAt >= RETRY_MS
-  let core = await liveCore($)
+  let core = await liveCore($, sysname)
   // An older core is replaced only when there is a core to start in its place: one whose download failed stays.
   if (core && mayStart && older(core.version, await wantedVersion($)) === true && (await resolveCore($)) !== undefined) {
     // The core exits only while it still is the one probed. Whatever it answers, the start follows: it waits for
@@ -283,8 +282,8 @@ async function ensure($: EngineInterface): Promise<boolean> {
   if (core === undefined) {
     if (!mayStart) return false
     live.startedAt = now
-    if ((await coreFile($, live.state)) === undefined) await pointOutOldCore($, sysname)
-    core = await startCore($)
+    if ((await coreFile($, live.state, sysname)) === undefined) await pointOutOldCore($, sysname)
+    core = await startCore($, sysname)
     if (core === undefined) return false
   }
   live.failure = ''
@@ -1035,7 +1034,12 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     // A session that Paseo runs has its board from the Paseo plugin: no core, tools, poll, command or prompt section.
-    if (await $.env.get('PASEO_AGENT_ID')) return next(e)
+    if (await $.env.get('PASEO_AGENT_ID')) {
+      // what a session held before Paseo ran it outlives the reload
+      if ((await read($, board)) !== null) await update($, board, () => null)
+      if ((await read($, boardData)) !== null) await update($, boardData, () => null)
+      return next(e)
+    }
     if (options.port !== undefined && !validPort(options.port)) {
       $.ui.toast(`Pinboard: the setting Port takes a port from 0 to 65535; the core starts on ${DEFAULT_PORT}`)
     }

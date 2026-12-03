@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
-import { ask, coreFile, oldCoreRuns, older, probe, stateHome } from '../hooks/core'
+import { ask, coreFile, oldCoreRuns, older, probe, stateHome, stopListener } from '../hooks/core'
 
 // The core of a release, found and downloaded at session start, against a mocked engine: a release at a fake base
 // URL, a cache folder in memory and tar answered by the test. scripts/test-claude-download.sh runs the same path for real.
@@ -237,13 +237,18 @@ const FILE = { url: CORE, id: 'core-1' }
 
 test('the URL and the ID of a core are read from the core.json of the state directory', async () => {
   const file = JSON.stringify({ url: CORE, pid: 4242, version: '0.3.0', id: 'core-1' })
-  expect(await coreFile(engine({ files: { [`${STATE}/core.json`]: file } }).$, STATE)).toEqual(FILE)
-  expect(await coreFile(engine({ files: { 'C:\\state\\core.json': file } }).$, 'C:\\state')).toEqual(FILE)
+  expect(await coreFile(engine({ files: { [`${STATE}/core.json`]: file } }).$, STATE, 'Linux')).toEqual(FILE)
+  expect(await coreFile(engine({ files: { 'C:\\state\\core.json': file } }).$, 'C:\\state', 'Windows_NT')).toEqual(FILE)
+  // the separator is that of the system: a relative XDG_STATE_HOME gives a relative state directory
+  for (const sysname of ['Linux', 'Darwin']) {
+    expect(await coreFile(engine({ files: { 'rel/pinboard/claude-code/core.json': file } }).$, 'rel/pinboard/claude-code', sysname)).toEqual(FILE)
+  }
+  expect(await coreFile(engine({ files: { 'rel\\claude-code\\core.json': file } }).$, 'rel\\claude-code', 'Windows_NT')).toEqual(FILE)
   // a file without an ID names no core
   const none = [undefined, '', '{"url": "http://127', 'null', '[]', '{}', '{"url": 41001, "id": "core-1"}']
   for (const text of [...none, `{"url": "${CORE}"}`, `{"url": "${CORE}", "id": ""}`, `{"url": "${CORE}", "id": 7}`]) {
     const files: Record<string, string> = text === undefined ? {} : { [`${STATE}/core.json`]: text }
-    expect(`${text}: ${await coreFile(engine({ files }).$, STATE)}`).toBe(`${text}: undefined`)
+    expect(`${text}: ${await coreFile(engine({ files }).$, STATE, 'Linux')}`).toBe(`${text}: undefined`)
   }
 })
 
@@ -303,4 +308,10 @@ test('a core from before core.json is one that answers health with a bare 204 an
   for (const [what, fetch] of others) {
     expect(`${what}: ${await oldCoreRuns(engine({ fetch }).$)}`).toBe(`${what}: false`)
   }
+})
+
+test('the stop command ends the listener of the port, by the tools of the system', () => {
+  expect(stopListener(48790, 'Linux')).toBe('fuser -k -TERM 48790/tcp')
+  expect(stopListener(48790, 'Darwin')).toBe('lsof -ti tcp:48790 -s tcp:LISTEN | xargs kill')
+  expect(stopListener(48790, 'Windows_NT')).toBe('Stop-Process -Id (Get-NetTCPConnection -LocalPort 48790 -State Listen).OwningProcess')
 })

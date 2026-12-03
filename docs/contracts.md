@@ -401,7 +401,7 @@ cross-site requests). A core that listens on an address other than loopback says
 | Method and path | Answer |
 |---|---|
 | `GET /api/health` | `200` with `{"name": "pinboard", "version": "<version of the build>", "state": "<state directory, absolute>", "id": "<ID of the core>"}` while the core runs; for probes that ask whether a core holds the port, which version it is, where the boards are kept and whether it is the core of a `core.json` |
-| `POST /api/exit` | `{"version": "<version>"}`, `{"id": "<ID>"}`, both in one object, or no body. `409` with the JSON of `/api/health` when the version or the ID is another than that of the core, which runs on. Otherwise `202` with that JSON, and the core exits with code 0: it stops listening at once, ends the event streams, answers the requests it already has for up to 3 seconds and logs one line. Every write that got an answer is in the state directory. `403` unless the caller connects from a loopback address |
+| `POST /api/exit` | `{"version": "<version>"}`, `{"id": "<ID>"}`, both in one object, or no body. `409` with the JSON of `/api/health` when the version or the ID is another than that of the core, or the object names neither (`{}`); the core runs on. `400` for a body that is no JSON object or has another field. Otherwise `202` with that JSON, and the core exits with code 0: it stops listening at once, ends the event streams, answers the requests it already has for up to 3 seconds and logs one line. Every write that got an answer is in the state directory. `403` unless the caller connects from a loopback address |
 | `GET /api/boards` | `{"boards": [{"id", "owner", "name", "pins", "queued", "unseen", "updatedAt", "answeredAt"}]}`: every board, newest update first; `pins` and `queued` counts; `unseen` the count of pins without a queued answer that are `changed` or `unseen`; `answeredAt` the time of the newest queued answer, left out while none is queued |
 | `GET /api/boards/{board}` | Board JSON; `404` for an unknown board |
 | `DELETE /api/boards/{board}` | deletes the board with the board file and attachments; `204` |
@@ -483,16 +483,23 @@ touched since the update.
 
 The bridge is a Paseo plugin in `paseo/`.
 
-- **Core**: starts `pinboard serve` on the daemon machine on first use (the binary set in the plugin settings,
-  else the one shipped with the plugin through Nix, else `pinboard` on `PATH`), with `--state`: the directory the setting State
+- **Core**: starts `pinboard serve` on the daemon machine on first use (the binary set in the plugin settings; else,
+  in the Nix package, the core of that package; in a Git install, the core of the release it was installed from,
+  downloaded once into the cache, where an install from a commit no release made fails and names the stable branch;
+  in the dev plugin, the core built from the checkout), with `--state`: the directory the setting State
   names, else `paseo` in the state directory of section 3, which the plugin finds by the same rules. It reads `listening <url>`, and stops it with the plugin, waiting up to 5 seconds until its process is gone and killing it then. The
   core listens on a fixed port, `--listen 127.0.0.1:48790` by default, the same for the packaged and the dev plugin,
   so the MCP URL an open agent holds keeps working across restarts of the core, plugin reloads and the switch between
   the two. The setting Port changes it; `0` is a free port, where the core takes the port of `core.json` first
   (section 6). The core listens on loopback only. When another program holds the port, the core doesn't start and the
-  error says so, naming a core of 0.2.x on the port as such, with the command that stops it. A start that fails on the lock of the state directory (section 6) says that another core serves it; the first
-  start after the plugin loaded and the start after a stop first ask the core of `core.json` to exit, by its ID, and
-  start once more, since that core is one a killed daemon or a stopped Binary script left behind.
+  error says so. A core of 0.2.x on the port (its health is a bare `204` and `GET /api/boards` lists boards) is named
+  as such: an older Paseo plugin or an older Claude Code plugin started it and starts it again while that plugin runs, and the
+  error gives the command that ends the program listening on the port. A start that fails on the lock of the state directory (section 6) says that another core serves it; the first
+  start after the plugin loaded, and the next start on a state directory whose core the plugin stopped, first ask the
+  core of `core.json` to exit, by its ID, and start once more, since that core is one a killed daemon or a Binary
+  script left behind. A core on a directory the plugin stopped no core on stays, as after a change of the setting
+  State. A failed start stands for 10 seconds: a use in that time fails with the same error and starts no core; a
+  change of the settings the core starts with drops it.
   The setting Core URL points the plugin at a core that runs elsewhere (a `pinboard serve` started by hand) instead:
   API and MCP server both come from there, and the plugin neither starts nor stops it. Before the plugin follows such
   a core, `GET <Core URL>/api/health` has 2 seconds to answer `200` with the name `pinboard`; else every use fails

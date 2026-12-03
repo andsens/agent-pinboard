@@ -79,8 +79,13 @@ const pin = (id: string, kind: string, more: Record<string, unknown> = {}): Pin 
 })
 
 // The engine beneath the plugin, with a core that serves the board with `pins` (BOARD without them) and records every
-// request. `core.set` puts other pins on the board, as an update or a flush would.
-async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], pins: readonly Pin[] = BOARD.pins) {
+// request. `core.set` puts other pins on the board, as an update or a flush would. `env` is read at every use.
+async function start(
+  $: Parameters<TestBody>[0],
+  on: Parameters<TestBody>[1],
+  pins: readonly Pin[] = BOARD.pins,
+  env: Record<string, string> = { XDG_STATE_HOME: '/state' },
+) {
   const clock = mock.clock(on, { now: NOW })
   const reqs: Req[] = []
   const copied: string[] = []
@@ -92,7 +97,7 @@ async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], pi
   }
   const reply = (status: number, text = '') => ({ value: { status, ok: status < 300, headers: {}, text } })
   // The core.json of the state directory names the core, which is live.
-  mock.env(on, { XDG_STATE_HOME: '/state' })
+  on('env.get', (_, e) => ({ value: env[e.name] }))
   on('env.set', () => ({ value: {} }))
   on('session.machine', () => ({
     value: { sysname: 'Linux', release: '6.18.0', machine: 'x86_64', packageManagers: [], runtimes: [] },
@@ -301,4 +306,17 @@ test('a pin of a kind the pane does not know takes no answer and says so', async
   expect(await ui.find({ type: 'Text', text: /A "note" pin\. This version of the board doesn't know the kind and can't answer it\./ })).toBeDefined()
   expect(await ui.find({ key: 'p1-text' })).toBeUndefined()
   await ui.unmount()
+})
+
+test('a session that Paseo runs from here on drops the board the band and the pane held', async ($, on) => {
+  const env: Record<string, string> = { XDG_STATE_HOME: '/state' }
+  const { ui } = await start($, on, BOARD.pins, env)
+  const band = { plugin: 'pinboard', component: 'AbovePrompt', surface: 'desktop', props: {} } as const
+  expect(await (await $.ui.mount(band)).find({ type: 'Text', text: 'Pinboard' })).toBeDefined()
+  await ui.unmount()
+  // the atoms outlive the reload that a resume under Paseo is
+  env.PASEO_AGENT_ID = 'agent-1'
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(await (await $.ui.mount({ ...PANE, surface: 'desktop' })).find({ type: 'Text', text: /No board yet/ })).toBeDefined()
+  expect(await (await $.ui.mount(band)).find({ type: 'Text', text: 'Pinboard' })).toBeUndefined()
 })
