@@ -18,7 +18,7 @@
     "sync": "node scripts/sync-board.mjs"
   },
   "devDependencies": {
-    "@getpaseo/plugin": "0.18.0",
+    "@getpaseo/plugin": "0.18.2",
     "@tanstack/react-query": "^5.90.11",
     "@types/node": "^22.20.7",
     "@types/react": "~19.2.0",
