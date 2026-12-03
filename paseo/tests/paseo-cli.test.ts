@@ -1,10 +1,12 @@
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Backoff, findPaseoCli } from "../server/paseo-cli";
 
-const APP = "/nix/store/x-paseo-desktop-0.18.0/share/paseo-desktop";
-const SCRIPT = `${APP}/packages/server/dist/server/server/plugins/plugin-process.js`;
+// Joined by the platform, as the plugin joins what it looks for
+const APP = join(sep, "nix", "store", "x-paseo-desktop-0.18.0", "share", "paseo-desktop");
+const SCRIPT = join(APP, "packages", "server", "dist", "server", "server", "plugins", "plugin-process.js");
+const CLI = join(APP, "packages", "cli", "bin", "paseo");
 
 describe("findPaseoCli", () => {
   const found = (...paths: string[]) => (path: string) => paths.includes(path);
@@ -19,13 +21,13 @@ describe("findPaseoCli", () => {
   });
   it("then PASEO_CLI, when it exists", () => {
     const sources = { setting: "", fallback: "paseo", env: "/env/paseo", script: SCRIPT };
-    expect(findPaseoCli({ ...sources, executable: found("/env/paseo", `${APP}/packages/cli/bin/paseo`) })).toBe("/env/paseo");
-    expect(findPaseoCli({ ...sources, executable: found(`${APP}/packages/cli/bin/paseo`) })).toBe(`${APP}/packages/cli/bin/paseo`);
+    expect(findPaseoCli({ ...sources, executable: found("/env/paseo", CLI) })).toBe("/env/paseo");
+    expect(findPaseoCli({ ...sources, executable: found(CLI) })).toBe(CLI);
   });
   it("then the CLI in the app tree the plugin process runs from", () => {
     expect(
-      findPaseoCli({ setting: "", fallback: "paseo", env: undefined, script: SCRIPT, executable: found(`${APP}/packages/cli/bin/paseo`) }),
-    ).toBe(`${APP}/packages/cli/bin/paseo`);
+      findPaseoCli({ setting: "", fallback: "paseo", env: undefined, script: SCRIPT, executable: found(CLI) }),
+    ).toBe(CLI);
   });
   it("else the fallback", () => {
     expect(findPaseoCli({ setting: "", fallback: "paseo", env: undefined, script: SCRIPT, executable: found() })).toBe("paseo");

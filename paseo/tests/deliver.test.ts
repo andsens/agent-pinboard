@@ -1,3 +1,4 @@
+import { join, sep } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { BoardList, summaryOf } from "../server/boards";
 import { Delivery, QUIET_MS, type SendResult, deliverBoard } from "../server/deliver";
@@ -39,7 +40,7 @@ describe("deliverBoard", () => {
     const { board } = await queued(store, "a1", "x".repeat(3_000));
     const send = vi.fn(async (_agent: string, _text: string) => Promise.reject(new Error("closed")));
     await deliverBoard(store, board, send);
-    expect(send.mock.calls[0]![1]).toContain(`${dir}/answers/${board}/`);
+    expect(send.mock.calls[0]![1]).toContain(join(dir, "answers", board) + sep);
     expect(send.mock.calls[0]![1]).not.toContain("x".repeat(3_000));
     expect((await store.list())[0]!.queued).toBe(1);
     const ok = vi.fn(async () => {});
