@@ -354,7 +354,9 @@ port otherwise. It prints
 `listening <url>` as the first line on stdout, so a bridge that starts it can read the URL. Command line:
 `pinboard serve [--listen <addr>] [--state <dir>] [--detach]`, `--state` replacing the state directory of section 3;
 `pinboard stop [--state <dir>]`, which posts `/api/exit` with the `id` of `core.json` to the core that serves the directory by
-`core.json`, prints what it stopped and exits 0, or exits 1 with `pinboard: no core serves <dir>`; `pinboard --version`, which prints the version of the
+`core.json`, prints what it stopped and exits 0, or exits 1 with `pinboard: no core serves <dir>` (a core of a build
+before the IDs, with no `id` in `core.json` or in health and the directory as `state` in health, gets the `version`
+of health in place of the `id`); `pinboard --version`, which prints the version of the
 build. The usage text is parsed as docopt: a command line it doesn't
 allow exits 2 with the usage text on stderr, `--help` exits 0 with it on stdout.
 `--detach` runs the
@@ -366,7 +368,8 @@ again for 5 seconds on Windows too.
 A core takes the lock of the state directory (section 3) before it listens and reads the boards. While another
 process holds the lock it tries again for 5 seconds, which a core that exits needs to answer its requests, and
 exits 1 with `pinboard: <dir> is served by the core at <url> (pid <n>, version <version>)` as soon as the core of
-`core.json` answers, or after the 5 seconds with `pinboard: <dir> is locked by another core, which doesn't answer`.
+`core.json` answers, or after the 5 seconds with `pinboard: <dir> is locked by another core, which doesn't answer`,
+followed by `; core.json names <url> (pid <n>)` when the file has a URL (the PID when it has one).
 `core.json` in the state directory holds
 `{"url": "http://127.0.0.1:<port>", "pid": <n>, "version": "<version of the build>", "id": "<ID of the core>"}` of the core that serves the
 directory or served it last: the core writes it once it listens (a temporary file, renamed) and never removes it.

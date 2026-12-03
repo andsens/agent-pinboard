@@ -546,20 +546,30 @@ func TestStopEndsADetachedCore(t *testing.T) {
 }
 
 // What core.json names is asked to exit only when it is the core that wrote the file: its health has the ID of the
-// file, whatever state it reports.
+// file, whatever state it reports, or neither has an ID and health reports the directory.
 func TestStopLeavesOtherHoldersOfThePort(t *testing.T) {
-	for _, c := range []struct{ what, name, fileID, healthID string }{
-		{"another program", "other", "one", "one"},
-		{"a core with another ID", "pinboard", "one", "two"},
-		{"a core.json without an ID", "pinboard", "", ""},
+	for _, c := range []struct{ what, name, fileID, healthID, healthState string }{
+		{"another program", "other", "one", "one", ""},
+		{"another program without an ID", "other", "", "", ""},
+		{"a core with another ID", "pinboard", "one", "two", ""},
+		{"a core with an ID and a core.json without", "pinboard", "", "two", ""},
+		{"a core without an ID and a core.json with one", "pinboard", "one", "", ""},
+		{"a core without an ID of another directory", "pinboard", "", "", t.TempDir()},
 	} {
 		state := t.TempDir()
+		if c.healthState == "" {
+			c.healthState = state
+		}
 		asked := make(chan string, 4)
 		other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path != "/api/health" {
 				asked <- r.Method + " " + r.URL.Path
 			}
-			json.NewEncoder(w).Encode(map[string]string{"name": c.name, "version": "1.0.0", "state": state, "id": c.healthID})
+			health := map[string]string{"name": c.name, "version": "1.0.0", "state": c.healthState}
+			if c.healthID != "" {
+				health["id"] = c.healthID
+			}
+			json.NewEncoder(w).Encode(health)
 		}))
 		defer other.Close()
 		if err := writeCoreFile(state, coreFile{other.URL, 1, "1.0.0", c.fileID}); err != nil {
@@ -628,6 +638,94 @@ func TestStopNamesTheIDOfTheCore(t *testing.T) {
 		}
 	default:
 		t.Error("stop posted no exit")
+	}
+}
+
+// oldCore stands in for a core of a build before the IDs, serving state: health has no id, the exit takes a version
+// and refuses a body with any other field, and core.json has no id. The bodies of the exits it got arrive on exits.
+func oldCore(t *testing.T, state string) (url string, exits chan string) {
+	t.Helper()
+	exits = make(chan string, 4)
+	health := map[string]string{"name": "pinboard", "version": "0.3.0-old", "state": state}
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/exit" {
+			b, _ := io.ReadAll(r.Body)
+			exits <- string(b)
+			var body struct {
+				Version string `json:"version"`
+			}
+			d := json.NewDecoder(bytes.NewReader(b))
+			d.DisallowUnknownFields()
+			if err := d.Decode(&body); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+			} else if body.Version != health["version"] {
+				w.WriteHeader(http.StatusConflict)
+			} else {
+				w.WriteHeader(http.StatusAccepted)
+			}
+		}
+		json.NewEncoder(w).Encode(health)
+	}))
+	t.Cleanup(core.Close)
+	file := fmt.Sprintf(`{"url":%q,"pid":4242,"version":"0.3.0-old"}`+"\n", core.URL)
+	if err := os.WriteFile(filepath.Join(state, "core.json"), []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return core.URL, exits
+}
+
+// A core of a build before the IDs is stopped with the version it reports.
+func TestStopOfACoreWithoutAnID(t *testing.T) {
+	state := t.TempDir()
+	url, exits := oldCore(t, state)
+	want := fmt.Sprintf("pinboard 0.3.0-old at %s exits (pid 4242, state %s)\n", url, state)
+	if code, out := runCore(t, "stop", "--state", state); code != 0 || out != want {
+		t.Errorf("stop: exit code %d, %q, want 0 and %q", code, out, want)
+	}
+	select {
+	case body := <-exits:
+		if body != `{"version":"0.3.0-old"}` {
+			t.Errorf("stop posted %q, want the version of the core", body)
+		}
+	default:
+		t.Error("stop posted no exit")
+	}
+}
+
+// A second core names the core without an ID that holds the lock, as soon as that one answers.
+func TestSecondCoreNamesACoreWithoutAnID(t *testing.T) {
+	state := t.TempDir()
+	startCore(t, "127.0.0.1:0", state).url(t) // holds the lock
+	url, _ := oldCore(t, state)
+	started := time.Now()
+	code, out := runCore(t, "serve", "--listen", "127.0.0.1:0", "--state", state)
+	want := fmt.Sprintf("pinboard: %s is served by the core at %s (pid 4242, version 0.3.0-old)\n", state, url)
+	if code != 1 || out != want {
+		t.Errorf("exit code %d, %q, want 1 and %q", code, out, want)
+	}
+	if d := time.Since(started); d > 3*time.Second {
+		t.Errorf("the second core took %s to give up", d)
+	}
+}
+
+// The holder of the lock that isn't the core of core.json: the message has what the file names.
+func TestLockMessageHasWhatCoreFileNames(t *testing.T) {
+	state := t.TempDir()
+	holder := startCore(t, "127.0.0.1:0", state)
+	url := holder.url(t)
+	for file, want := range map[string]string{
+		fmt.Sprintf(`{"url":%q,"pid":7,"id":"another"}`, url): fmt.Sprintf("; core.json names %s (pid 7)", url),
+		fmt.Sprintf(`{"url":%q}`, url):                        "; core.json names " + url,
+		`{"pid":7}`:                                           "",
+		"":                                                    "",
+	} {
+		if err := os.WriteFile(filepath.Join(state, "core.json"), []byte(file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		want = state + " is locked by another core, which doesn't answer" + want
+		if err := lockWait(state, 300*time.Millisecond); err == nil || err.Error() != want {
+			t.Errorf("core.json %q: %v, want %q", file, err, want)
+		}
 	}
 }
 

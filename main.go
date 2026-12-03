@@ -233,8 +233,8 @@ func writeCoreFile(state string, c coreFile) error {
 var probe = http.Client{Timeout: probeWait}
 
 // liveCore is the core that serves state by core.json, with the version it reports: the one whose health has the ID
-// of the file. A file without a core behind it, a file without an ID, another program on the port and another core
-// there all give ok false.
+// of the file. A core of a build before the IDs has none in either place and is the one whose health names state. A
+// file without a core behind it, another program on the port and another core there all give ok false.
 func liveCore(state string) (c coreFile, ok bool) {
 	if c, ok = readCoreFile(state); !ok {
 		return c, false
@@ -244,12 +244,12 @@ func liveCore(state string) (c coreFile, ok bool) {
 		return c, false
 	}
 	defer res.Body.Close()
-	var health struct{ Name, Version, ID string }
+	var health struct{ Name, Version, State, ID string }
 	if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&health) != nil {
 		return c, false
 	}
 	c.Version = health.Version
-	return c, health.Name == "pinboard" && c.ID != "" && health.ID == c.ID
+	return c, health.Name == "pinboard" && health.ID == c.ID && (c.ID != "" || health.State == state)
 }
 
 // lockWait takes the lock of the state directory, which the process then holds until it ends: one core serves a
@@ -262,11 +262,20 @@ func lockWait(state string, wait time.Duration) error {
 		if held || err != nil {
 			return err
 		}
-		if c, ok := liveCore(state); ok {
+		c, ok := liveCore(state)
+		if ok {
 			return fmt.Errorf("%s is served by the core at %s (pid %d, version %s)", state, c.URL, c.PID, c.Version)
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("%s is locked by another core, which doesn't answer", state)
+			// the file may be of the core before the one with the lock
+			named := ""
+			if c.URL != "" {
+				named = "; core.json names " + c.URL
+				if c.PID != 0 {
+					named += fmt.Sprintf(" (pid %d)", c.PID)
+				}
+			}
+			return fmt.Errorf("%s is locked by another core, which doesn't answer%s", state, named)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -288,13 +297,16 @@ func listen(addr, state string) (net.Listener, error) {
 }
 
 // stop asks the core that serves state to exit, whatever its version, and says what it stopped. The exit names the
-// ID of the core, so a core that took the port since the probe stays.
+// ID of the core, so a core that took the port since the probe stays. A core without an ID takes its version.
 func stop(state string) (string, error) {
 	c, ok := liveCore(state)
 	if !ok {
 		return "", fmt.Errorf("no core serves %s", state)
 	}
 	body, _ := json.Marshal(map[string]string{"id": c.ID})
+	if c.ID == "" {
+		body, _ = json.Marshal(map[string]string{"version": c.Version})
+	}
 	res, err := probe.Post(c.URL+"/api/exit", "application/json", bytes.NewReader(body))
 	if err != nil {
 		return "", err
