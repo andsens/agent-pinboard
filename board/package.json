@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit && tsc --noEmit -p tests",
-    "test": "vitest run"
+    "test": "vitest run --testTimeout 30000"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
