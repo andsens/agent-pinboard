@@ -141,7 +141,7 @@ git clone https://github.com/andsens/pinboard
 ```
 
 A checkout downloads no core: the plugin starts `pinboard` from the PATH, or the one the setting Binary names, which
-has to be a core of this version or later: one of 0.2.x, which knows no `--version` and writes no `core.json`, is
+has to be a core of 0.3.0 or later: one of 0.2.x, which knows no `--version` and writes no `core.json`, is
 not started, and a toast says so once. Build it
 with `nix build .#pinboard` in the checkout, or with `go build` (`CGO_ENABLED=0` on NixOS). A session in a terminal
 reloads the module after every save; the desktop app's sessions do so with `CLAUDE_CODE_PLUGIN_DIR_WATCH=1` set the same
