@@ -7,8 +7,9 @@
 - **shared board rules** (`shared/board/`): what each pin kind lets the user do, what counts as queued, and the labels
   a board shows, as TypeScript without a UI. The Paseo plugin keeps a copy in `paseo/shared/board/` (`npm run sync`
   in `paseo/`), and a test there fails while the copy is behind.
-- **Paseo bridge** (`paseo/`): starts a core of its own, in `paseo/` of the state directory, opens the board from a composer pill and sends the queued answers to
-  the agent once it is idle.
+- **Paseo bridge** (`paseo/`): keeps the boards itself with the board library, in `paseo/` of the state directory,
+  gives every agent the pinboard tools, opens the board from a composer pill and sends the queued answers to the agent
+  once it is idle.
 - **Claude Code bridge** (`claude-code/`): the same for Claude Code sessions, as a plugin: starts a core of its own, in `claude-code/` of the
   state directory, gives
   each session the pinboard tools under its own session ID, sends the queued answers once the session is idle, and
@@ -32,14 +33,18 @@ plugin uses: the cores of the plugins keep theirs in `paseo/` and `claude-code/`
 ## Board library
 
 TypeScript in `board/` (details in [board/README.md](../board/README.md)): the pin model, the rules, the store and
-the tools of the core as a library without HTTP, for the plugins to keep the boards themselves. Nothing uses it
-yet.
+the tools of the core as a library without HTTP, for the plugins to keep the boards themselves. The Paseo plugin
+uses it.
 
 ```sh
 cd board
 npm ci
 npm run typecheck && npm test
 ```
+
+Each plugin that uses the library carries a committed copy in a generated folder (`paseo/server/board/`), since a
+plugin installs as its folder alone. After a change in `board/`, run `node scripts/sync-board.mjs`; with `--check` it
+fails while a copy is out of step, which CI runs.
 
 ## Paseo bridge
 
@@ -72,15 +77,14 @@ The flake builds the parts:
 
 ```sh
 nix build .#pinboard         # the core
-nix build .#paseo-plugin     # the Paseo plugin, starting the pinboard of the same flake
+nix build .#paseo-plugin     # the Paseo plugin
 nix build .#claude-plugin    # the Claude Code plugin, starting the pinboard of the same flake
 nix flake check              # builds the core and both plugins; the Go tests run in the core build
 nix develop                  # go, gopls and nodejs
 ```
 
 `packages.<system>.paseo-plugin` is the directory a `plugins` entry of the Paseo `config.json` takes as `path`,
-as in Paseo with Nix in the [README](../README.md). In it,
-`server/default-binary.ts` names the store path of the core. `server/default-paseo.ts` stays `paseo`, a name on
+as in Paseo with Nix in the [README](../README.md). In it, `server/default-paseo.ts` stays `paseo`, a name on
 the PATH of the daemon; where the daemon has no `paseo` on its PATH, point the setting Paseo CLI at one, or replace
 that file with the path of a paseo CLI in a copy of the package.
 
@@ -89,8 +93,7 @@ that file with the path of a paseo CLI in a copy of the package.
 `.github/workflows/ci.yml` runs on every push to main and every pull request into main:
 
 - on Linux, in the dev shell of the flake: `nix flake check`, `go vet ./...`, `go test -race ./...`, the board
-  library commands above, the Paseo
-  commands above with `PINBOARD_BIN` naming a fresh core, so `tests/real-core.test.ts` runs too, and
+  library commands above, `node scripts/sync-board.mjs --check`, the Paseo commands above, and
   `claude plugin validate` and `claude plugin test` on `claude-code` with the newest Claude Code from npm.
 - on Windows and macOS: `go test ./...`. `.gitattributes` makes every checkout LF, since a Go test compares a file
   of the checkout with a string.
@@ -124,10 +127,9 @@ macOS and Windows on x86 and arm. From that it makes:
   `claude-code/.claude-plugin/plugin.json`. Its parents are the tag and the previous `stable`, so `stable`
   fast-forwards from release to release while main stays as it is. `stable` moves only after the release exists.
 
-No binary goes into a commit. Both plugins, as installed from `stable`, download the core of their version from the
-release on first start, check it against `SHA256SUMS` and keep it in
-`$XDG_CACHE_HOME/pinboard/cores/<tag>/<os>-<arch>/`, which they share ([paseo/README.md](../paseo/README.md),
-Release install; [claude-code/README.md](../claude-code/README.md)). A checkout of main has no version in
+No binary goes into a commit. The Paseo plugin needs no core and only names the release in its log. The Claude Code
+plugin, as installed from `stable`, downloads the core of its version from the release on first start, checks it against `SHA256SUMS` and keeps it in
+`$XDG_CACHE_HOME/pinboard/cores/<tag>/<os>-<arch>/` ([claude-code/README.md](../claude-code/README.md)). A checkout of main has no version in
 either file and never downloads.
 
 Paseo installs and updates from `stable`. The Claude Code marketplace and the flake input `github:andsens/pinboard`

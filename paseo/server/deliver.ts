@@ -1,4 +1,9 @@
+import type { AnswerOut, Store } from "./board/src/index";
+import { BoardError } from "./board/src/index";
 import type { BoardSummary } from "../shared/contracts";
+
+/** The answers of a flush, as the store takes them back. */
+export type Flushed = Pick<AnswerOut, "pin" | "revision" | "file">[];
 
 /** What came of sending the queue of a board. */
 export interface SendResult {
@@ -6,8 +11,8 @@ export interface SendResult {
   /** Answers sent. */
   count: number;
   message: string;
-  /** The answers of a flush whose send failed and that the core didn't take back: to hand in at the next try. */
-  unflush?: unknown[];
+  /** The answers of a flush whose send failed and that could not be put back: to hand in at the next try. */
+  unflush?: Flushed;
 }
 
 /**
@@ -18,7 +23,7 @@ export const QUIET_MS = 3_000;
 /** How long a board waits before another try after a send failed. */
 const RETRY_MS = 30_000;
 /**
- * How long an owner counts as busy after the bridge sent it the queue and before its status left idle. The send
+ * How long an owner counts as busy after the plugin sent it the queue and before its status left idle. The send
  * starts a turn; until the agent list reports it, another send would hit a running agent.
  */
 const SENT_GUARD_MS = 10_000;
@@ -26,37 +31,31 @@ const SENT_GUARD_MS = 10_000;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
- * Sends the queue of a board to its owner (contract sections 4 and 7): reads the owner, takes the queue out with
- * `POST /api/boards/{board}/flush` and sends the flush text as one message; the core saves large answers to files and
- * the text names each in one line with its path. When the send fails, the answers go back with
- * `POST /api/boards/{board}/unflush`. When that fails too, the result carries them as `unflush`, unless the core
- * turned them down with a 4xx, which another try would not change. Handed in again, they are put back and nothing
- * else happens: the board is not flushed until they are back, since a flush that takes something replaces what the
- * core keeps for the unflush, and not in the same call, so the quiet delay of the caller holds. A board without an
- * owner, or whose owner `ready` turns down (it started a turn in the meantime), is not flushed. Never throws: what
- * came of it is in the result.
+ * Sends the queue of a board to its owner (contract sections 4 and 7): reads the owner, takes the queue out with a
+ * flush and sends the flush text as one message; the store saves large answers to files and the text names each in
+ * one line with its path. A send that went through is confirmed with `delivered`. When the send fails, the answers
+ * go back with an unflush. When that fails too, the result
+ * carries them as `unflush`, unless the store refused them (a board that is gone, answers it can't read), which
+ * another try would not change. Handed in again, they are put back and nothing else happens: the board is not
+ * flushed until they are back, since a flush that takes something replaces what the store keeps for the unflush, and
+ * not in the same call, so the quiet delay of the caller holds. A board without an owner, or whose owner `ready`
+ * turns down (it started a turn in the meantime), is not flushed. Never throws: what came of it is in the result.
  */
 export async function deliverBoard(
-  base: string,
+  store: Store,
   board: string,
   send: (agentId: string, text: string) => Promise<void>,
   ready: (agentId: string) => boolean = () => true,
-  fetchImpl: typeof fetch = fetch,
-  unflush?: unknown[],
+  unflush?: Flushed,
 ): Promise<SendResult> {
-  const path = (rest: string) => new URL(`api/boards/${encodeURIComponent(board)}${rest}`, base);
-  const json = { "content-type": "application/json" };
-  /** Puts answers back: how many the core restored, or why not, with the answers when another try is worth it. */
-  const putBack = async (answers: unknown[]): Promise<{ restored: number } | { error: string; unflush?: unknown[] }> => {
+  /** Puts answers back: how many the store restored, or why not, with the answers when another try is worth it. */
+  const putBack = async (answers: Flushed): Promise<{ restored: number } | { error: string; unflush?: Flushed }> => {
     try {
-      const res = await fetchImpl(path("/unflush"), { method: "POST", headers: json, body: JSON.stringify({ answers }) });
-      // final: a board that is gone has no queue to put them in, and a body the core refuses stays refused
-      if (res.status >= 400 && res.status < 500) return { error: `${res.status} ${await errorOf(res)}` };
-      if (!res.ok) throw new Error(`${res.status} ${await errorOf(res)}`);
-      const restored = ((await res.json()) as { restored?: unknown }).restored;
-      return { restored: typeof restored === "number" ? restored : 0 };
+      return { restored: await store.unflush(board, answers) };
     } catch (error) {
-      return { error: message(error), unflush: answers };
+      // final: a board that is gone, or answers the store refuses; a busy board is worth another try
+      const final = error instanceof BoardError && error.status !== 409;
+      return { error: message(error), ...(final ? {} : { unflush: answers }) };
     }
   };
   if (unflush) {
@@ -65,12 +64,9 @@ export async function deliverBoard(
     const text = `Putting the answers of a failed send back failed: ${back.error}`;
     return { ok: false, count: 0, message: text, ...(back.unflush ? { unflush: back.unflush } : {}) };
   }
-  let owner: string | undefined;
+  let owner: string;
   try {
-    const res = await fetchImpl(path(""));
-    if (!res.ok) throw new Error(res.status === 404 ? `there is no board ${board}` : `GET board: ${res.status}`);
-    const value = ((await res.json()) as { owner?: unknown }).owner;
-    owner = typeof value === "string" && value.trim() ? value.trim() : undefined;
+    owner = (await store.get(board)).owner?.trim() ?? "";
   } catch (error) {
     return { ok: false, count: 0, message: message(error) };
   }
@@ -78,22 +74,17 @@ export async function deliverBoard(
   if (!ready(owner)) return { ok: true, count: 0, message: "The owner is busy." };
 
   let text: string;
-  let answers: unknown[];
+  let answers: Flushed;
   try {
-    const res = await fetchImpl(path("/flush"), { method: "POST", headers: json, body: "{}" });
-    if (!res.ok) throw new Error(`flush: ${res.status} ${await errorOf(res)}`);
-    const body = (await res.json()) as { text?: unknown; answers?: unknown };
-    text = typeof body.text === "string" ? body.text : "";
-    answers = Array.isArray(body.answers) ? body.answers : [];
+    ({ text, answers } = await store.flush(board));
   } catch (error) {
-    return { ok: false, count: 0, message: message(error) };
+    return { ok: false, count: 0, message: `flush: ${message(error)}` };
   }
   const count = answers.length;
   if (count === 0 || !text) return { ok: true, count: 0, message: "Nothing was queued." };
 
   try {
     await send(owner, text);
-    return { ok: true, count, message: "" };
   } catch (error) {
     const back = await putBack(answers);
     const note = "restored" in back ? `${back.restored} answers are back in the queue` : `putting the answers back failed too: ${back.error}`;
@@ -104,14 +95,12 @@ export async function deliverBoard(
       ...("unflush" in back ? { unflush: back.unflush } : {}),
     };
   }
-}
-
-async function errorOf(res: Response): Promise<string> {
+  // confirmed, so the board, once empty, can be let go in a claim again
   try {
-    const body = (await res.json()) as { error?: unknown };
-    return typeof body.error === "string" ? body.error : "";
-  } catch {
-    return "";
+    await store.delivered(board);
+    return { ok: true, count, message: "" };
+  } catch (error) {
+    return { ok: true, count, message: `confirming the delivery failed: ${message(error)}` };
   }
 }
 
@@ -126,7 +115,7 @@ export interface DeliveryOptions {
    * Sends the queue of a board to its owner; `ready` tells whether the owner may get it now, `unflush` are the
    * answers the try before could not put back.
    */
-  deliver(board: string, ready: (agentId: string) => boolean, unflush?: unknown[]): Promise<SendResult>;
+  deliver(board: string, ready: (agentId: string) => boolean, unflush?: Flushed): Promise<SendResult>;
   log?(message: string): void;
   retryMs?: number;
   sentGuardMs?: number;
@@ -137,7 +126,7 @@ export interface DeliveryOptions {
 /**
  * Implicit Go (contract sections 4 and 7): a board with queued answers goes to its owner as soon as the
  * owner is idle and the board has been quiet for `QUIET_MS` since its last answer change (the newest answer in
- * `answeredAt`, or a change of the queued count, such as a take-back, seen here). While the owner runs, the answers stay in the core, where the user can take them back; whatever queued
+ * `answeredAt`, or a change of the queued count, such as a take-back, seen here). While the owner runs, the answers stay on the board, where the user can take them back; whatever queued
  * up meanwhile goes as one message at the next idle. One send per board at a time. After a send the owner counts as
  * busy until the agent list shows it left idle (or 10 s passed), so a second answer can't reach it mid-turn. A
  * failed send is tried again after a pause or when the status of the owner changes. Answers a failed send could not
@@ -153,8 +142,8 @@ export class Delivery {
   /** Boards whose last send failed, waiting for the retry. */
   private readonly failed = new Map<string, ReturnType<typeof setTimeout>>();
   /** Per board: the answers of a failed send that are not back in the queue yet. */
-  private readonly unflush = new Map<string, unknown[]>();
-  /** Per board: the queue as last seen and when this bridge saw it change (0: as found). */
+  private readonly unflush = new Map<string, Flushed>();
+  /** Per board: the queue as last seen and when this plugin saw it change (0: as found). */
   private readonly seen = new Map<string, { key: string; changedAt: number }>();
   /** Boards waiting for their quiet delay to pass. */
   private readonly quiet = new Map<string, ReturnType<typeof setTimeout>>();
@@ -184,7 +173,7 @@ export class Delivery {
       else if (prev.key !== key) this.seen.set(b.id, { key, changedAt: this.now() });
     }
     for (const id of [...this.seen.keys()]) if (!ids.has(id)) this.seen.delete(id);
-    for (const id of [...this.unflush.keys()]) if (!ids.has(id)) this.unflush.delete(id);
+    // answers still to put back stay, also for a board no longer listed: they go back to the board they left
     this.check();
   }
 
@@ -240,12 +229,12 @@ export class Delivery {
 
   private check(): void {
     if (this.stopped) return;
+    for (const id of this.unflush.keys()) {
+      if (this.inFlight.has(id) || this.failed.has(id)) continue;
+      this.start(id, this.boards.find((b) => b.id === id)?.owner ?? "");
+    }
     for (const b of this.boards) {
-      if (this.inFlight.has(b.id) || this.failed.has(b.id)) continue;
-      if (this.unflush.has(b.id)) {
-        this.start(b.id, b.owner ?? "");
-        continue;
-      }
+      if (this.inFlight.has(b.id) || this.failed.has(b.id) || this.unflush.has(b.id)) continue;
       if (!b.owner || b.queued === 0 || !this.ready(b.owner)) continue;
       const wait = this.quietUntil(b) - this.now();
       if (wait > 0) {

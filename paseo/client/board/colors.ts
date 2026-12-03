@@ -48,7 +48,7 @@ export function kindColor(kind: Kind, p: Palette): string {
     case "task":
       return "#ea580c";
     case "status":
-    // a kind of a newer core
+    // a kind of a newer version
     default:
       return p.muted;
   }

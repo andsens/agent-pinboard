@@ -38,7 +38,8 @@ const { result, isError } = await callTool(store, "pin_decision", sessionId, { s
 // the user side
 await store.putAnswer(board, "p1", { action: "answer", text: "Files." });
 const { text, answers } = await store.flush(board); // send `text` to the owner
-if (!sent) await store.unflush(board, answers); // the send failed: back in the queue
+if (sent) await store.delivered(board); // else the board can't be let go in a claim
+else await store.unflush(board, answers); // the send failed: back in the queue
 ```
 
 - **Tools**: `tools.pin_decision(store, agent, input)` and so on, one function per tool, give the result the Go
@@ -47,8 +48,9 @@ if (!sent) await store.unflush(board, answers); // the send failed: back in the 
   the JSON text the Go core put in the text block.
 - **User side**: `putDraft`, `deleteDraft`, `putAnswer`, `deleteAnswer` (take an answer back), `rephrase`,
   `dismiss`, `seen`, `attachment`.
-- **Host**: `list`, `get`, `flush`, `unflush` (requeue after a failed delivery), `setOwner`, `setName`, `delete`,
-  `ownedBy`.
+- **Host**: `list`, `get`, `flush`, `unflush` (requeue after a failed delivery), `delivered` (confirm a delivery),
+  `setOwner`, `setName`, `delete`, `ownedBy`. A board whose last flush is neither confirmed nor put back is not let
+  go in a claim or transfer, though it has no pins: the 409 keeps the board that unflush needs.
 - **Guidance**: `instructions(prefix)` and `toolDefinitions(prefix)` name every tool they mention with the prefix
   in front, as the session sees the tools. The `name` of a definition stays bare. With the prefix
   `mcp__pinboard__` the instructions are about 3,200 characters, over the limit of 3,072 the texts keep without a

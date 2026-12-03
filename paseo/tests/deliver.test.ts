@@ -1,181 +1,112 @@
 import { describe, expect, it, vi } from "vitest";
-import { followBoards, parseBoards, waiting } from "../server/boards";
+import { BoardList, summaryOf } from "../server/boards";
 import { Delivery, QUIET_MS, type SendResult, deliverBoard } from "../server/deliver";
+import type { Store } from "../server/board/src/index";
 import type { BoardSummary } from "../shared/contracts";
-import { SseParser } from "../server/sse";
+import { queued, tempStore } from "./store-helpers";
 
-const BASE = "http://127.0.0.1:4000/";
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-
-/** A fetch that answers by "METHOD path" and records each call. */
-function fakeFetch(routes: Record<string, (body: string | undefined) => Response>) {
-  const calls: string[] = [];
-  const impl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(String(input));
-    const key = `${init?.method ?? "GET"} ${url.pathname}`;
-    calls.push(key);
-    const route = routes[key];
-    if (!route) return json({ error: "no route" }, 404);
-    return route(init?.body as string | undefined);
+/** The store with `unflush` failing as a storage would. */
+const failingUnflush = (store: Store, error: () => Error) =>
+  new Proxy(store, {
+    get: (target, key) => (key === "unflush" ? async () => Promise.reject(error()) : Reflect.get(target, key, target)),
   });
-  return { impl: impl as unknown as typeof fetch, calls };
-}
-
-const FLUSHED = { text: "Pinboard answers (2), board b-1:\n\n…", answers: [{ pin: "p1" }, { pin: "p2" }] };
 
 describe("deliverBoard", () => {
   it("flushes and sends the text to the owner as one message", async () => {
-    const { impl, calls } = fakeFetch({
-      "GET /api/boards/b-1": () => json({ id: "b-1", owner: "a1" }),
-      "POST /api/boards/b-1/flush": () => json(FLUSHED),
-    });
+    const { store } = await tempStore();
+    const { board } = await queued(store);
     const send = vi.fn(async () => {});
-    expect(await deliverBoard(BASE, "b-1", send, undefined, impl)).toEqual({ ok: true, count: 2, message: "" });
-    expect(send).toHaveBeenCalledWith("a1", FLUSHED.text);
-    expect(calls).toEqual(["GET /api/boards/b-1", "POST /api/boards/b-1/flush"]);
+    expect(await deliverBoard(store, board, send)).toEqual({ ok: true, count: 1, message: "" });
+    expect(send).toHaveBeenCalledWith("a1", expect.stringContaining("Files."));
+    expect((await store.list())[0]!.queued).toBe(0);
   });
 
   it("puts the answers back when the send fails", async () => {
-    let unflushed: unknown;
-    const { impl, calls } = fakeFetch({
-      "GET /api/boards/b-1": () => json({ id: "b-1", owner: "a1" }),
-      "POST /api/boards/b-1/flush": () => json(FLUSHED),
-      "POST /api/boards/b-1/unflush": (body) => {
-        unflushed = JSON.parse(body!);
-        return json({ restored: 2 });
-      },
-    });
-    const result = await deliverBoard(BASE, "b-1", async () => Promise.reject(new Error("agent a1 is closed")), undefined, impl);
+    const { store } = await tempStore();
+    const { board, pin } = await queued(store);
+    const result = await deliverBoard(store, board, async () => Promise.reject(new Error("agent a1 is closed")));
     expect(result).toEqual({
       ok: false,
       count: 0,
-      message: "Sending to the agent failed: agent a1 is closed; 2 answers are back in the queue",
+      message: "Sending to the agent failed: agent a1 is closed; 1 answers are back in the queue",
     });
-    expect(unflushed).toEqual({ answers: FLUSHED.answers });
-    expect(calls.at(-1)).toBe("POST /api/boards/b-1/unflush");
+    const back = await store.get(board);
+    expect(back.pins.find((p) => p.id === pin)?.answer?.text).toBe("Files.");
   });
 
-  it("sends the line of a large answer the core saved to a file, and hands it back with the file when the send fails", async () => {
-    const saved = {
-      text: 'Pinboard answers (1), board b-1:\n\np16 task "Run": done, 12.4 kB of output in /state/answers/b-1/p16-r1.txt\n',
-      answers: [{ pin: "p16", action: "done", revision: 1, file: "/state/answers/b-1/p16-r1.txt", size: 12400, head: "Output:\n…" }],
-    };
-    let unflushed: unknown;
-    const { impl } = fakeFetch({
-      "GET /api/boards/b-1": () => json({ id: "b-1", owner: "a1" }),
-      "POST /api/boards/b-1/flush": () => json(saved),
-      "POST /api/boards/b-1/unflush": (body) => {
-        unflushed = JSON.parse(body!);
-        return json({ restored: 1 });
-      },
-    });
+  it("sends the line of a large answer the store saved to a file, and removes the file when the send fails", async () => {
+    const { store, dir } = await tempStore();
+    const { board } = await queued(store, "a1", "x".repeat(3_000));
+    const send = vi.fn(async (_agent: string, _text: string) => Promise.reject(new Error("closed")));
+    await deliverBoard(store, board, send);
+    expect(send.mock.calls[0]![1]).toContain(`${dir}/answers/${board}/`);
+    expect(send.mock.calls[0]![1]).not.toContain("x".repeat(3_000));
+    expect((await store.list())[0]!.queued).toBe(1);
+    const ok = vi.fn(async () => {});
+    expect(await deliverBoard(store, board, ok)).toEqual({ ok: true, count: 1, message: "" });
+  });
+
+  it("gives up on answers the store refuses, and keeps those a failing storage could not put back", async () => {
+    const { store } = await tempStore();
+    const { board } = await queued(store);
+    const closed = async () => Promise.reject(new Error("closed"));
+    const failed = await deliverBoard(failingUnflush(store, () => new Error("disk full")), board, closed);
+    expect(failed.message).toBe("Sending to the agent failed: closed; putting the answers back failed too: disk full");
+    expect(failed.unflush).toHaveLength(1);
+    // while they are not back, nothing is flushed: a flush would replace what the store kept for them
     const send = vi.fn(async () => {});
-    expect(await deliverBoard(BASE, "b-1", send, undefined, impl)).toEqual({ ok: true, count: 1, message: "" });
-    expect(send).toHaveBeenCalledWith("a1", saved.text);
-    await deliverBoard(BASE, "b-1", async () => Promise.reject(new Error("closed")), undefined, impl);
-    expect(unflushed).toEqual({ answers: saved.answers });
-  });
-
-  it("says so when putting them back fails too", async () => {
-    const { impl } = fakeFetch({
-      "GET /api/boards/b-1": () => json({ id: "b-1", owner: "a1" }),
-      "POST /api/boards/b-1/flush": () => json(FLUSHED),
-      "POST /api/boards/b-1/unflush": () => json({ error: "board gone" }, 404),
-    });
-    const result = await deliverBoard(BASE, "b-1", async () => Promise.reject(new Error("closed")), undefined, impl);
-    expect(result.message).toBe("Sending to the agent failed: closed; putting the answers back failed too: 404 board gone");
-    // a board that is gone has no queue to put them in
-    expect(result.unflush).toBeUndefined();
-  });
-
-  it("hands back the answers it could not put back, and puts them back before anything else the next time", async () => {
-    let status = 500;
-    const { impl, calls } = fakeFetch({
-      "GET /api/boards/b-1": () => json({ id: "b-1", owner: "a1" }),
-      "POST /api/boards/b-1/flush": () => json(FLUSHED),
-      "POST /api/boards/b-1/unflush": () => (status === 200 ? json({ restored: 2 }) : json({ error: "disk full" }, status)),
-    });
-    const failed = await deliverBoard(BASE, "b-1", async () => Promise.reject(new Error("closed")), undefined, impl);
-    expect(failed.unflush).toEqual(FLUSHED.answers);
-    // while they are not back, nothing is flushed: a flush would replace what the core kept for them
-    calls.length = 0;
-    const send = vi.fn(async () => {});
-    expect(await deliverBoard(BASE, "b-1", send, undefined, impl, failed.unflush)).toEqual({
+    expect(await deliverBoard(failingUnflush(store, () => new Error("disk full")), board, send, undefined, failed.unflush)).toEqual({
       ok: false,
       count: 0,
-      message: "Putting the answers of a failed send back failed: 500 disk full",
-      unflush: FLUSHED.answers,
+      message: "Putting the answers of a failed send back failed: disk full",
+      unflush: failed.unflush,
     });
-    expect(calls).toEqual(["POST /api/boards/b-1/unflush"]);
     // once they are back, the flush is left to the next check, which waits for the board to be quiet
-    status = 200;
-    calls.length = 0;
-    expect(await deliverBoard(BASE, "b-1", send, undefined, impl, failed.unflush)).toEqual({
+    expect(await deliverBoard(store, board, send, undefined, failed.unflush)).toEqual({
       ok: true,
       count: 0,
-      message: "2 answers are back in the queue",
+      message: "1 answers are back in the queue",
     });
-    expect(calls).toEqual(["POST /api/boards/b-1/unflush"]);
     expect(send).not.toHaveBeenCalled();
-  });
-
-  it("gives up on answers the core turns down with a 4xx", async () => {
-    const { impl, calls } = fakeFetch({
-      "GET /api/boards/b-1": () => json({ id: "b-1", owner: "a1" }),
-      "POST /api/boards/b-1/flush": () => json(FLUSHED),
-      "POST /api/boards/b-1/unflush": () => json({ error: "answers: required" }, 400),
-    });
-    const failed = await deliverBoard(BASE, "b-1", async () => Promise.reject(new Error("closed")), undefined, impl);
-    expect(failed.message).toBe("Sending to the agent failed: closed; putting the answers back failed too: 400 answers: required");
-    expect(failed.unflush).toBeUndefined();
-    // the same for answers handed in from an earlier try
-    calls.length = 0;
-    const again = await deliverBoard(BASE, "b-1", async () => {}, undefined, impl, FLUSHED.answers);
-    expect(again).toEqual({ ok: false, count: 0, message: "Putting the answers of a failed send back failed: 400 answers: required" });
-    expect(again.unflush).toBeUndefined();
-    expect(calls).toEqual(["POST /api/boards/b-1/unflush"]);
+    expect((await store.list())[0]!.queued).toBe(1);
+    // a board that is gone has no queue to put them in
+    await store.delete(board);
+    const gone = await deliverBoard(store, board, send, undefined, failed.unflush);
+    expect(gone.ok).toBe(false);
+    expect(gone.unflush).toBeUndefined();
   });
 
   it("sends nothing when nothing was queued", async () => {
-    const { impl } = fakeFetch({
-      "GET /api/boards/b-1": () => json({ id: "b-1", owner: "a1" }),
-      "POST /api/boards/b-1/flush": () => json({ text: "", answers: [] }),
-    });
+    const { store } = await tempStore();
+    const { board } = await store.addPin("a1", "status", { summary: "Tests run" });
     const send = vi.fn(async () => {});
-    expect(await deliverBoard(BASE, "b-1", send, undefined, impl)).toEqual({ ok: true, count: 0, message: "Nothing was queued." });
+    expect(await deliverBoard(store, board, send)).toEqual({ ok: true, count: 0, message: "Nothing was queued." });
     expect(send).not.toHaveBeenCalled();
   });
 
   it("doesn't flush a board without an owner, or one that isn't there", async () => {
-    const { impl, calls } = fakeFetch({ "GET /api/boards/b-1": () => json({ id: "b-1" }) });
-    expect(await deliverBoard(BASE, "b-1", async () => {}, undefined, impl)).toEqual({
+    const { store } = await tempStore();
+    const { board } = await queued(store);
+    await store.setOwner(board, null);
+    expect(await deliverBoard(store, board, async () => {})).toEqual({
       ok: false,
       count: 0,
       message: "The board has no owner to send the answers to.",
     });
-    expect(calls).toEqual(["GET /api/boards/b-1"]);
-    expect((await deliverBoard(BASE, "b-9", async () => {}, undefined, impl)).message).toBe("there is no board b-9");
+    expect((await deliverBoard(store, "b-9", async () => {})).ok).toBe(false);
   });
 
   it("doesn't flush when the owner turned busy", async () => {
-    const { impl, calls } = fakeFetch({ "GET /api/boards/b-1": () => json({ id: "b-1", owner: "a1" }) });
+    const { store } = await tempStore();
+    const { board } = await queued(store);
     const send = vi.fn(async () => {});
-    expect(await deliverBoard(BASE, "b-1", send, (agent) => agent !== "a1", impl)).toEqual({
+    expect(await deliverBoard(store, board, send, (agent) => agent !== "a1")).toEqual({
       ok: true,
       count: 0,
       message: "The owner is busy.",
     });
-    expect(calls).toEqual(["GET /api/boards/b-1"]);
     expect(send).not.toHaveBeenCalled();
-  });
-
-  it("reports a failed flush", async () => {
-    const { impl } = fakeFetch({
-      "GET /api/boards/b-1": () => json({ id: "b-1", owner: "a1" }),
-      "POST /api/boards/b-1/flush": () => json({ error: "disk full" }, 500),
-    });
-    expect((await deliverBoard(BASE, "b-1", async () => {}, undefined, impl)).message).toBe("flush: 500 disk full");
+    expect((await store.list())[0]!.queued).toBe(1);
   });
 });
 
@@ -286,7 +217,7 @@ describe("Delivery", () => {
 
   it("tries a failed unflush again, with nothing queued and an owner that is not idle", async () => {
     vi.useFakeTimers({ now: T0 });
-    const answers = [{ pin: "p1" }];
+    const answers = [{ pin: "p1", revision: 1 }];
     const calls: (unknown[] | undefined)[] = [];
     const delivery = new Delivery({
       deliver: async (_board, _ready, unflush) => {
@@ -323,7 +254,7 @@ describe("Delivery", () => {
     const delivery = new Delivery({
       deliver: async (_board, _ready, unflush) => {
         calls.push(unflush);
-        if (calls.length === 1) return { ok: false, count: 0, message: "closed", unflush: [{ pin: "p1" }] };
+        if (calls.length === 1) return { ok: false, count: 0, message: "closed", unflush: [{ pin: "p1", revision: 1 }] };
         return unflush ? { ok: true, count: 0, message: "1 answers are back in the queue" } : { ok: true, count: 1, message: "" };
       },
       retryMs: 30_000,
@@ -336,13 +267,34 @@ describe("Delivery", () => {
     await settle(29_000);
     delivery.setBoards([b(1, 29_000)]);
     await settle(1_000);
-    expect(calls).toEqual([undefined, [{ pin: "p1" }]]);
+    expect(calls).toEqual([undefined, [{ pin: "p1", revision: 1 }]]);
     // the unflush changes the board: the queue goes 3 seconds after that
     delivery.setBoards([b(2, 29_000)]);
     await settle(2_900);
     expect(calls).toHaveLength(2);
     await settle(200);
-    expect(calls).toEqual([undefined, [{ pin: "p1" }], undefined]);
+    expect(calls).toEqual([undefined, [{ pin: "p1", revision: 1 }], undefined]);
+    delivery.stop();
+    vi.useRealTimers();
+  });
+
+  it("puts answers back for a board that left the list, such as one of the directory before a switch", async () => {
+    vi.useFakeTimers({ now: T0 });
+    const calls: (unknown[] | undefined)[] = [];
+    const delivery = new Delivery({
+      deliver: async (_board, _ready, unflush) => {
+        calls.push(unflush);
+        if (calls.length === 1) return { ok: false, count: 0, message: "closed", unflush: [{ pin: "p1", revision: 1 }] };
+        return { ok: true, count: 0, message: "1 answers are back in the queue" };
+      },
+      retryMs: 30_000,
+    });
+    delivery.replaceAgents([{ id: "a1", status: "idle" }]);
+    delivery.setBoards([b(1, -5_000)]);
+    await settle();
+    delivery.setBoards([]);
+    await settle(30_000);
+    expect(calls).toEqual([undefined, [{ pin: "p1", revision: 1 }]]);
     delivery.stop();
     vi.useRealTimers();
   });
@@ -353,7 +305,7 @@ describe("Delivery", () => {
     const delivery = new Delivery({
       deliver: async (_board, _ready, unflush) => {
         calls.push(unflush);
-        if (calls.length === 1) return { ok: false, count: 0, message: "closed", unflush: [{ pin: "p1" }] };
+        if (calls.length === 1) return { ok: false, count: 0, message: "closed", unflush: [{ pin: "p1", revision: 1 }] };
         return unflush ? { ok: true, count: 0, message: "0 answers are back in the queue" } : { ok: true, count: 1, message: "" };
       },
       retryMs: 30_000,
@@ -364,11 +316,11 @@ describe("Delivery", () => {
     // a newer answer of the same pin: the unflush restores nothing and the core sends no event
     delivery.setBoards([b(1, 10_000)]);
     await settle(30_000);
-    expect(calls).toEqual([undefined, [{ pin: "p1" }]]);
+    expect(calls).toEqual([undefined, [{ pin: "p1", revision: 1 }]]);
     await settle(2_900);
     expect(calls).toHaveLength(2);
     await settle(200);
-    expect(calls).toEqual([undefined, [{ pin: "p1" }], undefined]);
+    expect(calls).toEqual([undefined, [{ pin: "p1", revision: 1 }], undefined]);
     delivery.stop();
     vi.useRealTimers();
   });
@@ -384,64 +336,50 @@ describe("Delivery", () => {
   });
 });
 
-describe("boards", () => {
-  it("reads the board list and counts the pins waiting", () => {
-    expect(
-      parseBoards({
-        boards: [
-          { id: "b-1", owner: "a1", name: "x", pins: 3, queued: 1, unseen: 2, updatedAt: "…" },
-          { id: "b-2", owner: "", pins: 0, queued: 0, unseen: 0 },
-          { owner: "a3" },
-          null,
-        ],
-      }),
-    ).toEqual([
-      { id: "b-1", owner: "a1", name: "x", pins: 3, queued: 1, unseen: 2 },
-      { id: "b-2", pins: 0, queued: 0 },
-    ]);
-    expect(parseBoards({})).toEqual([]);
-    expect(waiting({ pins: 3, queued: 1 })).toBe(2);
-  });
+describe("BoardList", () => {
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  it("parses server-sent events split anywhere", () => {
-    const got: string[] = [];
-    const parser = new SseParser((event, data) => got.push(`${event}:${data}`));
-    parser.push('event: board\ndata: {"id":');
-    parser.push('"b-1"}\n\n: comment\n\nevent: boards\r\ndata: \r\n\r\ndata: plain\n\n');
-    expect(got).toEqual(['board:{"id":"b-1"}', "boards:", "message:plain"]);
-  });
-
-  it("follows the list: once on connect, again after a burst of events, not when it didn't change", async () => {
-    let lists = [
-      { boards: [{ id: "b-1", owner: "a1", pins: 1, queued: 0 }] },
-      { boards: [{ id: "b-1", owner: "a1", pins: 1, queued: 0 }] },
-      { boards: [{ id: "b-1", owner: "a1", pins: 2, queued: 1 }] },
-    ];
-    let push!: (text: string) => void;
-    const stream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        push = (text) => controller.enqueue(new TextEncoder().encode(text));
-      },
-    });
-    const { impl, calls } = fakeFetch({
-      "GET /api/boards": () => json(lists.shift()),
-      "GET /api/events": () => new Response(stream as never, { status: 200 }),
-    });
-    const seen: unknown[] = [];
-    const changed: (string | null)[] = [];
-    const stop = followBoards(BASE, (boards) => seen.push(boards), () => {}, impl, 10, (id) => changed.push(id));
+  it("reads the list whole at first and after a change to the list, else only the boards that changed", async () => {
+    const { store } = await tempStore();
+    const { board } = await store.addPin("a1", "status", { summary: "One" });
+    const seen: BoardSummary[][] = [];
+    const source = { list: vi.fn(() => store.list()), get: vi.fn((id: string) => store.get(id)) };
+    const boards = new BoardList(source, (b) => seen.push(b), () => {}, 10);
     await vi.waitFor(() => expect(seen).toHaveLength(1));
-    expect(changed).toEqual([null]);
-    push('event: board\ndata: {"id":"b-1"}\n\n');
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(seen[0]).toEqual([{ id: board, owner: "a1", pins: 1, queued: 0 }]);
+    // a change that left the list as it was passes nothing on
+    boards.changed(board, false);
+    await sleep(40);
     expect(seen).toHaveLength(1);
-    push('event: board\ndata: {"id":"b-1"}\n\nevent: boards\ndata: \n\nevent: reload\ndata: \n\n');
+    // a burst of changes to one board: one read of that board
+    const { pin } = await store.addPin("a1", "decision", { summary: "Two?" });
+    await store.putDraft(board, pin, { text: "typ" });
+    boards.changed(board, false);
+    boards.changed(board, false);
     await vi.waitFor(() => expect(seen).toHaveLength(2));
-    expect(seen[1]).toEqual([{ id: "b-1", owner: "a1", pins: 2, queued: 1 }]);
-    expect(calls.filter((c) => c === "GET /api/boards")).toHaveLength(3);
-    // each changed board by ID, and null when any may have changed
-    expect(changed).toEqual([null, "b-1", "b-1", null]);
-    stop();
-    lists = [];
+    expect(seen[1]).toEqual([{ id: board, owner: "a1", pins: 2, queued: 0, unseen: 1 }]);
+    expect(source.list).toHaveBeenCalledTimes(1);
+    expect(source.get).toHaveBeenCalledTimes(2);
+    // a new board shows in the list: read whole
+    const { board: other } = await store.addPin("a2", "status", { summary: "Other" });
+    boards.changed(other, true);
+    await vi.waitFor(() => expect(seen).toHaveLength(3));
+    expect(source.list).toHaveBeenCalledTimes(2);
+    expect(seen[2]!.map((b) => b.id).sort()).toEqual([board, other].sort());
+    // a board that went is found by reading the list again
+    await store.delete(other);
+    boards.changed(other, false);
+    await vi.waitFor(() => expect(seen).toHaveLength(4));
+    expect(seen[3]!.map((b) => b.id)).toEqual([board]);
+    boards.stop();
+  });
+
+  it("counts a board as the list of the store does", async () => {
+    const { store } = await tempStore();
+    const { board, pin } = await store.addPin("a1", "decision", { summary: "Q?" });
+    await store.addPin("a1", "status", { summary: "S" });
+    await store.putAnswer(board, pin, { action: "answer", text: "A." });
+    await store.setName(board, "Named");
+    expect(summaryOf(await store.get(board))).toEqual((await store.list())[0]);
   });
 });

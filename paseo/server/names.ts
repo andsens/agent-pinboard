@@ -8,7 +8,7 @@ export interface TitledAgent {
   readonly archivedAt?: string | null;
 }
 
-/** The longest board name the core takes. */
+/** The longest board name the store takes. */
 export const BOARD_NAME_MAX = 60;
 
 /** A session title as a board name: one line, at most BOARD_NAME_MAX characters, cut with an ellipsis. */
@@ -19,7 +19,7 @@ export function boardName(title: string | null | undefined): string {
 }
 
 export interface NameMirrorOptions {
-  /** Names a board (`PUT /api/boards/{board}/name`). */
+  /** Names a board. */
   writeName(board: string, name: string): Promise<void>;
   log?(message: string): void;
   /** When name writes go again after a failed one; default 5 s doubling up to 5 min. */

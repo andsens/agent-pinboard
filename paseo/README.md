@@ -1,101 +1,129 @@
 # Paseo bridge
 
-The Paseo side of Pinboard (`docs/contracts.md`, section 7), as a Paseo plugin.
+The Paseo side of Pinboard (`docs/contracts.md`, section 7), as a Paseo plugin. The plugin server keeps the boards
+itself with the board library of `board/`, and gives every agent the pinboard tools. It starts no other process.
 
 | Path | What |
 |---|---|
-| `shared/contracts.ts` | The board label, the MCP server name, the RPCs `core.url`, `pin.draft`, `pin.answer`, `pin.seen` and `pin.attachment`, the subscriptions `boards.watch` and `board.watch`, the settings |
-| `shared/board/` | The board rules: a copy of `types.ts`, `logic.ts` and `pin-ui.ts` from `shared/board/` of the repo root, made by `npm run sync` |
-| `server/core.ts` | Starting `pinboard serve` once (or a dev core from a checkout), reading its `listening` line, stopping it with the plugin; the base and MCP URLs |
-| `server/checkout.ts`, `server/packaged.ts`, `server/version.ts` | Whether this copy is the dev plugin and the checkout it was installed from, or a Git install of a release and which one |
-| `server/download.ts` | Downloading the core of a release for this platform into the cache, checked against `SHA256SUMS` |
-| `server/boards.ts`, `server/sse.ts` | Following `GET /api/boards` and `/api/events` of the core |
-| `server/board-feed.ts` | The board of each agent with an open board panel, fetched when it changes (`board.watch`) |
-| `server/core-api.ts` | The calls the board panel makes through the plugin server: read a board, drafts, answers, seen, images |
+| `shared/contracts.ts` | The board label, the RPCs `store.state`, `pin.draft`, `pin.answer`, `pin.seen` and `pin.attachment`, the subscriptions `boards.watch` and `board.watch`, the settings |
+| `shared/board/` | The board rules for the client: a copy of `types.ts`, `logic.ts` and `pin-ui.ts` from `shared/board/` of the repo root, made by `npm run sync` |
+| `server/board/` | The board library: a copy of `board/src` and `board/node/storage.ts`, made by `scripts/sync-board.mjs` at the repo root. Generated; edit `board/` |
+| `server/state.ts` | The state directory of the boards |
+| `server/leftover-core.ts` | The update path from 0.3.0: stopping a core that still runs on the state directory |
+| `server/tools.ts` | The twelve tools as agent tools named `pinboard_<name>`, and the instructions for agents |
+| `server/boards.ts` | The board list, read again after each change of the store |
+| `server/board-feed.ts` | The board of each agent with an open board panel, read when it changes (`board.watch`) |
 | `server/labels.ts` | Mirroring board owners onto the label `pinboard.board`; a label set by hand is a transfer |
-| `server/agents.ts` | Watching the agents of the daemon and their status, for the mirror and delivery |
+| `server/names.ts` | Naming each board after the session that owns it |
+| `server/agents.ts` | Watching the agents of the daemon and their status, for the mirrors and delivery |
 | `server/deliver.ts` | Implicit Go: the queue of a board to its owner once the owner is idle and the board quiet for 3 seconds; flush, send, unflush on a failed send |
-| `server/default-binary.ts`, `server/default-paseo.ts` | The core binary, which the Nix package replaces with a store path, and the last-resort paseo CLI, `paseo` on the PATH |
-| `server/paseo-cli.ts` | Finding the paseo CLI of the Paseo app the daemon runs from; the backoff of failed label writes |
+| `server/paseo-cli.ts`, `server/default-paseo.ts` | Finding the paseo CLI of the Paseo app the daemon runs from, else `paseo` on the PATH; the backoff of failed label writes |
+| `server/version.ts` | The release of this copy, which the release workflow writes; named in the log |
 | `client/links.ts` | What a press on a link of a pin does: open an agent, open a URL outside, or copy the target |
 | `client/board-panel.tsx` | The agent panel `board`: the board of that agent, drawn natively |
 | `client/board/` | The native board: regions, pins, drafts and answers, pins that linger after they leave, seen reports, colours |
 | `client/session-pills.ts` | One composer pill per agent that owns a board, following agents and boards |
 | `client/pill-icon.tsx` | The pin icon, and the pin icon with the dot for a board with something unseen |
-| `client/settings-screen.tsx` | Settings: binary, state directory, port, core URL, checkout, paseo CLI |
+| `client/settings-screen.tsx` | Settings: state directory, paseo CLI |
 | `client/wait-for-plugin.ts` | Retrying an RPC while the plugin server starts |
 
 Surfaces (`index.client.tsx`): the composer pill "Pinboard" on each agent that owns a board opens the agent panel
 `board`; the Command Center item "Pinboard: this agent's board" does the same. The panel draws the board with React
 Native components, so it works in every Paseo client: desktop, web, iOS and Android, on the daemon host or
 remote. The board comes from the plugin server (`board.watch`), and drafts and answers go back through it to the
-core. Image attachments come through the plugin server too (`pin.attachment`); one that can't be drawn says so. A
+store. Image attachments come through the plugin server too (`pin.attachment`); one that can't be drawn says so. A
 press on a link opens what Paseo can open: the agent of a `message` or `transcript` link that names an agent of this
 daemon, a `url`, an `issue` or `commit` given as an http(s) URL, and a `commit` as `owner/repo@sha` on GitHub.
 Everything else, such as a file path or an issue ID, goes to the clipboard with a toast: the plugin SDK (0.18) has no
 call that opens a file of the host. The pill icon carries a dot while the board has a new pin or an update the user
 hasn't seen. The settings screen sits under Settings > Plugins.
 
-The plugin server starts a core of its own on the first RPC, subscription or agent launch, on `127.0.0.1:48790`
-(setting Port; `0` for a free port, where the core takes the port named in `core.json` of its state directory
-first, the one of the core before it). Every interactive agent gets the MCP server `pinboard` at
-`<core>/mcp?agent=<agent ID>` in `agent.open.before`, and the base URL of the core as `PINBOARD_URL` in its
-environment, for scripts (`docs/contracts.md`, section 6). The port stays the same across restarts of the core, plugin
-reloads and the switch to the dev plugin and back, so that URL keeps working in open agents. When another program
-holds the port, the core waits 5 seconds for it, then fails with an error naming the port, shown on the board and in
-`paseo plugin logs`. When that program is a core of 0.2.x (its health is a bare `204` and it lists boards), the
-error says so. Such a core was started by an older pinboard plugin of Paseo, in another daemon, or of Claude Code,
-where it outlives the session, and an open session of that plugin starts it again: update the plugin there or close
-the session first. The error then gives the command that ends the program listening on the port and no other core:
-`fuser -k -TERM <port>/tcp` on Linux, `lsof -ti tcp:<port> -s tcp:LISTEN | xargs kill` on macOS, and in PowerShell
-on Windows `Stop-Process -Id (Get-NetTCPConnection -LocalPort <port> -State Listen).OwningProcess`. A failed start
-stands for 10 seconds: an agent launch or another use in that time gets the same error at once and starts no core.
-A change of the settings Binary, State, Port or Checkout drops it.
+## Tools and instructions
 
-One core serves a state directory at a time. The first start after the plugin loaded, and the next start on a state
-directory whose core the plugin stopped, may find a core left on the directory: the core of a daemon that was
-killed, or the core behind a Binary that is a script, which lives on when the script is stopped or has ended by
-itself. The plugin asks that core to exit (`POST /api/exit` with the ID of `core.json`, once the health of the core
-carries that ID) and starts once more. Any other start that finds another core on the directory fails, also the
-start on a new directory after a change of the setting State, where the core is one somebody else started. It fails
-with `<dir> is served by the core at <url> (pid <n>, version <version>)` and the hint "Another core serves the state
-directory: the plugin is enabled under its other ID as well (pinboard and pinboard-dev), another Paseo daemon runs
-it, or a core was started by hand or left behind. Disable that plugin, or stop that core with: <binary> stop --state
-<dir>", on the board and in `paseo plugin logs`. `<binary>` is the core the plugin starts, by its path where it has
-one, and both are quoted where the shell needs it (for PowerShell on Windows). With the plugin enabled under both
-IDs, or in two daemons of one user, the one that loaded last has the core; the other shows that error and gives new
-agents no pinboard, so enable only one of the two IDs.
+Every interactive agent gets the twelve tools in `agent.open.before`, except one whose launch already has an MCP
+server named `pinboard`, the server of the core of earlier versions, which would give it a second set of tools and a
+second board. They are attached with `defineAgentTool` and named
+`pinboard_<name>` (`pinboard_pin_decision`, `pinboard_board_take`, ...). Providers spell attached tools their own way,
+`mcp__paseo__pinboard_pin_decision` in Claude Code, so the descriptions and the instructions name the tools by the
+`pinboard_` part, which is in all of them. A tool calls the library with the ID of the calling agent, so each pin
+lands on the board of the session that pinned it, and answers with the JSON the MCP server of the core gave, as text
+and as structured content; a mistake of the agent comes back as an error result. The input schemas of the library are
+JSON Schema; `z.fromJSONSchema` of the Zod that Paseo provides turns them into the Zod schemas `defineAgentTool`
+takes, and `tests/tools.test.ts` checks the round trip for every tool. Paseo checks the input against that schema
+before the tool runs, so a value of the wrong type, a field the tool doesn't know, or a `null` for a field that is
+left out is refused with the issues of the schema.
+
+The same hook appends the instructions of the library to the system prompt (`appendSystemPrompt`), with the one
+sentence about who enabled the MCP server worded for the plugin. Opens for history get neither.
+
+## Boards
+
+The plugin server opens the store of the library on the state directory once, at start, and keeps it for all agents.
+It is the one process that writes there, which the Node storage of the library needs. The store reports each of its
+changes with the board; the plugin then reads that board again for the list (the whole list only when a board was
+created, deleted, renamed or got another owner; a burst gathered into one read) and for each open panel that shows
+it, and passes both on to the pills, the panels, the label and name mirrors and delivery. A store that can't be opened
+is tried again on the next use (an RPC, a subscription, a tool call), and the error shows in the panel and in
+`paseo plugin logs`. When a changed State setting names a directory whose store can't be opened, everything stays on
+the directory before, with a line in the log, until the setting changes again; answers a failed send could not put
+back still go to the store they came from.
+
+The server context of a plugin has no Paseo client, so delivery and the label and name mirrors start with the first
+agent open, RPC or subscription. After a reload of the plugin that is the hook Paseo runs again for each open agent
+before its next prompt or tool call, or an open panel.
 
 The state directory is the setting State (a leading `~` is the home directory). With the setting empty it is `paseo`
 in the state directory of pinboard: `$XDG_STATE_HOME/pinboard/paseo`, or `~/.local/state/pinboard/paseo` without that
 variable; `~/Library/Application Support/pinboard/paseo` on macOS and `%LOCALAPPDATA%\pinboard\paseo` on Windows.
-The plugin finds it by the rules of the core (`stateHome` in `server/core.ts`) and passes it as `--state`. It holds
-`boards/` (one JSON file per board, image attachments in a folder per board), `answers/` (large answers saved as
-files), `core.json`, and `lock`. The core of the Claude Code plugin is not in the way: it has a state directory of
-its own, `claude-code/` beside this one. A second daemon of the same user would start its core on the same directory
-and port, so give the plugin there a State and a Port of its own.
+It holds `boards/` (one JSON file per board, image attachments in a folder per board), `answers/` (large answers saved
+as files) and `owners/` (markers of the store). The layout is that of the core of earlier versions, so their boards
+are read as they are. The Claude Code plugin has a state directory of its own, `claude-code/` beside this one.
 
-The pills and the panel go by the owners in the board list of the core; the label is a mirror, written with
+One plugin process per state directory: enable only one of `pinboard` and `pinboard-dev`, and give the plugin in a
+second daemon of the same user a State of its own. Two processes on one directory take no lock against each other and
+can lose changes.
+
+The pills and the panel go by the owners in the board list; the label is a mirror, written with
 `paseo agent update <agent> --label pinboard.board=<board>` because the plugin SDK (0.18) can't write labels.
 The CLI is the setting Paseo CLI, else the one of the Paseo app the daemon runs from (`$PASEO_CLI`, then
 `packages/cli/bin/paseo` in the app tree), else `paseo` on the PATH. Failed writes back off from 5 seconds up to 5
-minutes, with one log line per step.
+minutes, with one log line per step. A label set by hand hands the board to that agent.
 
 Queued answers go to the owner of the board without a Go button: when the owner is idle and the board has had no
 answer change for 3 seconds, the plugin flushes the queue and sends it as one message. While the owner runs, the
-answers wait in the core and can be taken back on the board. When answers stay queued all the same, type
+answers wait on the board and can be taken back. A send that went through is confirmed to the store, which until then
+keeps the board of an owner that claims another one. When the send fails, the answers go back in the queue, and the plugin
+tries again after 30 seconds or when the status of the owner changes. When answers stay queued all the same, type
 `go pinboard` in the chat: the agent then takes every queued answer itself.
+
+## Updating from 0.3.0
+
+Up to 0.3.0 the plugin started a Go core, which held the boards and gave agents its MCP server. Now:
+
+- A core of 0.3.0 that still runs on the state directory is stopped once, at the first start. Its process decides:
+  while the pid in `core.json` runs, the core is there. When its `GET /api/health` carries the ID of the file, the
+  plugin asks it to exit (`POST /api/exit` with that ID) and waits up to 10 seconds for the pid to go; health
+  answering with another ID means the pid and the URL belong to other programs. When the core doesn't answer or
+  doesn't go, or `core.json` can't be read, the plugin leaves the boards closed and says why in the panel and in
+  `paseo plugin logs`; stop the core (`pinboard stop --state <dir>`, or end the process) and open the panel again.
+  `core.json`, `core.log` and `lock` stay in the directory, unused.
+- The boards stay where they were and are read as they are.
+- The settings Binary, Port, Core URL and Checkout are gone, and nothing is downloaded.
+- The tools are named `pinboard_<name>` and come from Paseo instead of an MCP server `pinboard`; an agent open at the
+  update gets them when Paseo reopens it before its next prompt.
+- `PINBOARD_URL` is no longer in the environment of agents, and there is no HTTP API to call.
 
 ## Updating from 0.2.x
 
 Up to 0.2.x the core of the plugin kept its state in the state directory of pinboard itself, with the boards of
-Claude Code sessions among those of Paseo agents. It now keeps it in `paseo/` there. The boards and answer files of
+Claude Code sessions among those of Paseo agents. The plugin now keeps it in `paseo/` there. The boards and answer files of
 earlier versions stay where they were and are not moved, so an agent starts without its earlier board and the pins
 on it.
 
-To keep them, move each board to the core of its host while no core runs: stop the core of this plugin with
+To keep them, move each board to its host while nothing writes the boards: disable this plugin with
 `paseo plugin disable pinboard`, close the Claude Code sessions and stop the core of the Claude Code plugin
-([claude-code/README.md](../claude-code/README.md), Stopping and uninstalling), and stop a core of 0.2.x that still runs (above).
+([claude-code/README.md](../claude-code/README.md), Stopping and uninstalling), and stop a core of 0.2.x that still
+runs (it listens on port 48790).
 A board is `boards/<board>.json`, with its image attachments in `boards/<board>/` and its large answers in
 `answers/<board>/`. Its `owner`, near the top of the file, is the ID of the Paseo agent or of the Claude Code
 session. Both are UUIDs and look alike: a Paseo agent is one that `paseo agent ls -a -g --json` lists, and a Claude
@@ -121,7 +149,7 @@ done
 ```
 
 A board of an agent that was deleted, of a session whose transcript is gone, or without an owner stays where it is,
-where no core reads it, and the loop names it; move it by hand the same way to the host it belongs to. On Windows
+where nothing reads it, and the loop names it; move it by hand the same way to the host it belongs to. On Windows
 the folders are the same under `%LOCALAPPDATA%\pinboard`. Then enable the plugin again. Answers sent before the move
 name the files by their old paths.
 
@@ -131,15 +159,13 @@ The rules of the board (sections, order, the actions of each kind, the answer bu
 labels) live in `shared/board/` of the repo root (`types.ts`, `logic.ts`, `pin-ui.ts`).
 Paseo compiles only files inside the plugin, and the packaged plugin ships only this folder, so the plugin uses a copy
 in `shared/board/` here. After a change to one of those files at the repo root, run `npm run sync` here;
-`tests/board-sync.test.ts` fails while the copy is behind.
+`tests/board-sync.test.ts` fails while the copy is behind. The board library in `server/board/` is copied the same way
+by `node scripts/sync-board.mjs` at the repo root, which CI runs with `--check`.
 
 ## Dev plugin
 
-The checkout installs as a second plugin, `pinboard-dev`, beside the packaged
-`pinboard`, and only one of the two is enabled at a time. From a checkout the plugin starts the core from that
-checkout. It uses the same state directory as the packaged plugin, so boards, pins and queues carry over. The core is
-built from the checkout inside `nix develop`, or is the binary in the setting Binary when that is set. A reload of the
-plugin rebuilds and restarts the core.
+The checkout installs as a second plugin, `pinboard-dev`, beside the packaged `pinboard`, and only one of the two is
+enabled at a time. It uses the same state directory as the packaged plugin, so boards, pins and queues carry over.
 
 Once:
 
@@ -154,31 +180,20 @@ paseo plugin disable pinboard && paseo plugin enable pinboard-dev
 paseo plugin disable pinboard-dev && paseo plugin enable pinboard
 ```
 
-After a change to the plugin or the Go code: `paseo plugin reload pinboard-dev`. The core comes back on the
-same port, so open agents keep the same MCP address. The plugin finds its checkout in the daemon config
-(`$PASEO_HOME/config.json`, default `~/.paseo`); with several checkouts installed, name one in the setting Checkout.
-The first start may take a few minutes while `nix develop` fetches Go; `paseo plugin logs pinboard-dev`
-shows how it goes.
-
-A core started by hand works too: run `./pinboard serve` in the repo root and put the URL it prints in the setting
-Core URL. The plugin then starts no core, and follows that one once its `GET /api/health` answers as a pinboard core;
-else the board shows `Core URL <url> is no pinboard core`. Without `--state` that core keeps its boards in the state
-directory of pinboard, apart from those of the plugin core in `paseo/` there. Write the URL with an IP address or `localhost`: the core refuses a request
-under any other host name, unless that name is the host of its `--listen`.
+After a change to the plugin, or to `board/` followed by `node scripts/sync-board.mjs`:
+`paseo plugin reload pinboard-dev`.
 
 ```sh
-nix shell nixpkgs#nodejs
+nix develop
 npm ci
 npm run typecheck
-npm test            # PINBOARD_BIN=/path/to/pinboard also runs tests/real-core.test.ts against a real core
+npm test            # against a real store in temporary directories, with a stand-in for Paseo
 npm run build       # bundles both entries to dist/ as a check of the import rules; Paseo compiles the source itself
 ```
 
 Packaging: ship `paseo-plugin.json`, `OVERVIEW.md`, `index.client.tsx`, `index.server.ts`, `client/`, `server/` and
-`shared/` (the `files` of `package.json`); all imports are the host's, so no `node_modules`. Replace
-`server/packaged.ts` with `export const PACKAGED = true;`. `server/default-paseo.ts` may name a paseo CLI to use
-when the Paseo app gives none. The Nix package replaces `server/default-binary.ts` with
-`export const DEFAULT_BINARY = "<store path>/bin/pinboard";`.
+`shared/` (the `files` of `package.json`); all imports are the host's, so no `node_modules`.
+`server/default-paseo.ts` may name a paseo CLI to use when the Paseo app gives none.
 
 ## Release install
 
@@ -189,30 +204,6 @@ paseo plugin install github:andsens/pinboard:paseo
 ```
 
 Paseo clones the repository, checks out the default branch `stable` and registers `paseo/` of that checkout as the
-plugin folder, `$PASEO_HOME/plugins/<id>/<uuid>/checkout/paseo`. It compiles the TypeScript itself and runs no
-`npm install`, as the manifest has no `build` commands. `paseo plugin update` moves to the head of `stable`, which
-each release moves to a commit on top of its tag (docs/development.md, Releasing). Only those commits carry a
-version, so an install with `--ref` of a tag has none and downloads no core.
-
-Paseo tells a plugin neither the folder nor the ID it runs under, so the plugin looks itself up in the daemon config
-(`$PASEO_HOME/config.json`, default `~/.paseo`) among the enabled plugins with the manifest ID `pinboard`. A
-checkout among them makes it the dev plugin. Else, a folder under `$PASEO_HOME/plugins/` is a Git install: with the
-setting Binary empty, the plugin downloads the core of its version (`server/version.ts`, which the release writes
-into the commit it tags) from the GitHub release of that tag. It fetches `SHA256SUMS` and
-`pinboard-<os>-<arch>.tar.gz`, checks the sum, and unpacks the archive into
-`$XDG_CACHE_HOME/pinboard/cores/<version>/<os>-<arch>/` (`~/.cache` without it, `~/Library/Caches` on macOS,
-`%LOCALAPPDATA%` on Windows), with the core at `bin/pinboard[.exe]`.
-Later starts take the core from there. A Git install from a commit no release made has no version and says so on the
-board. A checkout never downloads anything, even when a Git install is enabled beside it.
-
-`PINBOARD_RELEASES_URL` in the environment of the daemon replaces the base URL of the releases,
-`https://github.com/andsens/pinboard/releases/download`, for tests with fake releases. To try the path without
-publishing anything: make a bare clone with a commit that sets `VERSION` on a branch `stable` as its `HEAD`, serve the
-output of `scripts/bundle-plugins.sh <out>` under `/<version>/` with `python3 -m http.server`, start
-a separate daemon with `PINBOARD_RELEASES_URL=http://127.0.0.1:<port> XDG_CACHE_HOME=<dir> paseo daemon run
---home <home>` (with `daemon.listen` and the State and Port settings of the plugin in `<home>` set apart from the daemon in use,
-since one core serves a state directory),
-then `paseo plugin install --home <home> file://<clone>:paseo` and start an agent.
-
-Node fetches the archive, so macOS sets no quarantine flag on the core, and the Go linker signs the darwin-arm64 core
-ad hoc, as macOS on arm requires.
+plugin folder. It compiles the TypeScript itself and runs no `npm install`, as the manifest has no `build` commands.
+`paseo plugin update` moves to the head of `stable`, which each release moves to a commit on top of its tag
+(docs/development.md, Releasing).

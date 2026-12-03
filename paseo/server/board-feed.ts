@@ -4,8 +4,7 @@ import type { BoardSummary } from "../shared/contracts";
 /** What a subscriber of `board.watch` gets: the board the agent owns, or null while it owns none. */
 export interface BoardFeedEvent {
   board: Board | null;
-  /** The base URL of the core the board came from; null before there is one. */
-  base: string | null;
+  /** Why there are no boards, such as a store that could not be opened. */
   error?: string;
 }
 
@@ -14,23 +13,22 @@ interface Watcher {
   push(event: BoardFeedEvent): void;
   /** The last event sent, as JSON, so an unchanged board goes out once. */
   last: string;
-  /** A fetch runs; `again` asks for one more after it. */
+  /** A read runs; `again` asks for one more after it. */
   running: boolean;
   again: boolean;
 }
 
 /**
- * The board of each agent with an open native board (the agent panel): found by owner in the board list of the core,
- * fetched whole when the list moves it or the core reports a change to it, and pushed when it changed.
+ * The board of each agent with an open native board (the agent panel): found by owner in the board list, read
+ * whole when the list moves it or the store reports a change to it, and pushed when it changed.
  */
 export class BoardFeed {
   private watchers = new Set<Watcher>();
-  private base: string | null = null;
-  private boards: BoardSummary[] = [];
+  private boards: BoardSummary[] | null = null;
   private error: string | undefined;
 
   constructor(
-    private readonly fetchBoard: (base: string, id: string) => Promise<Board | null>,
+    private readonly readBoard: (id: string) => Promise<Board | null>,
     private readonly log: (message: string) => void = () => {},
   ) {}
 
@@ -38,34 +36,32 @@ export class BoardFeed {
   add(agent: string, push: (event: BoardFeedEvent) => void): () => void {
     const w: Watcher = { agent, push, last: "", running: false, again: false };
     this.watchers.add(w);
-    if (this.base || this.error) void this.refresh(w);
+    if (this.boards || this.error) void this.refresh(w);
     return () => this.watchers.delete(w);
   }
 
-  /** A new board list of the core at `base`. */
-  setBoards(base: string, boards: BoardSummary[]): void {
-    const moved = base !== this.base;
+  /** A new board list. */
+  setBoards(boards: BoardSummary[]): void {
     const before = this.boards;
-    this.base = base;
     this.boards = boards;
     this.error = undefined;
     for (const w of this.watchers) {
-      if (moved || this.boardOf(w.agent, before) !== this.boardOf(w.agent, boards)) void this.refresh(w);
+      if (!before || this.boardOf(w.agent, before) !== this.boardOf(w.agent, boards)) void this.refresh(w);
     }
   }
 
-  /** The core has no boards to give: `error` says why. */
+  /** There are no boards to give: `error` says why. */
   setError(error: string): void {
-    this.base = null;
-    this.boards = [];
+    this.boards = null;
     this.error = error;
     for (const w of this.watchers) void this.refresh(w);
   }
 
-  /** The core changed board `id`; null when any board may have changed (a reconnect, `event: boards`). */
-  boardChanged(id: string | null): void {
+  /** The store changed board `id`. */
+  boardChanged(id: string): void {
+    if (!this.boards) return;
     for (const w of this.watchers) {
-      if (id === null || this.boardOf(w.agent, this.boards) === id) void this.refresh(w);
+      if (this.boardOf(w.agent, this.boards) === id) void this.refresh(w);
     }
   }
 
@@ -93,22 +89,21 @@ export class BoardFeed {
     try {
       do {
         w.again = false;
-        const base = this.base;
-        if (!base) {
-          this.send(w, { board: null, base: null, ...(this.error ? { error: this.error } : {}) });
+        if (!this.boards) {
+          this.send(w, { board: null, ...(this.error ? { error: this.error } : {}) });
           continue;
         }
         const id = this.boardOf(w.agent, this.boards);
         if (!id) {
-          this.send(w, { board: null, base });
+          this.send(w, { board: null });
           continue;
         }
         try {
-          const board = await this.fetchBoard(base, id);
+          const board = await this.readBoard(id);
           // A list that moved on meanwhile asks again; a board that went (deleted) is no board.
-          if (!w.again) this.send(w, { board: board?.owner === w.agent ? board : null, base });
+          if (!w.again) this.send(w, { board: board?.owner === w.agent ? board : null });
         } catch (error) {
-          this.log(`fetching board ${id}: ${error instanceof Error ? error.message : String(error)}`);
+          this.log(`reading board ${id}: ${error instanceof Error ? error.message : String(error)}`);
         }
       } while (w.again && this.watchers.has(w));
     } finally {

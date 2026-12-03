@@ -1,43 +1,37 @@
-import {
-  type PluginHandlerContext,
-  type PluginServerContext,
-  execCommand,
-  spawnProcess,
-  terminateProcess,
-} from "@getpaseo/plugin/server";
+import { type PluginHandlerContext, type PluginServerContext, execCommand } from "@getpaseo/plugin/server";
 import { accessSync, constants, statSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { watchAgents } from "./server/agents";
+import { nodeStorage } from "./server/board/node/storage";
+import { BoardError, Store } from "./server/board/src/index";
 import { BoardFeed } from "./server/board-feed";
-import { followBoards } from "./server/boards";
-import { getAttachment, getBoard, markSeen, putAnswer, putDraft } from "./server/core-api";
-import { findSource } from "./server/checkout";
-import { CoreServer, baseOf, checkCore, mcpUrl, stopChild } from "./server/core";
-import { DEFAULT_BINARY } from "./server/default-binary";
+import { BoardList } from "./server/boards";
 import { DEFAULT_PASEO } from "./server/default-paseo";
 import { Delivery, deliverBoard } from "./server/deliver";
-import { type Downloaded, cacheHome, downloadCore, goPlatform, releasesUrl } from "./server/download";
 import { LabelMirror, labelArgs } from "./server/labels";
+import { stopLeftoverCore } from "./server/leftover-core";
 import { NameMirror } from "./server/names";
-import { PACKAGED } from "./server/packaged";
-import { VERSION } from "./server/version";
 import { findPaseoCli } from "./server/paseo-cli";
+import { stateOf } from "./server/state";
+import { agentTools, rules } from "./server/tools";
+import { VERSION } from "./server/version";
+import type { Board } from "./shared/board/types";
 import {
   type BoardSummary,
-  MCP_SERVER,
   attachmentRpc,
   boardSubscription,
   boardsSubscription,
-  coreUrlRpc,
   pinAnswerRpc,
   pinDraftRpc,
   pinSeenRpc,
   pinboardSettings,
+  storeRpc,
 } from "./shared/contracts";
 
 type PaseoApi = PluginHandlerContext["paseo"];
-type BoardsEvent = { base: string | null; boards: BoardSummary[]; error?: string };
+type BoardsEvent = { boards: BoardSummary[]; error?: string };
+
+/** The name of the MCP server of the core of earlier versions; an agent that has it keeps it alone. */
+const MCP_SERVER = "pinboard";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -60,58 +54,64 @@ export default function contribute(server: PluginServerContext) {
     return state.values;
   };
 
-  // A dev core (from a checkout) runs in a process group of its own: stopping it stops nix develop and the core it
-  // built as well.
-  const grouped = new WeakSet<object>();
-  const core = new CoreServer(
-    ({ command, args, cwd, group }) => {
-      const child = spawnProcess(command, args, { stdio: "pipe", env: process.env, cwd, detached: group });
-      if (group) grouped.add(child);
-      return child;
-    },
-    (child, signal) => stopChild(child, grouped.has(child), terminateProcess, signal),
-    log,
-    DEFAULT_BINARY,
-    join(tmpdir(), "pinboard-dev", "pinboard"),
-  );
-
-  // A Git install from the stable branch or a release tag downloads the core of its version once and keeps it in the
-  // cache; a failed download is tried again on the next use.
-  let downloaded: Promise<Downloaded> | null = null;
-  const downloadedCore = (version: string) => {
-    if (!downloaded) {
-      const platform = goPlatform();
-      if (!platform) throw new Error(`Pinboard releases have no core for ${process.platform}-${process.arch}; set Binary`);
-      downloaded = downloadCore({ version, goPlatform: platform, base: releasesUrl(), cache: cacheHome(), log });
-      downloaded.catch(() => {
-        downloaded = null;
-      });
-    }
-    return downloaded;
+  // The store on the state directory of the State setting. This process is the one writer there, which the Node
+  // storage needs. A failed first open is tried again on the next use. A failed switch to another directory leaves
+  // everything on the one before, until the setting changes again.
+  type Open = { state: string; store: Store; list: BoardList | null };
+  let current: Open | null = null;
+  let pending: { state: string; open: Promise<Open> } | null = null;
+  let failedState: string | null = null;
+  const open = async (state: string): Promise<Open> => {
+    const stopped = await stopLeftoverCore(state);
+    if (stopped) log(stopped);
+    const store: Store = await Store.open(nodeStorage, state, {
+      log: (line) => log(line),
+      onChange: (board, list) => {
+        if (current?.store !== store) return;
+        current.list?.changed(board, list);
+        feed.boardChanged(board);
+      },
+    });
+    return { state, store, list: null };
   };
-
-  // From a checkout, the plugin is the dev plugin: its core is built from the checkout (contract section 7).
-  // A Git install starts the Binary setting, else the core of its release, downloaded. A packaged plugin starts the
-  // Binary setting, else DEFAULT_BINARY.
-  const serveConfig = async (values: Awaited<ReturnType<typeof readSettings>>) => {
-    const config = { binary: values.binary, state: values.state, port: values.port };
-    if (PACKAGED) return config;
-    const setting = values.checkout.trim();
-    if (setting) return { ...config, checkout: setting };
-    const source = await findSource();
-    if ("checkout" in source) return { ...config, checkout: source.checkout };
-    if (values.binary.trim()) return config;
-    if (!VERSION) {
-      throw new Error(
-        `the Git install at ${source.git} comes from a commit no release made; install from the stable branch: ` +
-          "paseo plugin update pinboard --ref stable",
+  const opened = async (): Promise<Open> => {
+    const state = stateOf((await readSettings()).state);
+    if (current?.state === state) return current;
+    if (current && failedState === state) return current;
+    if (pending?.state !== state) {
+      const mine = { state, open: open(state) };
+      pending = mine;
+      mine.open.then(
+        (next) => {
+          if (pending !== mine) return;
+          pending = null;
+          failedState = null;
+          current?.list?.stop();
+          next.list = new BoardList(next.store, (boards) => publish({ boards }), log);
+          current = next;
+          log(`boards of ${state}${VERSION ? ` (plugin ${VERSION})` : ""}`);
+        },
+        (error: unknown) => {
+          if (pending !== mine) return;
+          pending = null;
+          failedState = state;
+          if (current) return log(`no boards on ${state}: ${errorText(error)}; staying on ${current.state}`);
+          log(`no boards: ${errorText(error)}`);
+          publish({ boards: [], error: errorText(error) });
+        },
       );
     }
-    const core = await downloadedCore(VERSION);
-    return { ...config, binary: core.binary };
+    const wait = pending!.open;
+    try {
+      await wait;
+    } catch (error) {
+      if (!current) throw error;
+    }
+    return current!;
   };
+  const store = async () => (await opened()).store;
 
-  // The board label follows the owners the core reports; a label set by hand is a transfer (contract section 7).
+  // The board label follows the owners in the store; a label set by hand is a transfer (contract section 7).
   // The paseo CLI: the setting, else the CLI of the Paseo app the daemon runs from, else PATH; a failure backs off.
   const mirror = new LabelMirror({
     writeLabel: async (agentId, board) => {
@@ -125,35 +125,13 @@ export default function contribute(server: PluginServerContext) {
       });
       await execCommand(cli, labelArgs(agentId, board), { timeout: 15_000 });
     },
-    transfer: async (board, agentId) => {
-      if (!following) throw new Error("no core yet");
-      const res = await fetch(new URL(`api/boards/${encodeURIComponent(board)}/owner`, following.base), {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ agent: agentId }),
-      });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: unknown };
-        throw new Error(`${res.status}${typeof body.error === "string" ? ` ${body.error}` : ""}`);
-      }
-    },
+    transfer: async (board, agentId) => void (await (await store()).setOwner(board, agentId)),
     log,
   });
 
   // Each board carries the session title of its owner as its name (contract section 7).
   const names = new NameMirror({
-    writeName: async (board, name) => {
-      if (!following) throw new Error("no core yet");
-      const res = await fetch(new URL(`api/boards/${encodeURIComponent(board)}/name`, following.base), {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name }),
-      });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: unknown };
-        throw new Error(`${res.status}${typeof body.error === "string" ? ` ${body.error}` : ""}`);
-      }
-    },
+    writeName: async (board, name) => void (await (await store()).setName(board, name)),
     log,
   });
 
@@ -162,17 +140,23 @@ export default function contribute(server: PluginServerContext) {
 
   // Implicit Go: the queue of a board goes to its owner once the owner is idle and the board quiet (contract
   // section 7).
+  // Answers a failed send could not put back go back to the store they were flushed from, also after a switch.
+  const flushedFrom = new Map<string, Store>();
   const delivery = new Delivery({
     deliver: async (board, ready, unflush) => {
       const paseo = paseoApi;
-      if (!following || !paseo) return { ok: false, count: 0, message: "no core or no Paseo client yet", unflush };
-      return deliverBoard(following.base, board, (agentId, text) => paseo.agents.ref(agentId).send(text), ready, fetch, unflush);
+      const from = (unflush && flushedFrom.get(board)) || current?.store;
+      if (!from || !paseo) return { ok: false, count: 0, message: "no store or no Paseo client yet", ...(unflush ? { unflush } : {}) };
+      const result = await deliverBoard(from, board, (agentId, text) => paseo.agents.ref(agentId).send(text), ready, unflush);
+      if (result.unflush) flushedFrom.set(board, from);
+      else flushedFrom.delete(board);
+      return result;
     },
     log,
   });
 
-  // The agents of the daemon, for the mirror and delivery. The daemon gives handlers and hooks one Paseo client per connection;
-  // the watch runs on the first one seen and starts again on a later one after it failed.
+  // The agents of the daemon, for the mirrors and delivery. The daemon gives handlers and hooks one Paseo client per
+  // connection; the watch runs on the first one seen and starts again on a later one after it failed.
   let agentsWatch: (() => Promise<void>) | null = null;
   const watch = (paseo: PaseoApi) => {
     paseoApi = paseo;
@@ -208,58 +192,27 @@ export default function contribute(server: PluginServerContext) {
   const publish = (event: BoardsEvent) => {
     state = event;
     for (const push of subscribers) push(event);
-    if (event.base) feed.setBoards(event.base, event.boards);
-    else feed.setError(event.error ?? "no core");
+    if (event.error) return feed.setError(event.error);
+    mirror.setBoards(event.boards);
+    names.setBoards(event.boards);
+    delivery.setBoards(event.boards);
+    feed.setBoards(event.boards);
   };
 
-  // The board of each open native board (board.watch).
-  const feed = new BoardFeed((base, id) => getBoard(base, id), log);
-
-  // The base URL of the core: the Core URL setting, else the core this plugin starts. Whenever it changes, the plugin
-  // follows the boards of the new one. A core at the Core URL is checked before it is followed, and never started
-  // or stopped.
-  let following: { base: string; stop: () => void } | null = null;
-  const coreBase = async (): Promise<string> => {
-    const values = await readSettings();
-    const override = values.coreUrl.trim();
-    if (!override) {
-      // a dev core set before: the started core is used again
-      const base = baseOf(await core.url(await serveConfig(values)));
-      return follow(base);
-    }
-    const base = baseOf(override);
-    if (following?.base !== base) await checkCore(base);
-    await core.stop();
-    return follow(base);
-  };
-  const follow = (base: string): string => {
-    if (following?.base === base) return base;
-    following?.stop();
-    const stop = followBoards(
-      base,
-      (boards) => {
-        mirror.setBoards(boards);
-        names.setBoards(boards);
-        delivery.setBoards(boards);
-        publish({ base, boards });
-      },
-      log,
-      fetch,
-      undefined,
-      (id) => feed.boardChanged(id),
-    );
-    following = { base, stop };
-    return base;
-  };
-
-  // A changed setting applies at once to a plugin that already has a core.
-  const stopSettings = settings.subscribe(async () => {
-    if (!following) return;
+  // The board of each open native board (board.watch); the library type of a board is the one the client draws.
+  const feed = new BoardFeed(async (id) => {
     try {
-      await coreBase();
+      return (await (await store()).get(id)) as unknown as Board;
     } catch (error) {
-      publish({ base: null, boards: [], error: errorText(error) });
+      if (error instanceof BoardError && error.status === 404) return null;
+      throw error;
     }
+  }, log);
+
+  // A changed State setting opens the store on the new directory, also after a failed switch to it.
+  const stopSettings = settings.subscribe(() => {
+    failedState = null;
+    void store().catch(() => {});
   });
 
   server.handle(boardsSubscription, (_input, { paseo, push, signal }) => {
@@ -268,68 +221,69 @@ export default function contribute(server: PluginServerContext) {
     subscribers.add(send);
     if (state) send(state);
     signal.addEventListener("abort", () => subscribers.delete(send), { once: true });
-    coreBase().catch((error) => send({ base: null, boards: [], error: errorText(error) }));
+    void store().catch(() => {});
   });
 
   server.handle(boardSubscription, ({ agent }, { paseo, push, signal }) => {
     watch(paseo);
     const stop = feed.add(agent, (event) => void push(event));
     signal.addEventListener("abort", stop, { once: true });
-    coreBase().catch((error) => publish({ base: null, boards: [], error: errorText(error) }));
+    void store().catch(() => {});
   });
 
-  // The answers of the native board go to the core the plugin follows.
   server.handle(pinDraftRpc, async ({ board, pin, draft }) => {
-    await putDraft(await coreBase(), board, pin, draft);
+    const s = await store();
+    await (draft ? s.putDraft(board, pin, draft) : s.deleteDraft(board, pin));
     return {};
   });
   server.handle(pinAnswerRpc, async ({ board, pin, answer, seen }) => {
-    const base = await coreBase();
-    await putAnswer(base, board, pin, answer);
-    if (seen) await markSeen(base, board, pin);
+    const s = await store();
+    await (answer ? s.putAnswer(board, pin, answer) : s.deleteAnswer(board, pin));
+    if (seen) await s.seen(board, pin);
     return {};
   });
   server.handle(pinSeenRpc, async ({ board, pin }) => {
-    await markSeen(await coreBase(), board, pin);
+    await (await store()).seen(board, pin);
     return {};
   });
-  server.handle(attachmentRpc, async ({ board, pin, n }) => getAttachment(await coreBase(), board, pin, n));
-
-  server.handle(coreUrlRpc, async (_input, { paseo }) => {
-    watch(paseo);
-    return { url: await coreBase() };
+  server.handle(attachmentRpc, async ({ board, pin, n }) => {
+    const { type, data } = await (await store()).attachment(board, pin, n);
+    return { type, data: Buffer.from(data).toString("base64") };
   });
 
-  // Every interactive agent gets the MCP server of the core on every launch, with the agent ID in the URL (contract
-  // section 5), and the base URL of the core as PINBOARD_URL in its environment. Neither is stored with the agent.
-  // The core keeps its port from one start to the next, so both stay valid for an open agent; when the port did
-  // change, Paseo reopens the agent before its next idle prompt after the plugin starts again.
+  server.handle(storeRpc, async (_input, { paseo }) => {
+    watch(paseo);
+    return { state: (await opened()).state };
+  });
+
+  // Every interactive agent gets the tools and the instructions on every launch; neither is stored with the agent.
+  const tools = agentTools(store);
+  const instructions = rules();
   server.addHook("agent.open.before", async ({ request }, context) => {
     watch(context.paseo);
+    // an agent that has a pinboard MCP server of its own would get a second set of tools and a second board
     if (request.purpose !== "interactive" || MCP_SERVER in request.mcpServers) return;
-    try {
-      const base = await coreBase();
-      return {
-        ...request,
-        env: { ...request.env, PINBOARD_URL: base.replace(/\/$/, "") },
-        mcpServers: { ...request.mcpServers, [MCP_SERVER]: { type: "http", url: mcpUrl(base, request.agentId) } },
-      };
-    } catch (error) {
-      log(`no pinboard MCP server for agent ${request.agentId}: ${errorText(error)}`);
-      return;
-    }
+    return {
+      ...request,
+      tools: [...request.tools, ...tools],
+      appendSystemPrompt: [...(request.appendSystemPrompt ?? []), instructions],
+    };
   });
+
+  // At start, so that a core left from 0.3.0 is stopped and the boards are read. Delivery and the mirrors need a
+  // Paseo client, which only an agent open, an RPC or a subscription brings: the server context has none.
+  void store().catch(() => {});
 
   return async () => {
     stopSettings();
     mirror.stop();
     names.stop();
-    following?.stop();
-    following = null;
+    current?.list?.stop();
+    current = null;
+    pending = null;
     delivery.stop();
     subscribers.clear();
     feed.clear();
     await agentsWatch?.();
-    await core.stop();
   };
 }

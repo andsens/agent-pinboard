@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
 import { Text, View } from "react-native";
 import type { Link } from "../shared/board/types";
-import { coreUrlRpc } from "../shared/contracts";
+import { storeRpc } from "../shared/contracts";
 import { palette } from "./board/colors";
 import { NativeBoard } from "./board/native-board";
 import type { PinEnv } from "./board/pin-card";
@@ -12,7 +12,7 @@ import { useBoard } from "./board/use-board";
 import { linkAction } from "./links";
 import { waitForPlugin } from "./wait-for-plugin";
 
-/** What the panel shows while the plugin server and the core come up. */
+/** What the panel shows while the plugin server comes up and opens the boards. */
 export const STARTING = "Starting the pinboard…";
 
 /** A quiet line of muted text on the surface colour. */
@@ -24,12 +24,12 @@ function Message({ theme, text }: { theme: PluginHostProps["theme"]; text: strin
   );
 }
 
-/** The base URL of the core; the plugin server starts the core on the first call. Waits while the plugin starts. */
-function useCoreUrl() {
-  const call = useRpc(coreUrlRpc);
+/** The state directory of the boards, once the plugin server has opened them. Waits while the plugin starts. */
+function useStore() {
+  const call = useRpc(storeRpc);
   return useQuery({
-    queryKey: ["pinboard", "core-url"],
-    queryFn: () => waitForPlugin(async () => (await call({})).url),
+    queryKey: ["pinboard", "store"],
+    queryFn: () => waitForPlugin(async () => (await call({})).state),
     staleTime: Infinity,
     retry: false,
   });
@@ -37,13 +37,13 @@ function useCoreUrl() {
 
 /**
  * The board of one agent (the agent panel `board`), drawn natively in every Paseo client (desktop, web, iOS, Android)
- * from the board the plugin server follows (board.watch). Answers go back through the plugin server to the core.
+ * from the board the plugin server follows (board.watch). Answers go back through the plugin server to the store.
  */
 export function BoardPanel(props: PluginAgentPanelProps) {
-  const core = useCoreUrl();
+  const store = useStore();
   const { theme } = props;
-  if (core.isError) return <Message theme={theme} text={core.error instanceof Error ? core.error.message : String(core.error)} />;
-  if (!core.data) return <Message theme={theme} text={STARTING} />;
+  if (store.isError) return <Message theme={theme} text={store.error instanceof Error ? store.error.message : String(store.error)} />;
+  if (!store.data) return <Message theme={theme} text={STARTING} />;
   return <LoadedPanel {...props} />;
 }
 

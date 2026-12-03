@@ -56,7 +56,8 @@
             };
           };
           # The Paseo plugin as a directory to register (the `path` of a `plugins` entry in the Paseo `config.json`): the files of
-          # paseo/package.json. Its imports are all from the host, so it needs no node_modules
+          # paseo/package.json. It keeps the boards itself, and its imports are all from the host, so it needs no
+          # node_modules
           paseo-plugin = pkgs.runCommand "pinboard-paseo-plugin" { } ''
             cp -r ${
               lib.fileset.toSource {
@@ -72,11 +73,6 @@
                 ];
               }
             } $out
-            chmod -R u+w $out
-            # The packaged plugin starts its own core unless the Binary setting names another
-            echo 'export const DEFAULT_BINARY = "${own.pinboard}/bin/pinboard";' > $out/server/default-binary.ts
-            # and is no dev plugin: it never runs the core from a checkout
-            echo 'export const PACKAGED = true;' > $out/server/packaged.ts
           '';
           # The Claude Code plugin as a directory to load (CLAUDE_CODE_PLUGIN_DIRS, or --plugin-dir): the files of
           # claude-code/, with the setting Binary defaulting to the core of the same flake

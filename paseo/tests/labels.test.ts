@@ -45,7 +45,7 @@ describe("LabelMirror", () => {
       { id: "a4", labels: { other: "x" } },
       { id: "a5", labels: { [L]: "b-1" }, archivedAt: "2026-12-01T00:00:00Z" },
     ]);
-    // the start doesn't take labels as transfers: the core wins
+    // the start doesn't take labels as transfers: the store wins
     expect(writes).toEqual([
       ["a1", "b-1"],
       ["a2", ""],
@@ -65,7 +65,7 @@ describe("LabelMirror", () => {
     expect(writes).toHaveLength(1);
   });
 
-  it("moves the label on a claim in the core", () => {
+  it("moves the label on a claim in the store", () => {
     const { mirror, writes } = setup();
     mirror.replaceAgents([{ id: "a1", labels: { [L]: "b-1" } }, { id: "a2" }]);
     mirror.setBoards([board("b-1", "a1")]);
@@ -84,7 +84,7 @@ describe("LabelMirror", () => {
     mirror.upsertAgent({ id: "a2", labels: { [L]: "b-1" } });
     expect(transfer).toHaveBeenCalledWith("b-1", "a2");
     await flush();
-    // the old owner loses the label before the core's event comes; the new one keeps it
+    // the old owner loses the label before the next board list comes; the new one keeps it
     expect(writes).toEqual([["a1", ""]]);
     expect(log).toHaveBeenCalledWith(expect.stringContaining("handed to a2"));
     mirror.setBoards([board("b-1", "a2")]);
@@ -99,7 +99,7 @@ describe("LabelMirror", () => {
     expect(transfer).toHaveBeenCalledWith("b-1", "a9");
   });
 
-  it("sets the label back when the core refuses the transfer", async () => {
+  it("sets the label back when the store refuses the transfer", async () => {
     const { mirror, writes, log } = setup(async () => {
       throw new Error("409 agent a2 owns board b-2 with pins");
     });
@@ -112,7 +112,7 @@ describe("LabelMirror", () => {
     expect(writes).toEqual([["a2", "b-2"]]);
   });
 
-  it("sets back a label naming a board the core doesn't have", () => {
+  it("sets back a label naming a board the store doesn't have", () => {
     const { mirror, writes, transfer } = setup();
     mirror.replaceAgents([{ id: "a1" }]);
     mirror.setBoards([]);

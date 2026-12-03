@@ -42,13 +42,16 @@ jobs:
           # tests/go-compat.test.ts compares with what a Go core answered, kept in tests/fixtures/go
           npm test
 
+      - name: Copies of the board library
+        run: node scripts/sync-board.mjs --check
+
       - name: Paseo plugin
         working-directory: paseo
         run: |
           npm ci
           npm run typecheck
-          # with a core, tests/real-core.test.ts runs too; tests/board-sync.test.ts guards the copy in shared/board
-          PINBOARD_BIN="$RUNNER_TEMP/pinboard" npm test
+          # tests/board-sync.test.ts guards the copy in shared/board
+          npm test
           npm run build
 
       - name: Claude Code plugin

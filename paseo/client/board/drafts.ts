@@ -4,7 +4,7 @@ import type { Board, Draft, Pin } from "../../shared/board/types";
 export const toReport = (pin: Pin): boolean => !!(pin.changed || pin.unseen);
 
 /**
- * Local drafts that the core has caught up with go, so the core is the source again; a queued pin shows its answer,
+ * Local drafts that the store has caught up with go, so the store is the source again; a queued pin shows its answer,
  * apart from one whose tick is taking the answer back right now. Returns the drafts to keep.
  */
 export function reconcileDrafts(

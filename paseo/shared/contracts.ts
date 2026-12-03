@@ -8,13 +8,10 @@ import type { Board } from "./board/types";
  */
 export const BOARD_LABEL = "pinboard.board";
 
-/** The name the core's MCP server (contract section 5) goes by in every agent the plugin equips. */
-export const MCP_SERVER = "pinboard";
-
 /** The agent panel that shows the board of one agent. */
 export const BOARD_PANEL = "board";
 
-/** One board as `GET /api/boards` lists it (contract section 6). */
+/** One board of the board list. */
 export const BoardSummarySchema = z.object({
   id: z.string(),
   owner: z.string().optional(),
@@ -29,14 +26,13 @@ export const BoardSummarySchema = z.object({
 export type BoardSummary = z.infer<typeof BoardSummarySchema>;
 
 /**
- * The boards of the core and its base URL: one event right away (once the core runs), then one on every change.
- * `error` says why there is no core, with `boards` empty.
+ * The boards: one event right away (once the store is open), then one on every change. `error` says why there are
+ * no boards, such as a store that could not be opened, with `boards` empty.
  */
 export const boardsSubscription = defineSubscription({
   name: "boards.watch",
   input: z.object({}),
   event: z.object({
-    base: z.string().nullable(),
     boards: z.array(BoardSummarySchema),
     error: z.string().optional(),
   }),
@@ -56,7 +52,6 @@ export const boardSubscription = defineSubscription({
           Array.isArray((v as { pins?: unknown }).pins),
       )
       .nullable(),
-    base: z.string().nullable(),
     error: z.string().optional(),
   }),
 });
@@ -72,7 +67,7 @@ const AnswerSchema = DraftSchema.extend({
   action: z.enum(["answer", "acknowledge", "dismiss", "approve", "reject", "done", "rephrase"]),
 });
 
-/** Stores the draft of a pin in the core; `draft` null drops it (contract section 4). */
+/** Stores the draft of a pin; `draft` null drops it (contract section 4). */
 export const pinDraftRpc = defineRpc({
   name: "pin.draft",
   input: z.object({ board: z.string(), pin: z.string(), draft: DraftSchema.nullable() }),
@@ -103,11 +98,11 @@ export const attachmentRpc = defineRpc({
   output: z.object({ type: z.string(), data: z.string() }),
 });
 
-/** The base URL of the core; starts the core on first use. */
-export const coreUrlRpc = defineRpc({
-  name: "core.url",
+/** The state directory of the boards; opens the store on first use and fails while it can't be opened. */
+export const storeRpc = defineRpc({
+  name: "store.state",
   input: z.object({}),
-  output: z.object({ url: z.string() }),
+  output: z.object({ state: z.string() }),
 });
 
 /** The plugin settings. */
@@ -116,30 +111,10 @@ export const pinboardSettings = defineSettings({
   scope: "host",
   version: 1,
   schema: z.object({
-    /**
-     * The pinboard binary: a path or a name on PATH. Empty: the core of the Nix package, or for a Git install the
-     * core of its release, downloaded.
-     */
-    binary: z.string().default(""),
-    /** `--state` for the core. Empty: `paseo` in the state directory of pinboard for the system. */
+    /** The state directory of the boards. Empty: `paseo` in the state directory of pinboard for the system. */
     state: z.string().default(""),
-    /**
-     * The port the core listens on, on 127.0.0.1. Empty: 48790, so agents keep a working MCP URL across restarts and
-     * the switch between pinboard and pinboard-dev. `0`: a free port, which the core keeps from one start to the next.
-     */
-    port: z.string().default(""),
-    /**
-     * A core that runs elsewhere, such as a `pinboard serve` started by hand, used instead of starting one. Its MCP
-     * server and API are both taken from there.
-     */
-    coreUrl: z.string().default(""),
     /** The paseo CLI, for writing the board label (the plugin SDK has no label write). Empty: the default. */
     paseoCli: z.string().default(""),
-    /**
-     * Dev plugin only: the Pinboard checkout to run the core from. Empty: the checkout this plugin was installed
-     * from, found in the daemon config.
-     */
-    checkout: z.string().default(""),
   }),
 });
 export type PinboardSettings = z.infer<typeof pinboardSettings.schema>;

@@ -16,7 +16,7 @@ export function boardOfLabels(labels: Readonly<Record<string, string>> | null | 
 export interface LabelMirrorOptions {
   /** Sets the board label of an agent; "" takes it off (an empty value). */
   writeLabel(agentId: string, board: string): Promise<void>;
-  /** Hands a board to an agent (`PUT /api/boards/{board}/owner`). */
+  /** Hands a board to an agent. */
   transfer(board: string, agentId: string): Promise<void>;
   log?(message: string): void;
   /** When label writes go again after a failed one; default 5 s doubling up to 5 min. */
@@ -24,18 +24,18 @@ export interface LabelMirrorOptions {
 }
 
 /**
- * Mirrors board ownership onto the agent label `pinboard.board` (contract sections 3 and 7). The core holds
+ * Mirrors board ownership onto the agent label `pinboard.board` (contract sections 3 and 7). The store holds
  * ownership; the label follows it: set on the owner, emptied on an agent that owns no board. A label changed by hand
- * (a new value the bridge didn't write) is a transfer: the board goes to that agent, and when the core refuses, the
- * label is set back to what the core says. Labels found when the bridge starts are not taken as transfers: there the
- * core wins. After a failed write, label writes wait out an exponential backoff, with one log line per step.
+ * (a new value the plugin didn't write) is a transfer: the board goes to that agent, and when the store refuses, the
+ * label is set back to what the store says. Labels found when the plugin starts are not taken as transfers: there the
+ * store wins. After a failed write, label writes wait out an exponential backoff, with one log line per step.
  */
 export class LabelMirror {
   private boards: BoardSummary[] | null = null;
   private loaded = false;
   /** The label of each agent as last seen. */
   private readonly seen = new Map<string, string>();
-  /** Labels the bridge wrote and hasn't seen come back yet. */
+  /** Labels the plugin wrote and hasn't seen come back yet. */
   private readonly written = new Map<string, string>();
   /** Agents a transfer is on its way to. */
   private readonly transferring = new Set<string>();
@@ -99,7 +99,7 @@ export class LabelMirror {
   private handOver(board: string, agentId: string): void {
     const known = this.boards?.find((b) => b.id === board);
     if (!known) {
-      this.log(`label ${BOARD_LABEL}=${board} on ${agentId} names no board of the core; setting it back`);
+      this.log(`label ${BOARD_LABEL}=${board} on ${agentId} names no board; setting it back`);
       return;
     }
     if (known.owner === agentId) return;
@@ -109,7 +109,7 @@ export class LabelMirror {
       .then(
         () => {
           this.log(`board ${board} handed to ${agentId} (label set by hand)`);
-          // the core's event brings the new owner; until then the mirror keeps what it knew
+          // the next board list brings the new owner; until then the mirror keeps what it knew
           if (this.boards) {
             this.boards = this.boards.map((b) =>
               b.id === board ? { ...b, owner: agentId } : b.owner === agentId ? { ...b, owner: undefined } : b,

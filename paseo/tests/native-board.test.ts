@@ -4,14 +4,9 @@ import { hasGhosts, withGhosts } from "../client/board/ghosts";
 import { inFront, inView } from "../client/board/seen";
 import { setTooltip } from "../client/board/tooltip";
 import { BoardFeed } from "../server/board-feed";
-import { getAttachment, getBoard, isBoard, markSeen, putAnswer, putDraft } from "../server/core-api";
 import { canSend, sections } from "../shared/board/logic";
 import { fieldPlaceholder, iconRow, pressAction, showField, unknownKind } from "../shared/board/pin-ui";
 import type { Board, Pin } from "../shared/board/types";
-
-const BASE = "http://127.0.0.1:4000/";
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 const pin = (id: string, extra: Partial<Pin> = {}): Pin => ({
   id,
@@ -32,72 +27,6 @@ const board = (pins: Pin[], extra: Partial<Board> = {}): Board => ({
   ...extra,
 });
 
-/** A fetch that answers by "METHOD path" and records each call with its body. */
-function fakeFetch(routes: Record<string, (body: string | undefined) => Response>) {
-  const calls: { key: string; body?: string }[] = [];
-  const impl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(String(input));
-    const key = `${init?.method ?? "GET"} ${url.pathname}`;
-    calls.push({ key, body: init?.body as string | undefined });
-    const route = routes[key];
-    return route ? route(init?.body as string | undefined) : json({ error: "no route" }, 404);
-  });
-  return { impl: impl as unknown as typeof fetch, calls };
-}
-
-describe("core API of the native board", () => {
-  it("reads a board, and null for one the core doesn't know", async () => {
-    const { impl } = fakeFetch({ "GET /api/boards/b-1": () => json(board([pin("p1")])) });
-    expect((await getBoard(BASE, "b-1", impl))?.pins.map((p) => p.id)).toEqual(["p1"]);
-    expect(await getBoard(BASE, "b-2", impl)).toBeNull();
-  });
-
-  it("refuses an answer that isn't a board", async () => {
-    const { impl } = fakeFetch({ "GET /api/boards/b-1": () => json({ id: "b-1" }) });
-    await expect(getBoard(BASE, "b-1", impl)).rejects.toThrow("not a board");
-    expect(isBoard({ id: "b", pins: [{ id: "p1", kind: "status", summary: "s" }] })).toBe(true);
-    expect(isBoard({ id: "b", pins: [{ id: "p1" }] })).toBe(false);
-  });
-
-  it("puts and drops drafts, queues and takes back answers, and reports pins seen", async () => {
-    const ok = () => new Response(null, { status: 204 });
-    const { impl, calls } = fakeFetch({
-      "PUT /api/boards/b-1/pins/p1/draft": ok,
-      "DELETE /api/boards/b-1/pins/p1/draft": ok,
-      "PUT /api/boards/b-1/pins/p1/answer": ok,
-      "DELETE /api/boards/b-1/pins/p1/answer": ok,
-      "POST /api/boards/b-1/pins/p1/seen": ok,
-    });
-    await putDraft(BASE, "b-1", "p1", { revision: 1, text: "hi" }, impl);
-    await putDraft(BASE, "b-1", "p1", null, impl);
-    await putAnswer(BASE, "b-1", "p1", { revision: 1, action: "answer", choice: "a" }, impl);
-    await putAnswer(BASE, "b-1", "p1", null, impl);
-    await markSeen(BASE, "b-1", "p1", impl);
-    expect(calls).toEqual([
-      { key: "PUT /api/boards/b-1/pins/p1/draft", body: '{"revision":1,"text":"hi"}' },
-      { key: "DELETE /api/boards/b-1/pins/p1/draft", body: undefined },
-      { key: "PUT /api/boards/b-1/pins/p1/answer", body: '{"revision":1,"action":"answer","choice":"a"}' },
-      { key: "DELETE /api/boards/b-1/pins/p1/answer", body: undefined },
-      { key: "POST /api/boards/b-1/pins/p1/seen", body: undefined },
-    ]);
-  });
-
-  it("throws the error the core gives", async () => {
-    const { impl } = fakeFetch({ "PUT /api/boards/b-1/pins/p1/answer": () => json({ error: "no such option" }, 400) });
-    await expect(putAnswer(BASE, "b-1", "p1", { revision: 1, action: "answer", choice: "z" }, impl)).rejects.toThrow(
-      "PUT api/boards/b-1/pins/p1/answer: 400 no such option",
-    );
-  });
-
-  it("hands an image over as its type and base64", async () => {
-    const { impl } = fakeFetch({
-      "GET /api/boards/b-1/attachments/p1/0": () =>
-        new Response(new Uint8Array([137, 80, 78, 71]), { headers: { "content-type": "image/png" } }),
-    });
-    expect(await getAttachment(BASE, "b-1", "p1", 0, impl)).toEqual({ type: "image/png", data: "iVBORw==" });
-  });
-});
-
 describe("BoardFeed", () => {
   const settle = () => new Promise((r) => setTimeout(r, 0));
 
@@ -107,9 +36,9 @@ describe("BoardFeed", () => {
     const feed = new BoardFeed(fetchBoard);
     const events: unknown[] = [];
     feed.add("a1", (e) => events.push(e));
-    feed.setBoards(BASE, [{ id: "b-1", owner: "a1", pins: 1, queued: 0 }]);
+    feed.setBoards([{ id: "b-1", owner: "a1", pins: 1, queued: 0 }]);
     await settle();
-    expect(events).toEqual([{ board: current, base: BASE }]);
+    expect(events).toEqual([{ board: current }]);
 
     feed.boardChanged("b-1");
     await settle();
@@ -121,20 +50,20 @@ describe("BoardFeed", () => {
     expect(events).toHaveLength(1);
     feed.boardChanged("b-1");
     await settle();
-    expect(events.at(-1)).toEqual({ board: current, base: BASE });
+    expect(events.at(-1)).toEqual({ board: current });
 
-    feed.setBoards(BASE, [{ id: "b-1", pins: 2, queued: 0 }]);
+    feed.setBoards([{ id: "b-1", pins: 2, queued: 0 }]);
     await settle();
-    expect(events.at(-1)).toEqual({ board: null, base: BASE });
+    expect(events.at(-1)).toEqual({ board: null });
   });
 
-  it("passes on why there is no core", async () => {
+  it("passes on why there are no boards", async () => {
     const feed = new BoardFeed(async () => null);
     const events: unknown[] = [];
     feed.add("a1", (e) => events.push(e));
-    feed.setError("no binary");
+    feed.setError("no store");
     await settle();
-    expect(events).toEqual([{ board: null, base: null, error: "no binary" }]);
+    expect(events).toEqual([{ board: null, error: "no store" }]);
   });
 
   it("stops sending to a watcher that left", async () => {
@@ -142,7 +71,7 @@ describe("BoardFeed", () => {
     const push = vi.fn();
     const stop = feed.add("a1", push);
     stop();
-    feed.setBoards(BASE, [{ id: "b-1", owner: "a1", pins: 1, queued: 0 }]);
+    feed.setBoards([{ id: "b-1", owner: "a1", pins: 1, queued: 0 }]);
     await settle();
     expect(push).not.toHaveBeenCalled();
   });
@@ -200,7 +129,7 @@ describe("tooltips", () => {
 });
 
 describe("drafts", () => {
-  it("drops a local draft once the core has it, and on a queued pin", () => {
+  it("drops a local draft once the store has it, and on a queued pin", () => {
     const local = new Map([
       ["p1", { revision: 1, text: "a" }],
       ["p2", { revision: 1, text: "b" }],

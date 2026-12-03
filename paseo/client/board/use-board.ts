@@ -6,12 +6,11 @@ import { editedDraft, reconcileDrafts, toReport } from "./drafts";
 import type { Action, Board, Draft, Pin } from "../../shared/board/types";
 import { boardSubscription, pinAnswerRpc, pinDraftRpc, pinSeenRpc } from "../../shared/contracts";
 
-/** How long typing waits before the draft goes to the core. */
+/** How long typing waits before the draft is stored. */
 export const DRAFT_SAVE_MS = 400;
 
 export interface BoardFeedState {
   board: Board | null;
-  base: string | null;
   error?: string;
 }
 

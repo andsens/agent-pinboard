@@ -11,8 +11,8 @@ export const PLUGIN_RETRY_MS = 500;
  * Errors of Paseo 0.18.0 that mean the plugin server or the daemon connection is not up yet, so a
  * later try can succeed: the daemon answers "Plugin is not available: <id>" until the plugin
  * process runs, "did not initialize" while it starts, and the app client "Transport not
- * connected" until it reaches the daemon. Errors from the plugin server itself (the core binary
- * missing, exiting, or printing no `listening` line in time) are real failures.
+ * connected" until it reaches the daemon. Errors from the plugin server itself (a store that
+ * can't be opened) are real failures.
  */
 const NOT_UP_YET = [
   /\bPlugin is not available\b/,

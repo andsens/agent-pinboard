@@ -1,5 +1,5 @@
 import { dirname, join } from "node:path";
-import { expandHome } from "./core";
+import { expandHome } from "./state";
 
 /** Where to look for the paseo CLI. */
 export interface PaseoCliSources {

@@ -29,7 +29,7 @@ export interface Pill {
 
 /**
  * One composer pill per agent that owns a board (contract section 7), kept in step with the agent list (for the
- * workspace) and the boards of the core (for the owners). `add` registers the pill of a target; a change of board
+ * workspace) and the boards (for the owners). `add` registers the pill of a target; a change of board
  * updates it in place, a move to another workspace registers it anew.
  */
 export class BoardPills {

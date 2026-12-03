@@ -4,7 +4,7 @@ import { ICON, PinWithDot } from "./client/pill-icon";
 import { BoardPills, type PillTarget, followAgents, pillText } from "./client/session-pills";
 import { SettingsScreen } from "./client/settings-screen";
 import { waitForPlugin } from "./client/wait-for-plugin";
-import { BOARD_PANEL, boardsSubscription, coreUrlRpc } from "./shared/contracts";
+import { BOARD_PANEL, boardsSubscription, storeRpc } from "./shared/contracts";
 
 /** What a pill shows: the label, and the pin icon with a dot while the board has something new. */
 const pillLook = (target: PillTarget) => ({ ...pillText(target), icon: target.unseen ? PinWithDot : ICON });
@@ -43,13 +43,13 @@ export default function contribute(client: PluginClientContext) {
   // The boards come from the plugin server once it runs; a subscription opened before it is up would stay closed.
   let stopped = false;
   let release: (() => void) | null = null;
-  waitForPlugin(() => client.rpc(coreUrlRpc, {})).then(
+  waitForPlugin(() => client.rpc(storeRpc, {})).then(
     () => {
       if (stopped) return;
       const handle = client.subscribe(boardsSubscription, {}, (event) => pills.setBoards(event.boards));
       release = () => handle.release();
     },
-    (error: unknown) => console.error("[pinboard] no core, so no pills:", error),
+    (error: unknown) => console.error("[pinboard] no boards, so no pills:", error),
   );
 
   return () => {

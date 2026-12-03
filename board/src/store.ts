@@ -1265,7 +1265,8 @@ export class Store {
    * previous owner. With `from`, the board must still be owned by that agent, else MOVED is thrown.
    *
    * An agent owns one board, and no write covers two files, so the agent lets go before it takes:
-   *   1. the empty board the agent has is deleted, unless it got a pin meanwhile, which refuses the move;
+   *   1. the empty board the agent has is deleted, unless it got a pin meanwhile or holds flushed answers the host
+   *      has not confirmed with `delivered`, which refuses the move;
    *   2. the marker of the agent names the board to take, so a first pin of the agent now waits and makes none;
    *   3. the board is written with its new owner.
    * Stopped after step 1 or 2, the agent owns no board and the board has the owner it had: nothing needs mending,
@@ -1285,6 +1286,12 @@ export class Store {
           const o = other.board;
           if (o.pins.length > 0) {
             throw conflict(`agent ${agent} owns board ${o.id} with ${o.pins.length} pins; it can't take another board`);
+          }
+          // answers of a flush the host has not confirmed may come back with unflush, which needs the board
+          if (o.flushed?.length) {
+            throw conflict(
+              `agent ${agent} owns board ${o.id} with ${o.flushed.length} answers on their way to it; it can't take another board until they arrived`,
+            );
           }
           let gone: boolean;
           try {
@@ -1483,6 +1490,18 @@ export class Store {
       if (a.file && a.file === this.answerPath(board, a.pin, a.revision)) await this.discard(a.file);
     }
     return back.length;
+  }
+
+  /**
+   * Confirms that the answers of the latest flush reached the owner: they are no longer kept for unflush, and the
+   * board, once it has no pins, can be let go in a claim or transfer again.
+   */
+  async delivered(board: string): Promise<void> {
+    return this.change(text(board, "board"), (b) => {
+      const save = !!b.flushed?.length;
+      delete b.flushed;
+      return { result: undefined, save };
+    });
   }
 
   /** Claims or transfers a board for the host; null or "" leaves it without an owner. */

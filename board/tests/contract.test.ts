@@ -353,3 +353,21 @@ for (const pinsOnFirst of [true, false]) {
     if (pinsOnFirst) expect(all).toHaveLength(1);
   });
 }
+
+test("a board whose flushed answers are not confirmed is not let go in a claim or transfer", async () => {
+  const { s } = await memory();
+  const { board, pin } = await s.addPin(me, "decision", decision("Q"));
+  await s.putAnswer(board, pin, { action: "answer", text: "Yes." });
+  const { answers } = await s.flush(board);
+  const { board: other } = await s.addPin("agent-2", "status", { summary: "S" });
+  await refused(s.claim(me, other), "answers on their way", 409);
+  await refused(s.transfer("agent-2", me), "answers on their way", 409);
+  // the send failed: the answers come back on the board they left
+  expect(await s.unflush(board, answers)).toBe(1);
+  expect((await s.get(board)).pins[0]?.answer?.text).toBe("Yes.");
+  // after a delivery the host confirms, the empty board goes as before
+  await s.flush(board);
+  await s.delivered(board);
+  expect((await s.claim(me, other)).board).toBe(other);
+  await refused(s.get(board), "", 404);
+});
