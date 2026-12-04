@@ -12,10 +12,8 @@ import { useBoard } from "./board/use-board";
 import { linkAction } from "./links";
 import { waitForPlugin } from "./wait-for-plugin";
 
-/** What the panel shows while the plugin server comes up and opens the boards. */
 export const STARTING = "Starting the pinboard…";
 
-/** A quiet line of muted text on the surface colour. */
 function Message({ theme, text }: { theme: PluginHostProps["theme"]; text: string }) {
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.surface0 }}>
@@ -24,7 +22,6 @@ function Message({ theme, text }: { theme: PluginHostProps["theme"]; text: strin
   );
 }
 
-/** The state directory of the boards, once the plugin server has opened them. Waits while the plugin starts. */
 function useStore() {
   const call = useRpc(storeRpc);
   return useQuery({
@@ -35,10 +32,6 @@ function useStore() {
   });
 }
 
-/**
- * The board of one agent (the agent panel `board`), drawn natively in every Paseo client (desktop, web, iOS, Android)
- * from the board the plugin server follows (board.watch). Answers go back through the plugin server to the store.
- */
 export function BoardPanel(props: PluginAgentPanelProps) {
   const store = useStore();
   const { theme } = props;
@@ -47,7 +40,7 @@ export function BoardPanel(props: PluginAgentPanelProps) {
   return <LoadedPanel {...props} />;
 }
 
-/** Mounted once the plugin server has answered, so the subscription starts against a running plugin. */
+/** Mounted once the plugin server has answered: a subscription opened earlier would stay closed. */
 function LoadedPanel({ theme, layout, navigation, params }: PluginAgentPanelProps) {
   const board = useBoard(params.agentId);
   const toast = useToast();
@@ -60,8 +53,6 @@ function LoadedPanel({ theme, layout, navigation, params }: PluginAgentPanelProp
     () => (navigation ? (agentId: string) => navigation.openAgent({ agentId }) : undefined),
     [navigation],
   );
-  // Links (contract section 7): an agent of this host opens, a commit or URL opens outside; anything else, and an
-  // agent where this client can't navigate, is copied.
   const openLink = (link: Link) => {
     const action = linkAction(link, (id) => agentIds.current.has(id));
     if (action.kind === "agent" && openAgent) return openAgent(action.agentId);

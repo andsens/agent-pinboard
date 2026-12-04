@@ -4,15 +4,10 @@ import type { TestBody } from 'claude-code/testing'
 import { frame } from '../hooks/board/src/index'
 import { CONFIG, NOW, STATE, call, engine, seconds, start, world } from './world'
 
-// What has to hold before the plugin opens the boards, and what it does while one of them fails: the engine has
-// conditional writes, the state directory belongs to this configuration directory, and no core of an earlier
-// version writes to it. Then what other sessions do to the boards, which only a read shows.
-
 const CORE = 'http://127.0.0.1:41001'
 const coreJson = (id = 'core-1') => JSON.stringify({ url: CORE, pid: 4242, version: '0.3.0', id })
 const iso = (ms: number) => `${new Date(ms).toISOString().slice(0, 19)}Z`
 
-/** Whether the band above the prompt shows a board. */
 const band = async ($: Parameters<TestBody>[0]) => {
   const ui = await $.ui.mount({ plugin: 'pinboard', component: 'AbovePrompt', surface: 'desktop', props: {} as never })
   const found = (await ui.find({ type: 'Text', text: 'Pinboard' })) !== undefined
@@ -20,7 +15,6 @@ const band = async ($: Parameters<TestBody>[0]) => {
   return found
 }
 
-/** What was written to the boards and the markers of their owners. */
 const boardWrites = (w: { files: { log: string[] } }) => w.files.log.filter(l => l.includes('/boards/') || l.includes('/owners/'))
 
 const boardOf = (id: string, owner: string, pins: unknown[] = []) => ({

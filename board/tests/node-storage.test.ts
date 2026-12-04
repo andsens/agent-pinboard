@@ -1,4 +1,3 @@
-// The Node storage against the contract in src/storage.ts.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "vitest";
@@ -10,21 +9,17 @@ const mode = (p: string): number => fs.statSync(p).mode & 0o777;
 test("a write holds only on the version it was given", async () => {
   const file = path.join(tempDir(), "deep", "er", "f.json");
   expect(await st.read(file)).toBeNull();
-  // 0 creates, once
   const made = await st.write(file, "one", { ifVersion: 0 });
   expect(made.ok).toBe(true);
   expect(made.version).not.toBe(0);
   expect(await st.read(file)).toEqual({ text: "one", version: made.version });
   const again = await st.write(file, "other", { ifVersion: 0 });
   expect(again).toEqual({ ok: false, version: made.version });
-  // a stale version changes nothing and reports the current one
   const next = await st.write(file, "two", { ifVersion: made.version });
   expect(next.ok).toBe(true);
   expect(await st.write(file, "three", { ifVersion: made.version })).toEqual({ ok: false, version: next.version });
   expect((await st.read(file))?.text).toBe("two");
-  // a version for a file that is gone
   expect(await st.write(path.join(path.dirname(file), "none"), "x", { ifVersion: 5 })).toEqual({ ok: false, version: 0 });
-  // parents came with the first write, closed to others, and no temporary file stayed
   if (posixModes) {
     expect(mode(file)).toBe(0o600);
     expect(mode(path.dirname(file))).toBe(0o700);
@@ -81,7 +76,6 @@ test("list, stat, ranged reads and copy", async () => {
   expect(await st.readBytes(path.join(dir, "sub", "copy"), { offset: 250, length: 4 })).toEqual(
     new Uint8Array([250, 0, 1, 2]),
   );
-  // a range past the end gives what is there
   expect(await st.readBytes(path.join(dir, "sub", "copy"), { offset: big.length - 2, length: 16 })).toHaveLength(2);
   expect(Buffer.compare((await st.readBytes(path.join(dir, "sub", "copy"))) ?? new Uint8Array(), big)).toBe(0);
   expect(await st.list(dir)).toEqual(

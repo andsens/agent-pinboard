@@ -1,10 +1,8 @@
-// The update path from 0.3.0, where the plugin started a Go core on the state directory. Such a core may still run
-// after the update, and it writes the boards back from memory, so the store must not open beside it. Remove this
-// file once no 0.3.0 install is left to update.
+// A Go core that 0.3.0 started may still run after an update, and it writes the boards back from memory, so the
+// store must not open beside it. Remove this file once no 0.3.0 install is left to update.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-/** How long one request to the core may take. */
 const ASK_MS = 2_000;
 /** How long the core gets to answer at all, and to exit after it took the exit. */
 const STOP_MS = 10_000;
@@ -37,12 +35,8 @@ function alive(pid: number): boolean {
 }
 
 /**
- * Stops the core that `core.json` in the state directory names. The process decides: while its pid runs, the core is
- * there, answering or not, since it still answers requests and writes for a moment after it stops listening. A core
- * whose health carries the ID of the file is asked to exit (`POST /api/exit` with that ID), then waited for until its
- * pid is gone. A pid whose health answers with another ID is another program. Gives a line for the log when it
- * stopped one, null when there was none, and throws while one may still write, or when `core.json` can't be read.
- * `core.json`, `core.log` and `lock` stay.
+ * While its pid runs the core counts as there, answering or not: it still answers and writes for a moment after it
+ * stops listening. A health answer with another ID means the pid belongs to another program by now.
  */
 export async function stopLeftoverCore(state: string, stopMs = STOP_MS): Promise<string | null> {
   const path = join(state, "core.json");

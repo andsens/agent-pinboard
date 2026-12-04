@@ -1,10 +1,8 @@
 import type { BoardSummary } from "../shared/contracts";
 import { type Board, BoardError, type BoardSummary as StoreSummary } from "./board/src/index";
 
-/** How long a burst of board changes is gathered into one read. */
 const SETTLE_MS = 100;
 
-/** A board of the store list as the subscribers get it: `unseen` left out at 0, no `updatedAt`. */
 export function summary(b: StoreSummary): BoardSummary {
   return {
     id: b.id,
@@ -17,7 +15,7 @@ export function summary(b: StoreSummary): BoardSummary {
   };
 }
 
-/** The list entry of one board, counted as `Store.list` counts it. */
+/** Has to count as `Store.list` does. */
 export function summaryOf(b: Board): StoreSummary {
   let queued = 0;
   let unseen = 0;
@@ -43,7 +41,7 @@ export function summaryOf(b: Board): StoreSummary {
   };
 }
 
-/** Newest update first, as `Store.list` orders them. */
+/** Has to order as `Store.list` does. */
 const order = (a: StoreSummary, b: StoreSummary) =>
   Date.parse(b.updatedAt) - Date.parse(a.updatedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
@@ -52,17 +50,11 @@ export interface ListSource {
   get(id: string): Promise<Board>;
 }
 
-/**
- * The board list of the store, read whole at first and after a change that shows in the list (a board created,
- * deleted, renamed or given another owner); after any other change only the boards that changed are read. A burst of
- * changes is gathered into one read. `onBoards` hears each list that differs from the one before.
- */
 export class BoardList {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private boards: StoreSummary[] = [];
   private last = "";
   private stopped = false;
-  /** What the next read covers: everything, or these boards. */
   private whole = true;
   private readonly dirty = new Set<string>();
   // one read at a time, so an older list never lands after a newer one
@@ -78,7 +70,7 @@ export class BoardList {
     void this.read();
   }
 
-  /** The store changed `board`; `list` when the change shows in the list. */
+  /** `list`: the change shows in the list (a board created, deleted, renamed or given another owner). */
   changed(board: string, list: boolean): void {
     if (this.stopped) return;
     if (list) this.whole = true;
@@ -108,7 +100,6 @@ export class BoardList {
       try {
         board = await this.source.get(id);
       } catch (error) {
-        // gone meanwhile: the whole list says what is left
         if (error instanceof BoardError && error.status === 404) return this.source.list();
         throw error;
       }

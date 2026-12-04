@@ -1,11 +1,3 @@
-// The store keeps every board in a file of its own under <state>/boards (docs/contracts.md section 3) and holds
-// the rules for answers, the queue, flush, rephrase, claim and transfer.
-//
-// The Go core held every board in memory behind one mutex, in the one process that served a state directory.
-// Here several processes may share a state directory and none of them can keep the others out, so the store
-// keeps no board in memory and takes no lock. Every change reads a board with its version, changes it and writes
-// it back on the condition that the version still holds, and starts over when it does not. README.md says what
-// that guarantees and what the storage must give for it.
 import { answerFileText, flushText, head, holds, large } from "./flush";
 import { decodeAttachments, decodeBoard, decodeFlushed, decodeReply, encodeBoard, normalBoard } from "./json";
 import type { DirEntry, Storage } from "./storage";
@@ -31,26 +23,16 @@ import { CAPS } from "./types";
 import { contentFields, optionOf, parseContent, validateContent, validateReply } from "./validate";
 
 export interface StoreOptions {
-  /** The current time as RFC 3339 in UTC, in whole seconds. */
+  /** RFC 3339 in UTC, in whole seconds. */
   now?: () => string;
-  /** A number from 0 up to 1, for board IDs, the names of scratch files and the pause between tries. */
   random?: () => number;
-  /** The current time in milliseconds, for the age of scratch files. Date.now when left out. */
+  /** For the age of scratch files and markers. */
   clock?: () => number;
-  /**
-   * Waits between the tries of a change that lost to another writer. The timer of the host when left out; on a
-   * host without one, open fails unless this is given.
-   */
   sleep?: (ms: number) => Promise<void>;
-  /** Takes the lines the Go core wrote to the log. */
   log?: (line: string) => void;
-  /**
-   * Called after every change this store made to a board, once its write has landed, with `list` set when a
-   * board was created, deleted, renamed or changed owner. Changes other processes make are not reported. What
-   * the handler throws goes to the log.
-   */
+  /** `list` is set when a board was created, deleted, renamed or changed owner. */
   onChange?: (board: string, list: boolean) => void;
-  /** The path separator of the host, which also says how an absolute path looks: "/" when left out. */
+  /** Also tells how an absolute path looks. */
   sep?: string;
 }
 
@@ -101,14 +83,12 @@ function findPin(b: Board, id: string): Pin | undefined {
   return b.pins.find((p) => p.id === id);
 }
 
-/** Puts a pin on the board in its place by ID, so board order stays the order of the IDs. */
 function insertByID(b: Board, p: Pin): void {
   let i = b.pins.length;
   while (i > 0 && pinNumber((b.pins[i - 1] as Pin).id) > pinNumber(p.id)) i--;
   b.pins.splice(i, 0, p);
 }
 
-/** Drops a pin from the dismissed status pins of a board. */
 function undismiss(b: Board, id: string): boolean {
   const i = b.dismissed?.findIndex((p) => p.id === id) ?? -1;
   if (i < 0) return false;
@@ -116,15 +96,12 @@ function undismiss(b: Board, id: string): boolean {
   return true;
 }
 
-/** Drops pins from those the latest flush took, so an unflush leaves them alone. */
+/** So that an unflush leaves these pins alone. */
 function unflushable(b: Board, ids: readonly string[]): void {
   if (b.flushed) b.flushed = b.flushed.filter((p) => !ids.includes(p.id));
 }
 
-/**
- * The label of an option of a pin, looked up in the wording before when an update took the option away after the
- * user picked it; empty when neither has it.
- */
+/** Looks in the wording before too, for an option an update took away after the user picked it. */
 function optionLabel(p: Pin, id: string): string {
   return optionOf(p, id)?.label ?? p.previous?.options?.find((o) => o.id === id)?.label ?? "";
 }
@@ -159,12 +136,11 @@ function fixRevision(p: Pin, r: Reply): void {
   if (r.revision < 1 || r.revision > p.revision) throw invalid(`revision: between 1 and ${p.revision}`);
 }
 
-/** Absolute in the flavour of the host: the one with `\\` as separator names drives and shares. */
+/** With `\\` as separator, a path starts with a drive or a share. */
 function isAbsolute(path: string, sep: string): boolean {
   return sep === "\\" ? /^([A-Za-z]:[\\/]|\\\\)/.test(path) : path.startsWith("/");
 }
 
-/** The content type of a PNG, JPEG, WebP or GIF by its first bytes, as the Go core told them apart. */
 export function imageType(data: Uint8Array): string | null {
   const starts = (sig: readonly number[], at = 0): boolean => sig.every((b, i) => data[at + i] === b);
   if (starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
@@ -179,29 +155,24 @@ const BOARD_ID = /^b-[0-9a-z]{6}$/;
 
 const all = (): boolean => true;
 
-/** A board as read, with the version its conditional write takes. */
 interface Entry {
   board: Board;
   version: number;
 }
 
-/** What a change computes on a board just read: the result, and whether the board is to be written. */
 interface Step<T> {
   result: T;
   save: boolean;
-  /** The change shows in the list of boards: a board was created, deleted, renamed or changed owner. */
   list?: boolean;
 }
 
 /** Thrown inside the store when the board of an agent is gone or has another owner: the lookup starts over. */
 const MOVED = Symbol("moved");
 
-/** How often a change is tried before the board counts as busy, and how often an owner is looked up anew. */
 const TRIES = 10;
 const LOOKUPS = 4;
-/** A marker younger than this names a board that is being made or taken: others wait for it. */
 const MARKER_FRESH_MS = 5000;
-/** One read of the storage may be limited; an image is read in parts of this size. */
+/** A host may limit the size of one read. */
 const CHUNK = 1 << 22;
 
 /** A failure of the storage where the failures around it are refusals of the input. */
@@ -222,7 +193,7 @@ function busy(what: string): BoardError {
 }
 
 export class Store {
-  /** See StoreOptions; a host or a test may replace them. */
+  /** Public so that a host or a test may replace them. */
   onChange: ((board: string, list: boolean) => void) | undefined;
   now: () => string;
 
@@ -259,20 +230,13 @@ export class Store {
     this.sleep = options.sleep ?? ((ms) => new Promise<void>((done) => timer?.(done, ms)));
   }
 
-  /**
-   * Opens the store on a state directory and clears what a process that died left there: two boards of one owner
-   * (a claim stopped half way), scratch files older than a minute, and images no pin holds. `state` is an
-   * absolute path: agents get the paths of answer files under it. Nothing is written when there is nothing to
-   * clear.
-   */
+  /** `state` is an absolute path: agents get the paths of answer files under it. */
   static async open(storage: Storage, state: string, options: StoreOptions = {}): Promise<Store> {
     const s = new Store(storage, text(state, "state"), options);
     await s.oneBoardPerOwner();
     await s.cleanUp();
     return s;
   }
-
-  // ---- paths and files ----
 
   private join(...parts: string[]): string {
     return parts.join(this.sep);
@@ -286,7 +250,6 @@ export class Store {
     return this.join(this.dir, id);
   }
 
-  /** The file of the answer of a pin at a revision. */
   private answerPath(board: string, pin: string, revision: number): string {
     return this.join(this.answers, board, `${pin}-r${revision}.txt`);
   }
@@ -297,7 +260,7 @@ export class Store {
     return id;
   }
 
-  /** A short pause before try `n` + 2, longer each time and never the same for two writers. */
+  /** Before try `n` + 2. Random, so that two writers part ways. */
   private pause(n: number): Promise<void> {
     return this.sleep(Math.round(Math.min(20 * 2 ** n, 250) * (0.5 + this.random())));
   }
@@ -311,7 +274,7 @@ export class Store {
     }
   }
 
-  /** Removes a file that may be gone already; a failure goes to the log, since nothing depends on it. */
+  /** A failure only goes to the log: nothing depends on it. */
   private async discard(path: string): Promise<void> {
     try {
       await this.storage.remove(path);
@@ -320,7 +283,6 @@ export class Store {
     }
   }
 
-  /** Removes the files of a directory. The directory stays: the storage has no call that removes one. */
   private async empty(dir: string): Promise<void> {
     try {
       for (const e of (await this.storage.list(dir)) ?? []) {
@@ -330,8 +292,6 @@ export class Store {
       this.log(`pinboard: clearing ${dir}: ${message(e)}`);
     }
   }
-
-  // ---- reading boards ----
 
   private parse(id: string, content: string): Board | null {
     try {
@@ -345,8 +305,8 @@ export class Store {
   }
 
   /**
-   * A board by ID with its version. One that is no Board JSON counts as no board, with a line in the log. A file
-   * the storage can't read fails the call, or with `quiet` (a scan) is skipped the same way.
+   * A file that holds no Board JSON counts as no board, with a line in the log. A file the storage can't read
+   * fails the call, or with `quiet` is skipped the same way.
    */
   private async entry(id: string, quiet = false): Promise<Entry | null> {
     if (!BOARD_ID.test(id)) return null;
@@ -386,13 +346,9 @@ export class Store {
     return notFound(`no board ${id.length > 40 ? id.slice(0, 40) + "…" : id}`);
   }
 
-  // ---- changing boards ----
-
   /**
-   * One change to one board: read it, let `fn` change it, and write it on the condition that nobody wrote in
-   * between; when somebody did, start over from the read. `fn` runs once per try on a board just read, so it
-   * changes nothing but that board. With `agent`, the board must still be owned by that agent, else MOVED is
-   * thrown. After TRIES lost races the board is busy, which is a refusal: nothing changed.
+   * `fn` runs once per try on a board just read, so it must change nothing but that board. With `agent`, a board
+   * that agent no longer owns throws MOVED.
    */
   private change<T>(id: string, fn: (b: Board) => Step<T>, agent?: string): Promise<T> {
     // The changes this store makes to one board take turns, so that they race only with other stores: a host
@@ -437,7 +393,6 @@ export class Store {
     throw busy(`board ${id}`);
   }
 
-  /** The ID of the board an agent owns, by the hint or by reading every board; null when it owns none. */
   private async ownerId(agent: string): Promise<string | null> {
     const hint = this.owned.get(agent);
     if (hint !== undefined) return hint;
@@ -454,7 +409,6 @@ export class Store {
     return keeper.board.id;
   }
 
-  /** The board an agent owns as it is now; null when it owns none. */
   private async owning(agent: string): Promise<Entry | null> {
     for (let i = 0; i < LOOKUPS; i++) {
       const id = await this.ownerId(agent);
@@ -466,10 +420,7 @@ export class Store {
     throw busy(`the board of ${agent}`);
   }
 
-  /**
-   * One change to the board of an agent. When the agent owns none, `none` says what happens: it gives the ID of
-   * a board made for the agent, or the result of the call, or throws.
-   */
+  /** For an agent that owns no board, `none` gives the ID of a board made for it, or the result, or throws. */
   private async changeOwned<T>(
     agent: string,
     fn: (b: Board) => Step<T>,
@@ -486,7 +437,6 @@ export class Store {
         return await this.change(id, fn, agent);
       } catch (e) {
         if (e !== MOVED) throw e;
-        // the board went to another agent or was deleted since the lookup
         this.owned.delete(agent);
       }
     }
@@ -496,7 +446,6 @@ export class Store {
   private readonly noBoardOf = (): Promise<never> =>
     Promise.reject(notFound("you own no board; pin something or claim one with board_claim"));
 
-  /** The marker of an agent: the board being made or taken for it, and when. */
   private async marker(agent: string): Promise<{ path: string; id: string; fresh: boolean; version: number }> {
     const path = this.join(this.owners, checksum(agent));
     const m = await this.storage.read(path);
@@ -506,9 +455,8 @@ export class Store {
   }
 
   /**
-   * Takes the marker of an agent away once the board it names has left the agent, so the next first pin of the
-   * agent does not wait for that board. Never before: while the agent owns the board, the marker is what tells a
-   * caller that looked for the board too early. A failure only costs that wait.
+   * Only once the board the marker names has left the agent: until then the marker is what tells a caller that
+   * looked for the board too early. A failure only makes the next first pin of the agent wait.
    */
   private async unmark(agent: string, id: string): Promise<void> {
     if (!agent) return;
@@ -521,14 +469,10 @@ export class Store {
   }
 
   /**
-   * Makes the board of an agent that owns none. Two calls at once, in one process or in two, must end with one
-   * board, so the agent has a marker file of its own (`owners/<hash>`) that names the board being made or taken
-   * for it. A caller that finds a marker uses the board it names once that board is owned by the agent, and
-   * waits while the marker is fresh and the board is not: its maker is between the two writes. A caller that
-   * finds no marker, or one older than MARKER_FRESH_MS without such a board, writes a fresh ID in the marker
-   * and makes that board. It then reads the marker again and takes its board back when the marker was replaced,
-   * which happens only to a maker that stalled for longer than a marker stays fresh. Nobody makes a board another
-   * caller named, so a deleted board never comes back under its ID.
+   * Two calls at once, in one process or in two, must end with one board. A caller waits while the marker is
+   * fresh and the board it names is not there yet: its maker is between the two writes. A maker that finds its
+   * marker replaced afterwards stalled past MARKER_FRESH_MS and takes its board back. Nobody makes a board
+   * another caller named, so a deleted board never comes back under its ID.
    */
   private async createFor(agent: string): Promise<{ board: string }> {
     for (let i = 0; i < TRIES; i++) {
@@ -586,11 +530,8 @@ export class Store {
   }
 
   /**
-   * Mends two boards of one owner, which only a process that died half way or stalled for seconds leaves. The
-   * board made first keeps the owner, the lower ID among boards of one second. Both never change, so every
-   * mender keeps the same board and none touches it, whatever happens to the pins meanwhile. An empty board that
-   * loses is deleted with its answer files kept; one with pins is saved without the owner. Each step holds only
-   * while the board is as it was read, so a board somebody changed meanwhile is left for the next time.
+   * The keeper goes by `createdAt` and ID, which never change, so every mender keeps the same board whatever
+   * happens to the pins meanwhile. A board somebody changed since the read is left for the next time.
    */
   private async mend(owner: string, boards: Entry[]): Promise<Entry> {
     boards.sort(
@@ -640,11 +581,6 @@ export class Store {
     }
   }
 
-  /**
-   * The one clean-up rule, run at open. A scratch file (storage.ts: staged images, temporary files of a storage)
-   * and an owner marker carry their time, and one older than a minute is removed: no operation runs that long,
-   * so it is from a process that died. An image file no pin of its board holds is removed too.
-   */
   private async cleanUp(): Promise<void> {
     const stale = (name: string): boolean => {
       const t = scratchTime(name);
@@ -672,6 +608,7 @@ export class Store {
       this.log(`pinboard: clearing ${this.owners}: ${message(e)}`);
     }
     // One marker at a time: a marker the storage can't read must not keep the ones after it from being cleared.
+    // A marker without a readable time counts as stale.
     for (const e of markers) {
       const path = this.join(this.owners, e.name);
       try {
@@ -684,14 +621,7 @@ export class Store {
     }
   }
 
-  // ---- images ----
-
-  /**
-   * Takes in the image files of fresh attachments (those with a path): each is copied to a scratch file, and the
-   * copy is checked for size and kind, so what is checked is what is kept. Gives the scratch file of each
-   * attachment and sets `size` in place of `path`. An image may be larger than one read of the storage takes, so
-   * it is copied whole and only its first bytes are read.
-   */
+  /** The copy is checked and the source is not, so what is checked is what is kept. */
   private async stageImages(atts: Attachment[]): Promise<(string | undefined)[]> {
     const staged: (string | undefined)[] = [];
     try {
@@ -711,7 +641,7 @@ export class Store {
           try {
             await this.storage.copy(a.path, stage);
           } catch (e) {
-            // a source that can't be read is the caller's mistake; a copy that can't be written is not
+            // a source that can't be read is a mistake of the caller; a copy that can't be written is not
             await this.storage.readBytes(a.path, { offset: 0, length: 16 });
             throw new StorageFailure(`storing ${f}: ${message(e)}`);
           }
@@ -739,11 +669,7 @@ export class Store {
     }
   }
 
-  /**
-   * Puts staged images in their place once the board that names them is written: <board>/<pin>.<n>.r<revision>.
-   * A revision of a pin is written once, so no two writers place a file under one name, in whatever order they
-   * get to it.
-   */
+  /** A revision of a pin is written once, so no two writers place a file under one name. */
   private async placeImages(
     board: string,
     pin: string,
@@ -761,10 +687,7 @@ export class Store {
     }
   }
 
-  /**
-   * The image files beside a board by pin and attachment, each list with the latest revision first. A file of
-   * the Go core has no revision in its name and counts as the earliest.
-   */
+  /** Each list has the latest revision first. */
   private async imageFiles(id: string): Promise<Map<string, { name: string; revision: number }[]>> {
     const out = new Map<string, { name: string; revision: number }[]>();
     for (const f of (await this.storage.list(this.imageDir(id))) ?? []) {
@@ -777,15 +700,9 @@ export class Store {
     return out;
   }
 
-  /**
-   * Removes every image file beside a board that no pin on the board or among the flushed ones holds: those of
-   * pins that left and of earlier revisions. The files are listed before the board is read. An image is placed
-   * after its board is written, so the board read here is at least as new as every file in the listing: the
-   * latest file listed for an attachment is never one that a later revision replaced, and a file placed after
-   * the listing is not touched. Scratch files and other names are left alone.
-   */
   private async gcImages(id: string): Promise<void> {
     try {
+      // An image is placed after its board is written, so the files must be listed before the board is read.
       const files = await this.imageFiles(id);
       if (files.size === 0) return;
       const b = (await this.entry(id, true))?.board;
@@ -803,11 +720,7 @@ export class Store {
     }
   }
 
-  /**
-   * The path of the stored image of attachment `n` of a pin: the latest file of that attachment with the size
-   * the board has for it. The size tells the image apart from that of an earlier revision while the new one is
-   * on its way.
-   */
+  /** The size tells the image apart from that of an earlier revision while the new one is on its way. */
   async attachmentFile(board: string, pin: string, n: number): Promise<string> {
     const got = await this.entry(text(board, "board"));
     if (!got) throw this.noBoard(board);
@@ -822,7 +735,6 @@ export class Store {
     throw notFound("no such attachment");
   }
 
-  /** The stored image of attachment `n` of a pin, with its content type. */
   async attachment(board: string, pin: string, n: number): Promise<{ type: string; data: Uint8Array }> {
     const file = await this.attachmentFile(board, pin, n);
     const size = (await this.storage.stat(file))?.size;
@@ -836,9 +748,6 @@ export class Store {
     return { type: imageType(data) ?? "application/octet-stream", data };
   }
 
-  // ---- what the host shows ----
-
-  /** Every board, newest update first. */
   async list(): Promise<BoardSummary[]> {
     const boards = (await this.loadAll()).map((e) => e.board);
     boards.sort(
@@ -869,20 +778,17 @@ export class Store {
     });
   }
 
-  /** A board as a host shows it: without the pins kept for unflush. */
   async get(id: string): Promise<Board> {
     const got = await this.entry(text(id, "board"));
     if (!got) throw this.noBoard(id);
     return shown(got.board);
   }
 
-  /** The ID of the board an agent owns, or "". */
   async ownedBy(agent: string): Promise<string> {
     if (text(agent, "agent") === "") return "";
     return (await this.owning(agent))?.board.id ?? "";
   }
 
-  /** Removes a board with its file, attachments and answer files. */
   async delete(id: string): Promise<void> {
     text(id, "board");
     for (let i = 0; ; i++) {
@@ -906,14 +812,11 @@ export class Store {
     this.notify(id, true);
   }
 
-  // ---- what agents do ----
-
   private agent(agent: unknown): string {
     if (text(agent, "agent") === "") throw invalid("agent: required");
     return agent as string;
   }
 
-  /** Pins a content on the board of an agent, creating the board when the agent owns none. */
   async addPin(agent: string, kind: string, content: Content, name = ""): Promise<{ board: string; pin: string }> {
     this.agent(agent);
     text(kind, "kind");
@@ -953,11 +856,6 @@ export class Store {
     }
   }
 
-  /**
-   * Replaces the given content fields of a pin (pin_update). `stale` reports a draft or queued answer written
-   * against an older revision. A status pin the user dismissed is pinned again with the new content, as a fresh
-   * status in its place by ID, and `repinned` reports it.
-   */
   async updatePin(
     agent: string,
     pin: string,
@@ -966,8 +864,7 @@ export class Store {
     this.agent(agent);
     text(pin, "pin");
     if (typeof fields !== "object" || fields === null || Array.isArray(fields)) throw invalid("fields: takes an object");
-    // fresh images come only with the attachments field; they are taken in ahead of the write, and a failure is
-    // reported where the content is checked
+    // Images are taken in ahead of the write, and a failure is reported where the content is checked.
     let fresh: Attachment[] = [];
     let staged: (string | undefined)[] = [];
     let imgError: unknown;
@@ -1005,7 +902,7 @@ export class Store {
           parseContent(p.kind, fields, c);
           validateContent(p.kind, c);
           if (imgError !== undefined) throw imgError;
-          // the images taken in: their size in place of the path
+          // stageImages set the size in place of the path on `fresh`
           if (staged.length > 0 && c.attachments) c.attachments = clone(fresh);
           p.previous = { revision: p.revision, ...contentOf(p) };
           setContent(p, c);
@@ -1032,7 +929,6 @@ export class Store {
           }
           const revision = p.revision;
           const stale = (!!p.draft && p.draft.revision < revision) || (!!p.answer && p.answer.revision < revision);
-          // the agent acted on the pin: an unflush no longer puts back what a flush took from it
           unflushable(b, [pin]);
           return { result: { board: b.id, revision, stale, repinned }, save: true };
         },
@@ -1049,10 +945,6 @@ export class Store {
     }
   }
 
-  /**
-   * Retracts pins of the board of an agent (pin_remove), handing over their queued answers. A critical pin among
-   * them refuses the whole call.
-   */
   async removePins(
     agent: string,
     ids: readonly string[],
@@ -1078,7 +970,6 @@ export class Store {
           const i = b.pins.findIndex((p) => p.id === id);
           const p = b.pins[i];
           if (!p) {
-            // a status pin the user dismissed is already gone: removing it only forgets it
             if (undismiss(b, id)) removed.push(id);
             else missing.push(id);
             continue;
@@ -1087,7 +978,6 @@ export class Store {
           b.pins.splice(i, 1);
           removed.push(id);
         }
-        // what the agent removed can't come back through unflush
         unflushable(b, removed);
         return { result: { board: b.id, removed, answers, missing }, save: removed.length > 0 };
       },
@@ -1100,12 +990,7 @@ export class Store {
     return { removed: out.removed, answers: out.answers, missing: out.missing };
   }
 
-  /**
-   * Takes answers out of the queue of a board just read: those of pins for which `pick` is true, at most `limit`
-   * of them when `limit` is above 0, in board order. Answered pins leave the board; a rephrase stays with
-   * `rephrase` set. `flush` keeps what was taken in `flushed` for unflush. The answers are handed over once
-   * because the board they left is written in one conditional write.
-   */
+  /** `limit` 0 takes no limit. */
   private takeFrom(b: Board, pick: (p: Pin) => boolean, limit: number, flush: boolean): AnswerOut[] {
     const answers: AnswerOut[] = [];
     const taken: Pin[] = [];
@@ -1128,15 +1013,13 @@ export class Store {
     b.pins = kept;
     b.flushedAt = now;
     if (flush) b.flushed = taken;
-    // an agent took these: nothing it took can come back through unflush
     else unflushable(b, taken.map((p) => p.id));
     return answers;
   }
 
   /**
-   * Writes a large answer to <state>/answers/<board>/<pin>-r<revision>.txt, after the board it left is written,
-   * and puts the path, the size and the first lines in place of text and output. Gives the fields the answer had
-   * ("text and output"). When the write fails the answer keeps its fields, so nothing is lost.
+   * Runs after the board the answer left is written. Gives the fields the file took the place of; undefined
+   * when the answer keeps them.
    */
   private async saveAnswer(board: string, a: AnswerOut): Promise<string | undefined> {
     const content = answerFileText(a);
@@ -1167,7 +1050,6 @@ export class Store {
     return what;
   }
 
-  /** The answer files of a board still on disk, by pin and revision; the agent may delete them. */
   private async answerFiles(board: string): Promise<AnswerFile[]> {
     const dir = this.join(this.answers, board);
     const out: AnswerFile[] = [];
@@ -1185,7 +1067,6 @@ export class Store {
     return out.sort((a, b) => pinNumber(a.pin) - pinNumber(b.pin) || a.revision - b.revision);
   }
 
-  /** Gives the board of an agent without taking anything out of the queue (board_read). */
   async read(agent: string): Promise<ReadResult> {
     this.agent(agent);
     const b = (await this.owning(agent))?.board;
@@ -1207,12 +1088,6 @@ export class Store {
     return out;
   }
 
-  /**
-   * Hands queued answers of the board of an agent over once (board_take): those of `pins` (all when empty), at
-   * most `count` of them when `count` is above 0, in board order. Pins listed without a queued answer come back
-   * in `missing`. A large answer is saved to a file and handed over as its path, size and first lines, unless
-   * `inline` is set.
-   */
   async take(agent: string, pins: readonly string[] = [], count = 0, inline = false): Promise<TakeResult> {
     this.agent(agent);
     const want = texts(pins, "pins");
@@ -1242,7 +1117,6 @@ export class Store {
     return out;
   }
 
-  /** Takes over a board (board_claim). Without a board ID it creates the board of the agent. */
   async claim(agent: string, board = ""): Promise<ClaimResult> {
     this.agent(agent);
     let b: Board;
@@ -1266,7 +1140,6 @@ export class Store {
     return out;
   }
 
-  /** Hands the board of an agent to another agent (board_transfer). Gives the ID of the board. */
   async transfer(agent: string, to: string): Promise<string> {
     this.agent(agent);
     if (goTrim(text(to, "agent")) === "") throw invalid("agent: required");
@@ -1285,18 +1158,7 @@ export class Store {
     throw busy(`the board of ${agent}`);
   }
 
-  /**
-   * Moves a board to an agent by the rules of a claim (section 3); "" leaves it unowned. Gives the board and the
-   * previous owner. With `from`, the board must still be owned by that agent, else MOVED is thrown.
-   *
-   * An agent owns one board, and no write covers two files, so the agent lets go before it takes:
-   *   1. the empty board the agent has is deleted, unless it got a pin meanwhile or holds flushed answers the host
-   *      has not confirmed with `delivered`, which refuses the move;
-   *   2. the marker of the agent names the board to take, so a first pin of the agent now waits and makes none;
-   *   3. the board is written with its new owner.
-   * Stopped after step 1 or 2, the agent owns no board and the board has the owner it had: nothing needs mending,
-   * and the move can be made again.
-   */
+  /** `agent` "" leaves the board unowned. With `from`, a board that agent no longer owns throws MOVED. */
   private async moveTo(id: string, agent: string, from?: string): Promise<{ board: Board; prev: string }> {
     const target = await this.entry(id);
     if (!target) throw from === undefined ? this.noBoard(id) : MOVED;
@@ -1312,7 +1174,6 @@ export class Store {
           if (o.pins.length > 0) {
             throw conflict(`agent ${agent} owns board ${o.id} with ${o.pins.length} pins; it can't take another board`);
           }
-          // answers of a flush the host has not confirmed may come back with unflush, which needs the board
           if (o.flushed?.length) {
             throw conflict(
               `agent ${agent} owns board ${o.id} with ${o.flushed.length} answers on their way to it; it can't take another board until they arrived`,
@@ -1325,7 +1186,7 @@ export class Store {
             throw new Error(`deleting board ${o.id}: ${message(e)}`);
           }
           this.owned.delete(agent);
-          // not removed: it changed or went meanwhile, so the agent is looked up again
+          // it changed or went meanwhile: look the agent up again
           if (!gone) continue;
           await this.unmark(agent, o.id);
           // the agent was handed the paths of its answer files and may still read them: they stay
@@ -1362,9 +1223,6 @@ export class Store {
     return out;
   }
 
-  // ---- what the user does ----
-
-  /** A change to one pin of a board a caller names. */
   private changePin<T>(board: string, pin: string, fn: (b: Board, p: Pin) => Step<T>): Promise<T> {
     text(pin, "pin");
     return this.change(text(board, "board"), (b) => {
@@ -1374,7 +1232,6 @@ export class Store {
     });
   }
 
-  /** Stores what the user typed and hasn't sent. */
   async putDraft(board: string, pin: string, reply: ReplyInput): Promise<void> {
     const draft = decodeReply(reply, "reply", true);
     delete draft.at;
@@ -1387,7 +1244,6 @@ export class Store {
     });
   }
 
-  /** Drops a draft. */
   async deleteDraft(board: string, pin: string): Promise<void> {
     return this.changePin(board, pin, (_b, p) => {
       const save = !!p.draft;
@@ -1396,10 +1252,6 @@ export class Store {
     });
   }
 
-  /**
-   * Queues an answer, replacing a queued one, and clears the draft. A status pin asks nothing: its dismiss takes
-   * it off the board at once, with nothing queued for the agent.
-   */
   async putAnswer(board: string, pin: string, reply: ReplyInput): Promise<void> {
     const answer = decodeReply(reply, "reply", true);
     return this.changePin(board, pin, (b, p) => {
@@ -1407,7 +1259,6 @@ export class Store {
       validateReply(p, r, true);
       fixRevision(p, r);
       if (p.kind === "status") {
-        // off the board and among the dismissed ones, of which the board keeps the latest
         b.pins.splice(b.pins.indexOf(p), 1);
         delete p.answer;
         b.dismissed = [...(b.dismissed ?? []), p].slice(-CAPS.dismissed);
@@ -1422,17 +1273,14 @@ export class Store {
     });
   }
 
-  /** Asks for a clearer wording of a pin, with an optional note: an answer with the action `rephrase`. */
   async rephrase(board: string, pin: string, note = ""): Promise<void> {
     return this.putAnswer(board, pin, note ? { action: "rephrase", text: note } : { action: "rephrase" });
   }
 
-  /** Dismisses a pin, with whatever the user typed: an answer with the action `dismiss`. */
   async dismiss(board: string, pin: string, typed = ""): Promise<void> {
     return this.putAnswer(board, pin, typed ? { action: "dismiss", text: typed } : { action: "dismiss" });
   }
 
-  /** Takes a queued answer back and makes it the draft again. */
   async deleteAnswer(board: string, pin: string): Promise<void> {
     return this.changePin(board, pin, (_b, p) => {
       const a = p.answer;
@@ -1448,7 +1296,6 @@ export class Store {
     });
   }
 
-  /** Clears the highlight of a pin and marks a new pin seen. */
   async seen(board: string, pin: string): Promise<void> {
     return this.changePin(board, pin, (_b, p) => {
       const save = !!p.changed || !!p.unseen;
@@ -1458,10 +1305,6 @@ export class Store {
     });
   }
 
-  /**
-   * Takes the queue out of a board for delivery to its owner. Each large answer is saved to a file, and the text
-   * names it in one line with its path and size.
-   */
   async flush(board: string): Promise<FlushResult> {
     const answers = await this.change(text(board, "board"), (b) => {
       const taken = this.takeFrom(b, all, 0, true);
@@ -1478,12 +1321,6 @@ export class Store {
     return { text: flushText(board, answers, held), answers };
   }
 
-  /**
-   * Puts answers back after a failed delivery, from the pins of the latest flush, for pins without a newer
-   * answer. Pins the flush took off the board come back in their place, and the files the flush saved for large
-   * answers among them are deleted. What is not among the flushed pins stays out: an agent took it, removed the
-   * pin or updated it since. Gives the number of answers put back.
-   */
   async unflush(board: string, answers: readonly Pick<AnswerOut, "pin" | "revision" | "file">[]): Promise<number> {
     if (!Array.isArray(answers)) throw invalid("answers: takes a list");
     const given = answers.map((a, i) => decodeFlushed(a, `answers[${i}]`));
@@ -1511,16 +1348,12 @@ export class Store {
       return { result: done, save: done.length > 0 };
     });
     for (const a of back) {
-      // only the file the flush saved for this answer
+      // the caller may pass any path: only the file the flush saved for this answer goes
       if (a.file && a.file === this.answerPath(board, a.pin, a.revision)) await this.discard(a.file);
     }
     return back.length;
   }
 
-  /**
-   * Confirms that the answers of the latest flush reached the owner: they are no longer kept for unflush, and the
-   * board, once it has no pins, can be let go in a claim or transfer again.
-   */
   async delivered(board: string): Promise<void> {
     return this.change(text(board, "board"), (b) => {
       const save = !!b.flushed?.length;
@@ -1529,7 +1362,6 @@ export class Store {
     });
   }
 
-  /** Claims or transfers a board for the host; null or "" leaves it without an owner. */
   async setOwner(board: string, agent: string | null): Promise<Board> {
     const to = goTrim(agent === null ? "" : text(agent, "agent"));
     capText("agent", to, CAPS.agent);
@@ -1537,7 +1369,6 @@ export class Store {
     return shown((await this.moveTo(text(board, "board"), to)).board);
   }
 
-  /** Names a board: the host names it after the session that owns it. null or "" takes the name off. */
   async setName(board: string, name: string | null): Promise<Board> {
     const to = goTrim(name === null ? "" : text(name, "name"));
     capText("name", to, CAPS.boardName);
@@ -1553,7 +1384,7 @@ export class Store {
   }
 }
 
-/** A copy of a board without the pins kept for unflush. */
+/** Without the pins kept for unflush. */
 function shown(b: Board): Board {
   const out = normalBoard(b);
   delete out.flushed;

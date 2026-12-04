@@ -1,11 +1,7 @@
-// The pin model of docs/contracts.md (sections 2 to 4): kinds, caps, and the JSON of pins, boards and answers.
-// The names follow the view types in paseo/shared/board/types.ts, so the two can become one later.
-
-/** Pin kinds, in the order the tools list them. */
+/** In the order the tools list them. */
 export const KINDS = ["decision", "critical", "status", "approval", "task", "question"] as const;
 export type Kind = (typeof KINDS)[number];
 
-/** The name the critical kind had before: boards stored with it load as critical. */
 export const KIND_LEAK_OLD = "leak";
 
 export type Action = "answer" | "acknowledge" | "dismiss" | "approve" | "reject" | "done" | "rephrase";
@@ -13,11 +9,9 @@ export type Action = "answer" | "acknowledge" | "dismiss" | "approve" | "reject"
 export const LINK_KINDS = ["issue", "commit", "file", "message", "transcript", "url"] as const;
 export type LinkKind = (typeof LINK_KINDS)[number];
 
-/** Badges an agent may set on a decision or a question. */
 export const BADGES = ["blocker", "default", "later"] as const;
 export type Badge = (typeof BADGES)[number];
 
-/** Caps. Text caps count characters (code points); images count bytes. */
 export const CAPS = {
   summary: 160,
   detail: 4000,
@@ -40,11 +34,9 @@ export const CAPS = {
   output: 16000,
   reason: 160,
   boardName: 60,
-  /** How many status pins the user dismissed a board keeps for pin_update. */
   dismissed: 20,
 } as const;
 
-/** Actions the user can take on a pin of each kind. */
 export const ACTIONS: Record<Kind, readonly Action[]> = {
   decision: ["answer", "rephrase", "dismiss"],
   critical: ["acknowledge"],
@@ -54,7 +46,6 @@ export const ACTIONS: Record<Kind, readonly Action[]> = {
   question: ["answer", "rephrase", "dismiss"],
 };
 
-/** The content fields each kind takes beside summary, detail and links. */
 export const KIND_FIELDS: Record<Kind, readonly string[]> = {
   decision: ["options", "multiple", "maxChoices", "badge"],
   critical: [],
@@ -80,10 +71,6 @@ export interface Option {
   description?: string;
 }
 
-/**
- * Attachment of an approval. An image comes in with `path`; the store reads the file, keeps it beside the board
- * and sets `size` in place of `path`.
- */
 export interface Attachment {
   name: string;
   type: string;
@@ -98,7 +85,6 @@ export interface Source {
   transcript?: string;
 }
 
-/** What the agent writes and pin_update replaces: summary, detail, links and the kind fields. */
 export interface Content {
   summary: string;
   detail?: string;
@@ -114,7 +100,7 @@ export interface Content {
   source?: Source;
 }
 
-/** A draft or an answer (section 4). A draft has no `action` and no `at`. */
+/** A draft has no `action` and no `at`. */
 export interface Reply {
   revision: number;
   action?: string;
@@ -125,7 +111,6 @@ export interface Reply {
   at?: string;
 }
 
-/** A draft or an answer as the user side gives it: `revision` left out means the current revision of the pin. */
 export type ReplyInput = Omit<Reply, "revision" | "at"> & { revision?: number };
 
 export interface Rephrase {
@@ -135,7 +120,7 @@ export interface Rephrase {
 
 export interface Pin extends Content {
   id: string;
-  /** One of `Kind`, or whatever kind another version stored: such a pin loads as it is. */
+  /** A kind another version stored loads as it is. */
   kind: string;
   from: { agent: string; name?: string };
   createdAt: string;
@@ -143,18 +128,12 @@ export interface Pin extends Content {
   revision: number;
   previous?: Content & { revision: number };
   changed?: boolean;
-  /** A new pin the view hasn't reported seen yet (never a status pin). */
   unseen?: boolean;
   draft?: Reply;
   answer?: Reply;
   rephrase?: Rephrase;
 }
 
-/**
- * Board JSON (section 3). `dismissed` holds the latest status pins the user dismissed, oldest first. `flushed`
- * holds the pins the latest flush took an answer from, as they were before it; it is in the board file only, and
- * `Store.get` leaves it out.
- */
 export interface Board {
   id: string;
   owner?: string;
@@ -168,21 +147,17 @@ export interface Board {
   flushed?: Pin[];
 }
 
-/** One board in the board list. */
 export interface BoardSummary {
   id: string;
   owner?: string;
   name?: string;
   pins: number;
   queued: number;
-  /** The pins without a queued answer that are new or changed and not yet seen. */
   unseen: number;
   updatedAt: string;
-  /** The time of the newest queued answer; left out while nothing is queued. */
   answeredAt?: string;
 }
 
-/** One answer of the queue as board_take and the flush hand it out. */
 export interface AnswerOut {
   pin: string;
   kind: string;
@@ -197,13 +172,11 @@ export interface AnswerOut {
   text?: string;
   output?: string;
   source?: Source;
-  /** `file`, `size` and `head` stand in for text and output when a large answer was saved to a file. */
   file?: string;
   size?: number;
   head?: string;
 }
 
-/** One pin in the answer of board_read. */
 export interface PinBrief {
   id: string;
   kind: string;
@@ -215,7 +188,6 @@ export interface PinBrief {
   rephrase?: Rephrase;
 }
 
-/** A file of a large answer, as board_read lists it. */
 export interface AnswerFile {
   pin: string;
   revision: number;
@@ -246,7 +218,7 @@ export interface ClaimResult {
 }
 
 export interface FlushResult {
-  /** The message for the owner of the board; empty when nothing was queued. */
+  /** Empty when nothing was queued. */
   text: string;
   answers: AnswerOut[];
 }

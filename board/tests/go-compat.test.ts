@@ -1,8 +1,3 @@
-// The library against the Go core: fixtures/scenario.json is a list of calls, fixtures/go holds what a Go core
-// answered to each and the state directory it left, frozen since the Go core left the repository (go-fixtures.ts).
-// The library gives the same answers, with the same keys in the same order, and leaves the same files, byte for
-// byte, once the times, the random board IDs and the place of the state directory are taken out, and the texts
-// the library reworded since are put in.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,7 +34,6 @@ const go = JSON.parse(goFixture("run.json")) as {
 
 const TIME = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/g;
 
-/** Every file under a directory, by its path from there. */
 function files(dir: string): Record<string, Buffer> {
   const out: Record<string, Buffer> = {};
   const walk = (d: string): void => {
@@ -89,7 +83,7 @@ test("the calls of the scenario give the answers of the Go core and leave its fi
     for (const [name, id] of Object.entries(vars)) out = out.split(id).join(`<${name}>`);
     return out;
   };
-  /** What the HTTP API of the Go core answered for a call of the user side: the status and the body. */
+  /** As the HTTP API of the Go core answered a call of the user side. */
   const http = async (call: () => Promise<unknown>): Promise<Got> => {
     try {
       const result = await call();
@@ -171,7 +165,6 @@ test("the calls of the scenario give the answers of the Go core and leave its fi
     }
   }
 
-  // the state directory: the same files with the same content
   const names = (name: string, boards: Record<string, string>): string => {
     let out = name;
     for (const [v, id] of Object.entries(boards)) out = out.split(id).join(`<${v}>`);
@@ -194,7 +187,6 @@ test("a store carries on with a state directory of the Go core", async () => {
   fs.cpSync(goState, dir, { recursive: true });
   const before = files(dir);
   const s = await Store.open(nodeStorage, dir);
-  // opening changes nothing
   expect(files(dir)).toEqual(before);
   const A = go.boards.A as string;
   const list = await s.list();
@@ -202,7 +194,6 @@ test("a store carries on with a state directory of the Go core", async () => {
   expect(await s.ownedBy("d")).toBe(A);
   const read = await s.read("d");
   expect(read.queued).toBeGreaterThan(0);
-  // the queue the Go core left goes out, and what its latest flush took can still be put back
   const flushedBefore = decodeBoard(before[path.join("boards", A + ".json")]?.toString("utf8") ?? "").flushed ?? [];
   expect(flushedBefore.length).toBeGreaterThan(0);
   const back = flushedBefore.map((p) => ({ pin: p.id, revision: p.answer?.revision ?? 0 }));
@@ -210,7 +201,6 @@ test("a store carries on with a state directory of the Go core", async () => {
   const { answers, text } = await s.flush(A);
   expect(answers.length).toBe((read.queued ?? 0) + back.length);
   expect(text.startsWith(`Pinboard answers (${answers.length}), board ${A}:`)).toBe(true);
-  // the next pin takes the next number
   const lastPin = decodeBoard(before[path.join("boards", A + ".json")]?.toString("utf8") ?? "").lastPin;
   expect((await s.addPin("d", "status", { summary: "Carried over" })).pin).toBe(`p${lastPin + 1}`);
 });

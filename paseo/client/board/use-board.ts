@@ -6,7 +6,6 @@ import { editedDraft, reconcileDrafts, toReport } from "./drafts";
 import type { Action, Board, Draft, Pin } from "../../shared/board/types";
 import { boardSubscription, pinAnswerRpc, pinDraftRpc, pinSeenRpc } from "../../shared/contracts";
 
-/** How long typing waits before the draft is stored. */
 export const DRAFT_SAVE_MS = 400;
 
 export interface BoardFeedState {
@@ -14,10 +13,6 @@ export interface BoardFeedState {
   error?: string;
 }
 
-/**
- * The board an agent owns, live from the plugin server (board.watch), with the drafts typed here and the actions that
- * answer through the plugin server.
- */
 export function useBoard(agentId: string) {
   const toast = useToast();
   const [feed, setFeed] = useState<BoardFeedState | null>(null);
@@ -57,7 +52,6 @@ export function useBoard(agentId: string) {
     const boardId = () => boardRef.current?.id ?? "";
     const current = (pin: Pin) => boardRef.current?.pins.find((p) => p.id === pin.id) ?? pin;
 
-    /** What the pin shows as its draft: typed here, else the queued set of a multiple-choice pin, else the saved one. */
     const draft = (pin: Pin): Draft | undefined => local.current.get(pin.id) ?? shownDraft(current(pin));
 
     const saveDraft = (pin: Pin) => {
@@ -93,7 +87,6 @@ export function useBoard(agentId: string) {
       callAnswer({ board: boardId(), pin: pin.id, answer: null }).catch(fail);
     };
 
-    /** Takes the queued answer back and puts `d` in its place as the draft (a tick on a queued pin). */
     const redraft = (pin: Pin, d: Draft) => {
       const board = boardId();
       local.current.set(pin.id, d);
@@ -109,7 +102,6 @@ export function useBoard(agentId: string) {
       })().catch(fail);
     };
 
-    /** Dismisses every status pin that has no answer yet, like the dismiss icon of each. */
     const clearStatus = () => {
       const board = boardId();
       const open = sections(boardRef.current?.pins ?? []).status.filter((p) => !p.answer);

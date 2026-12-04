@@ -6,7 +6,6 @@ import { SettingsScreen } from "./client/settings-screen";
 import { waitForPlugin } from "./client/wait-for-plugin";
 import { BOARD_PANEL, boardsSubscription, storeRpc } from "./shared/contracts";
 
-/** What a pill shows: the label, and the pin icon with a dot while the board has something new. */
 const pillLook = (target: PillTarget) => ({ ...pillText(target), icon: target.unseen ? PinWithDot : ICON });
 
 export default function contribute(client: PluginClientContext) {
@@ -21,8 +20,6 @@ export default function contribute(client: PluginClientContext) {
     onSelect: ({ openPanel }) => openPanel(BOARD_PANEL),
   });
 
-  // A pill above the composer of every agent that owns a board (contract section 7). A press opens the board in the
-  // agent panel.
   const pills = new BoardPills((target) => {
     const open = () => client.openPanel(BOARD_PANEL, { workspaceId: target.workspaceId, agentId: target.agentId });
     const registration = client.addComposerPill({
@@ -40,7 +37,7 @@ export default function contribute(client: PluginClientContext) {
     console.error("[pinboard] watching agents failed:", error),
   );
 
-  // The boards come from the plugin server once it runs; a subscription opened before it is up would stay closed.
+  // A subscription opened before the plugin server runs would stay closed.
   let stopped = false;
   let release: (() => void) | null = null;
   waitForPlugin(() => client.rpc(storeRpc, {})).then(

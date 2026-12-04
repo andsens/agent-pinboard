@@ -1,23 +1,19 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import type { BoardSummary } from "../shared/contracts";
 
-/** The fields of an agent snapshot that decide its pill. */
 export interface AgentLike {
   readonly id: string;
   readonly workspaceId?: string | null;
   readonly archivedAt?: string | null;
 }
 
-/** Where a pill sits and which board it opens. */
 export interface PillTarget {
   readonly agentId: string;
   readonly workspaceId: string;
   readonly board: string;
-  /** The board has pins or changes the user hasn't seen: the pill shows a dot. */
   readonly unseen: boolean;
 }
 
-/** The label and title of a pill: just "Pinboard", without counts. */
 export function pillText(target: Pick<PillTarget, "board" | "unseen">): { label: string; title: string } {
   return { label: "Pinboard", title: target.unseen ? `Board ${target.board}, something new` : `Board ${target.board}` };
 }
@@ -27,11 +23,6 @@ export interface Pill {
   remove(): void;
 }
 
-/**
- * One composer pill per agent that owns a board (contract section 7), kept in step with the agent list (for the
- * workspace) and the boards (for the owners). `add` registers the pill of a target; a change of board
- * updates it in place, a move to another workspace registers it anew.
- */
 export class BoardPills {
   private readonly agents = new Map<string, string | null>();
   private boards: BoardSummary[] = [];
@@ -39,7 +30,7 @@ export class BoardPills {
 
   constructor(private readonly add: (target: PillTarget) => Pill) {}
 
-  /** The targets with a pill now, for tests and logs. */
+  /** For tests and logs. */
   targets(): PillTarget[] {
     return [...this.pills.values()].map((p) => p.target);
   }
@@ -81,6 +72,7 @@ export class BoardPills {
     }
     for (const [agentId, current] of [...this.pills]) {
       const next = want.get(agentId);
+      // A pill stays in the workspace it was registered in.
       if (next && next.workspaceId === current.target.workspaceId) continue;
       this.pills.delete(agentId);
       current.pill.remove();
@@ -97,7 +89,7 @@ export class BoardPills {
   }
 }
 
-/** The maximum page size of the daemon for lists. */
+/** The largest page the daemon gives for a list. */
 const PAGE_LIMIT = 200;
 
 type Paseo = PluginClientContext["paseo"];
@@ -114,10 +106,6 @@ async function allAgents(paseo: Paseo, first: ListResult): Promise<AgentLike[]> 
   return agents;
 }
 
-/**
- * Follows the agents of the host (archived ones left out) into `pills`: the whole list on start and after each
- * reconnect, single upserts and removals in between. Returns the stop function.
- */
 export function followAgents(paseo: Paseo, pills: BoardPills, log: (error: unknown) => void): () => void {
   let stopped = false;
   let generation = 0;

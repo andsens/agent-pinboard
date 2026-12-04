@@ -1,4 +1,3 @@
-// The server entry against a stand-in for the plugin server of Paseo, on a real store in a temporary directory.
 import type { AgentToolDefinition, PluginServerContext } from "@getpaseo/plugin/server";
 import { spawn } from "node:child_process";
 import { chmodSync, writeFileSync } from "node:fs";
@@ -21,7 +20,6 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-/** The plugin on state directory `state`, with a daemon that has the agents `agents`, all idle. */
 function plugin(state: string, agents = ["a1", "a2", "a3"]) {
   const hooks = new Map<string, Handler>();
   const rpcs = new Map<unknown, Handler>();
@@ -69,7 +67,6 @@ function plugin(state: string, agents = ["a1", "a2", "a3"]) {
     const result = await tool.execute(tool.input.parse(input), { agent: { id: agentId } } as never);
     return result as { text: string; structuredContent: Record<string, unknown>; isError?: boolean };
   };
-  /** The events of a subscription, until the test ends. */
   const subscribe = <T,>(contract: unknown, input: object) => {
     const events: T[] = [];
     const abort = new AbortController();
@@ -83,7 +80,6 @@ function plugin(state: string, agents = ["a1", "a2", "a3"]) {
     subscribe,
     sends,
     failSends: (fails: boolean) => (sendFails = fails),
-    /** The daemon reports a new status of an agent. */
     status: (id: string, status: string) =>
       update?.({ type: "agent_update", payload: { kind: "upsert", agent: { id, status, title: `Session ${id}`, labels: {} } } }),
     rpc: (contract: unknown, input: object) => rpcs.get(contract)!(input, context) as Promise<unknown>,
@@ -189,7 +185,6 @@ describe("delivery", () => {
   }, 15_000);
 });
 
-/** A process that stands in for the pid of a core; gone once killed. */
 async function corePid() {
   const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e6)"], { stdio: "ignore" });
   await new Promise((resolve) => child.once("spawn", resolve));
@@ -202,10 +197,6 @@ async function corePid() {
   return { pid: child.pid!, kill };
 }
 
-/**
- * A stand-in for a core of 0.3.0: health with its ID (after `delayMs`), and an exit that it obeys, ending its pid,
- * or ignores.
- */
 async function leftoverCore(state: string, { obeys = true, delayMs = 0 } = {}) {
   const id = "c0ffee";
   const exits: unknown[] = [];

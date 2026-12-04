@@ -1,14 +1,7 @@
-// How agents use the board: the instructions a host gives a session, and the description of every tool. A host
-// names the tools its own way (bare, or behind a prefix such as mcp__pinboard__), so every text takes the prefix and
-// names the tools as the session sees them.
-//
-// Claude Code cuts instructions and tool descriptions at 4,096 characters; a test keeps these under
-// INSTRUCTIONS_MAX and DESCRIPTION_MAX.
-
 export const INSTRUCTIONS_MAX = 3072;
 export const DESCRIPTION_MAX = 3840;
 
-/** The tools, pin tools first in the order of the kinds. */
+/** Pin tools first, in the order of KINDS. */
 export const TOOL_NAMES = [
   "pin_decision",
   "pin_critical",
@@ -27,7 +20,6 @@ export type ToolName = (typeof TOOL_NAMES)[number];
 
 type Namer = (name: ToolName) => string;
 
-/** The instructions for a session, naming each tool with the prefix in front. */
 export function instructions(prefix = ""): string {
   const t: Namer = (name) => prefix + name;
   return `Every ask of the user goes on this pinboard, never only in chat: decisions, approvals, offers to do more ("shall I…", "say if…"), tasks only they can do, questions relayed from workers, critical incidents. Whoever enabled the Pinboard plugin wants it that way. The board stays in view while chat scrolls past, and they answer each pin there, in any order. A command the user has to run goes in a ${t("pin_task")} with the command in its command field, where it stays in view and has a copy button. Chat may show code as well.
@@ -144,7 +136,6 @@ Without board: creates your board. The host names a board after the session that
   board_transfer: () => `Hand your board to another agent, given the agent ID: every pin, draft and queued answer goes along, and you own no board afterwards (your next pin starts a new one). The receiving agent must not own a board with pins; an empty board it owns is deleted.`,
 };
 
-/** The description of a tool, naming each tool with the prefix in front. */
 export function description(name: ToolName, prefix = ""): string {
   return DESCRIPTIONS[name]((other) => prefix + other);
 }

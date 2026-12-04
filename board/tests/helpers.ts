@@ -12,7 +12,6 @@ export function tempDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "pinboard-board-"));
 }
 
-/** Opens a store on a state directory, a fresh one when none is given. */
 export async function open(
   dir = tempDir(),
   options: StoreOptions = {},
@@ -22,7 +21,6 @@ export async function open(
   return { s: await Store.open(storage, dir, { sep: path.sep, ...options }), dir };
 }
 
-/** Expects a refusal whose message contains `want`. */
 export async function refused(call: Promise<unknown>, want: string, status?: number): Promise<void> {
   const err: unknown = await call.then(
     () => undefined,
@@ -45,7 +43,6 @@ export function decision(summary: string): Content {
 
 export const pinIDs = (b: Board): string[] => b.pins.map((p) => p.id);
 
-/** A file with the first bytes of a PNG. */
 export function pngFile(extra = 100): { file: string; data: Uint8Array } {
   const data = new Uint8Array(8 + extra);
   data.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -56,5 +53,4 @@ export function pngFile(extra = 100): { file: string; data: Uint8Array } {
 
 export const exists = (file: string): boolean => fs.existsSync(file);
 
-/** Windows has no POSIX file modes: tests of 0600 and 0700 hold elsewhere only. */
 export const posixModes = process.platform !== "win32";

@@ -1,6 +1,3 @@
-// Bundles both entries the way Paseo compiles them, to dist/ (not shipped), and fails on an import Paseo refuses:
-// client code may import only the host modules and client/ and shared/; server code only the host modules, node:
-// modules, and server/ and shared/. Paseo itself compiles the source; this is a check.
 import { build } from "esbuild";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

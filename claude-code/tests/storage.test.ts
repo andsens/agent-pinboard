@@ -2,9 +2,6 @@ import { expect, test } from 'claude-code/testing'
 
 import { NOW, STATE, call, engine, seconds, start, world } from './world'
 
-// The storage of the board library over the file calls of the engine, seen through the tools: reads that prove
-// whole, writes on a condition, and files from before the frame.
-
 const iso = (ms: number) => `${new Date(ms).toISOString().slice(0, 19)}Z`
 const ID = 'b-abc123'
 const FILE = `${STATE}/boards/${ID}.json`
@@ -89,7 +86,6 @@ test('a board file that was left cut short over a minute ago is set aside, said 
   const aside = [...w.files.files.keys()].filter(p => p.startsWith(`${STATE}/torn/`))
   expect(aside.length).toBe(1)
   expect(aside[0]!.startsWith(`${STATE}/torn/boards-${ID}.json-`)).toBe(true)
-  // the bytes are kept as they were
   expect(w.files.files.get(aside[0]!)?.text).toBe(whole.slice(0, whole.length - 10))
   expect(w.toasts.length).toBe(1)
   expect(w.toasts[0]).toContain(FILE)

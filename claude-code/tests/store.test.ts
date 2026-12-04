@@ -2,9 +2,6 @@ import { expect, test } from 'claude-code/testing'
 
 import { CONFIG, STATE, call, seconds, start, world } from './world'
 
-// How the plugin comes by its boards, against a mocked engine: what has to hold before the store opens, the tools
-// of the board library under the session ID, and what other sessions do to the boards, seen by polling.
-
 test('a start registers the twelve tools and opens the boards without a word', async ($, on) => {
   const w = world()
   await start($, on, w)
@@ -13,7 +10,6 @@ test('a start registers the twelve tools and opens the boards without a word', a
   expect(w.commands).toEqual(['pinboard-pane'])
   expect(w.toasts).toEqual([])
   expect(w.reqs).toEqual([])
-  // the state directory is that of this configuration directory from now on
   expect(w.files.text(`${STATE}/config-dir`)).toBe(CONFIG)
 })
 

@@ -3,9 +3,6 @@ import type { TestBody } from 'claude-code/testing'
 
 import { start as begin, world } from './world'
 
-// The pane against a mocked engine whose files are in memory: what the user does in it shows in the board file,
-// which these tests read back.
-
 const T = '2026-12-02T11:55:00Z'
 
 const BOARD = {
@@ -79,8 +76,8 @@ const pin = (id: string, kind: string, more: Record<string, unknown> = {}): Pin 
   ...more,
 })
 
-// The engine beneath the plugin, with the board of the session seeded with `pins` (BOARD without them). `set` puts
-// other pins on the board file, as an update of the agent would, under a new `updatedAt`.
+// The board of the session is seeded with `pins`. `set` puts other pins on the board file, as an update of the agent
+// would, under a new `updatedAt`.
 async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], pins: readonly Pin[] = BOARD.pins) {
   const w = world()
   let n = 0
@@ -89,7 +86,6 @@ async function start($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], pi
   const clock = await begin($, on, w)
   await clock.advance(1000)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  // A pin of the board file as it is now.
   const pinOf = (id: string): Record<string, any> | undefined => w.files.board(BOARD.id).pins.find(p => p.id === id)
   return { w, clock, ui, set, pinOf, copied: w.copied }
 }
@@ -101,7 +97,7 @@ test('the pane draws the board, on the terminal and on desktop', async ($, on) =
     expect(await ui.find({ type: 'Text', text: /which one for the cache/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /2 waiting/ })).toBeDefined()
     expect(await ui.find({ key: 'p1-opt-redis' })).toBeDefined()
-    // Desktop's code block copies by itself; only the terminal gets the button.
+    // On the desktop the code block copies by itself; only the terminal gets the button.
     expect(await ui.find({ key: 'p2-copy' })).toEqual(surface === 'terminal' ? expect.anything() : undefined)
     expect(await ui.find({ key: 'p2-done' })).toBeDefined()
     expect(await ui.find({ key: 'clear-status' })).toBeDefined()
@@ -222,7 +218,6 @@ test('a pin that left the board stays, inert, until the pane was left alone for 
   const { ui, clock, set, w, pinOf } = await start($, on, [pin('p1', 'approval'), stay, pin('p3', 'status')])
   set([stay])
   await clock.advance(1000)
-  // Both are still drawn, and a press on one does nothing.
   expect(await ui.find({ key: 'p1-approve' })).toBeDefined()
   expect(await ui.find({ key: 'p3-dismiss' })).toBeDefined()
   const before = w.files.log.length

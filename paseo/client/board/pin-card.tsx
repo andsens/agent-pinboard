@@ -43,28 +43,25 @@ import { type Palette, kindColor } from "./colors";
 import { setTooltip } from "./tooltip";
 import type { BoardActions } from "./use-board";
 
-/** What a pin needs from the board around it. */
 export interface PinEnv {
   p: Palette;
-  /** Paseo on desktop or in a browser: Enter sends from a field. */
+  /** Paseo on desktop or in a browser. */
   web: boolean;
   board: string;
   actions: BoardActions;
-  /** Tells the board of a key in a field: an interaction, which keeps pins that left in place a while longer. */
+  /** Reports a key in a field to the board as an interaction. */
   touch(): void;
   openLink(link: Link): void;
-  /** Shows an agent in Paseo; undefined where the client can't. */
   openAgent?: (agentId: string) => void;
 }
 
 const MONO = { fontFamily: "monospace" } as const;
 const BASE = 14;
 
-/** The glyph of an action icon: a Lucide icon, or a rephrase bubble. */
 function ActionGlyph({ icon, size, color }: { icon: ActionIcon | "copy" | "sent"; size: number; color: string }) {
   if (icon === "rephrase") {
-    // A speech bubble whose outline turns into a circular arrow: say it again. Drawn with the
-    // colour in the markup, so it doesn't depend on how a host fills currentColor.
+    // A speech bubble whose outline ends in a circular arrow. The colour is in the markup, so it doesn't depend on
+    // how a host fills currentColor.
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" ` +
       `stroke-linecap="round" stroke-linejoin="round"><path d="M19.2 6.8L17.39 4.99C15.94 3.6 14.02 2.8 12 2.8A7.2 ` +
@@ -88,7 +85,6 @@ function IconButton({
   onPress(): void;
   disabled?: boolean;
   color: string;
-  /** The colour while pressed, which tells what the action does. */
   activeColor: string;
 }) {
   return (
@@ -113,7 +109,6 @@ function IconButton({
   );
 }
 
-/** The colour an action icon takes while pressed. */
 function actionColor(pin: Pin, action: Action | "note" | "take-back", p: Palette): string {
   if (action === "take-back") return p.queued;
   if (action === "approve" || action === "done") return p.queued;
@@ -123,7 +118,6 @@ function actionColor(pin: Pin, action: Action | "note" | "take-back", p: Palette
   return p.accent;
 }
 
-/** A text field of one line that grows with its text, up to about 14 lines. */
 function Field({
   value,
   placeholder,
@@ -152,8 +146,7 @@ function Field({
   const line = BASE * 1.4;
   const onKeyPress = (e: NativeSyntheticEvent<TextInputKeyPressEventData>) => {
     env.touch();
-    // The same keys in every field, as in the chat box: Enter sends, Shift+Enter a new line.
-    // Only where there is a keyboard with Shift: on a phone, Enter is a new line and the icons send.
+    // On a phone there is no Shift, so Enter is a new line and the icons send.
     if (!env.web) return;
     const ev = e.nativeEvent as TextInputKeyPressEventData & { shiftKey?: boolean; isComposing?: boolean };
     if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing && onEnter) {
@@ -195,7 +188,6 @@ function Field({
   );
 }
 
-/** Small markers before the summary: the badge the agent set, reworded, behind. */
 function markers(pin: Pin, d: Draft | undefined, p: Palette): ReactNode[] {
   const out: ReactNode[] = [];
   const small = { fontSize: BASE - 4, fontWeight: "600" as const };
@@ -298,14 +290,12 @@ function AttachmentView({ env, pin, a, n }: { env: PinEnv; pin: Pin; a: Attachme
   );
 }
 
-/** One fold toggle of the small row under the summary. */
 function Chip({ label, open, onPress, p, last }: { label: string; open: boolean; onPress(): void; p: Palette; last: boolean }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ expanded: open }}
       onPress={onPress}
-      // The last toggle takes the rest of its line, so the whole line opens it.
       style={last ? { flexGrow: 1 } : undefined}
     >
       <Text style={{ color: open ? p.text : p.muted, fontSize: BASE - 1.5 }}>{`${open ? "▾" : "▸"} ${label}`}</Text>
@@ -313,7 +303,6 @@ function Chip({ label, open, onPress, p, last }: { label: string; open: boolean;
   );
 }
 
-/** A link of a pin: opened where Paseo can, else its target copied. */
 function LinkChip({ link, env }: { link: Link; env: PinEnv }) {
   return (
     <Pressable accessibilityRole="link" accessibilityLabel={`${link.kind}: ${link.target}`} onPress={() => env.openLink(link)}>
@@ -322,11 +311,6 @@ function LinkChip({ link, env }: { link: Link; env: PinEnv }) {
   );
 }
 
-/**
- * One pin, compact (contract section 6): the summary with its age and icon actions on one line, the folded extras
- * in a small row below, then options or a text field where the kind takes one. A ghost (a pin that left the board)
- * stays in place, faded and inert, until the board drops it.
- */
 export function PinCard({
   pin,
   ghost,
@@ -372,7 +356,6 @@ export function PinCard({
     if (primary && !canSend(pin, primary, actions.draft(pin))) actions.send(pin, primary);
   };
 
-  // The summary line.
   const lead = leadIn(pin.summary);
   const summary = (
     <Text style={{ flex: 1, color: p.text, fontSize: status ? BASE - 0.5 : BASE, lineHeight: BASE * 1.4 }}>
@@ -436,7 +419,6 @@ export function PinCard({
     </View>
   );
 
-  // The small row of folded extras.
   const more: ReactNode[] = [];
   if (pin.kind === "question" && pin.source) {
     const src = pin.source;
@@ -463,7 +445,6 @@ export function PinCard({
   (pin.attachments ?? []).forEach((a, n) => chips.push({ f: `att${n}`, label: a.name }));
   chips.forEach((c, i) => more.push(<Chip key={c.f} label={c.label} open={flag(c.f)} onPress={() => toggle(c.f)} p={p} last={i === chips.length - 1} />));
 
-  // Options of a decision or question.
   let options: ReactNode = null;
   if (pin.options?.length && (pin.kind === "decision" || pin.kind === "question")) {
     const multi = isMulti(pin);
@@ -473,8 +454,6 @@ export function PinCard({
     options = (
       <View accessibilityRole={multi ? undefined : "radiogroup"} style={{ gap: 3, marginTop: 5 }}>
         {pin.options.map((o) => {
-          // Single choice: a press is the whole answer and queues at once, with any typed text; a press on the queued
-          // option takes it back. Several: a tick saves the ticked set as the draft and queues nothing.
           const on = multi ? ticked.includes(o.id) : queuedIds.includes(o.id);
           const drafted = !multi && !pin.answer && ticked.includes(o.id);
           const blocked = full && !on;
@@ -551,7 +530,6 @@ export function PinCard({
     );
   }
 
-  // A queued pin keeps the fields it had, read-only with what was sent, so its height doesn't change.
   const f: Draft | undefined = queued ? { revision: pin.answer!.revision, text: pin.answer!.text, output: pin.answer!.output } : d;
   const body: ReactNode = (
     <>
@@ -668,7 +646,6 @@ export function PinCard({
   );
 }
 
-/** Where a pin part can't show here: a short line on why. */
 function CantShow({ env, text }: { env: PinEnv; text: string }) {
   return <Text style={{ marginTop: 4, color: env.p.muted, fontSize: BASE - 1 }}>{text}</Text>;
 }

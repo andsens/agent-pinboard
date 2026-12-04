@@ -1,5 +1,3 @@
-// The tests of internal/pinboard/store_test.go of the Go core (in the git history up to v0.3.0), case by case.
-// Each test carries the name of the Go test it ports.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "vitest";
@@ -26,7 +24,6 @@ test("TestQueueAndFlush", async () => {
   await s.putAnswer(board, p3, { action: "dismiss" });
 
   let b = await s.get(board);
-  // an answer clears the draft and is queued
   expect(b.pins[0]?.draft).toBeUndefined();
   expect(b.pins[0]?.answer?.at).toBeTruthy();
   // a dismissed status pin leaves at once, with nothing queued
@@ -70,7 +67,6 @@ test("TestReadAndTake", async () => {
     expect(r.pins?.[1]?.queued).toBeUndefined();
   }
 
-  // take one by pin ID, then one by count
   let tk = await s.take(me, [p3, p2]);
   expect(tk.answers.map((a) => a.pin)).toEqual([p3]);
   expect(tk.left).toBe(2);
@@ -85,7 +81,6 @@ test("TestReadAndTake", async () => {
   expect(tk.left).toBe(0);
   // taken pins leave, a rephrase stays
   expect(pinIDs(await s.get(board))).toEqual([p2, p4]);
-  // an answer is taken once
   expect((await s.take(me)).answers).toHaveLength(0);
   // a flush after an agent took: nothing the agent took can come back
   expect((await s.flush(board)).answers).toHaveLength(0);
@@ -123,10 +118,9 @@ test("TestRephraseWithDraft", async () => {
   expect(answers).toHaveLength(1);
   expect(answers[0]).toMatchObject({ action: "rephrase", text: "What would v1 lose?" });
   let b = await s.get(board);
-  // the rephrase stays with the note
   expect(b.pins).toHaveLength(1);
   expect(b.pins[0]?.rephrase?.note).toBe("What would v1 lose?");
-  // The user starts typing against the old wording
+  // the user starts typing against the old wording
   await s.putDraft(board, p, { text: "Half typed", choice: "a" });
 
   const { revision, stale } = await s.updatePin(me, p, { summary: "Clear question" });
@@ -138,7 +132,6 @@ test("TestRephraseWithDraft", async () => {
   expect(q?.rephrase).toBeUndefined();
   expect(q?.previous).toMatchObject({ revision: 1, summary: "Unclear question" });
   expect(q?.previous?.options).toHaveLength(2);
-  // the draft is kept against revision 1
   expect(q?.draft).toMatchObject({ revision: 1, text: "Half typed" });
   // options not given stay
   expect(q?.options).toHaveLength(2);
@@ -174,7 +167,6 @@ test("TestCriticalRules", async () => {
   const { pin: other } = await s.addPin(me, "status", { summary: "x" });
 
   await refused(s.removePins(me, [other, crit]), "critical");
-  // a refused remove changes nothing
   expect((await s.get(board)).pins).toHaveLength(2);
   await refused(s.updatePin(me, crit, { summary: "never mind" }), "critical");
   await refused(s.putAnswer(board, crit, { action: "dismiss" }), "acknowledge");
@@ -184,7 +176,6 @@ test("TestCriticalRules", async () => {
   expect(pinIDs(await s.get(board))).toEqual([other]);
 });
 
-// A board stored while the kind was called leak loads with critical pins, under the same rules
 test("TestLeakLoadsAsCritical", async () => {
   const { s, dir } = await open();
   const { board, pin: crit } = await s.addPin(me, "critical", { summary: "Token in the log" });
@@ -204,9 +195,6 @@ test("TestLeakLoadsAsCritical", async () => {
   expect(fs.readFileSync(file, "utf8")).not.toContain("leak");
 });
 
-// A board stored with pins of a kind the library doesn't know (another version wrote it) loads with them: the
-// board reads and saves, a stored answer is flushed, the user can't answer one, and the agent can't change one but
-// can remove it
 test("TestPinsOfAnUnknownKindLoad", async () => {
   const { s, dir } = await open();
   const { board, pin: odd } = await s.addPin(me, "status", { summary: "Pick some" });
@@ -239,7 +227,6 @@ test("TestPinsOfAnUnknownKindLoad", async () => {
   const { text } = await s2.flush(board);
   expect(text).toContain(`${answered} html "Picked": answer\n> a and b\n`);
   const { pin: next } = await s2.addPin(me, "status", { summary: "Next" });
-  // the board saves with the html pin
   const saved = fs.readFileSync(file, "utf8");
   expect(saved).toContain(`"kind": "html"`);
   expect(saved).toContain(next);
@@ -272,15 +259,12 @@ test("TestClaimAndTransfer", async () => {
   const empty = (await s.claim("new")).board;
   let r = await s.claim("new", old);
   expect(r).toMatchObject({ board: old, from: "old", pins: 1 });
-  // the empty board of the claimant is deleted
   await refused(s.get(empty), "no board", 404);
   let b = await s.get(old);
   // the board moves whole
   expect(b.owner).toBe("new");
   expect(b.pins[0]?.answer).toBeDefined();
-  // the old owner owns no board after a claim
   expect(await s.ownedBy("old")).toBe("");
-  // the next pin of the old owner creates a new board
   const fresh = (await s.addPin("old", "status", { summary: "back" })).board;
   expect(fresh).not.toBe(old);
 
@@ -297,7 +281,6 @@ test("TestClaimAndTransfer", async () => {
   b = await s.setOwner(old, "");
   expect(b.owner).toBeUndefined();
   expect(await s.ownedBy("third")).toBe("");
-  // a claim without a board creates one
   r = await s.claim("third");
   expect(r.board).not.toBe(old);
   expect(r.name).toBeUndefined();
@@ -327,7 +310,6 @@ test("TestPersistenceAcrossRestart", async () => {
   expect(await s2.ownedBy(me)).toBe(board);
   // the pin counter is kept
   expect((await s2.addPin(me, "status", { summary: "x" })).pin).toBe("p3");
-  // the queue is kept
   expect((await s2.flush(board)).text).toContain("Option: A");
 
   await s2.delete(board);
@@ -344,9 +326,7 @@ test("TestUnflush", async () => {
   const { answers } = await s.flush(board);
   expect(await s.unflush(board, answers)).toBe(2);
   const b = await s.get(board);
-  // pins come back in place
   expect(pinIDs(b)).toEqual([p1, p2, p3]);
-  // answers are queued again
   expect(b.pins[0]?.answer).toBeDefined();
   expect(b.pins[1]?.answer).toBeDefined();
   expect(b.pins[1]?.rephrase).toBeUndefined();
@@ -481,7 +461,6 @@ test("TestListAnsweredAt", async () => {
   s.now = at;
   const { board, pin: p1 } = await s.addPin(me, "decision", decision("One"));
   const { pin: p2 } = await s.addPin(me, "decision", decision("Two"));
-  // nothing queued yet
   expect((await s.list())[0]?.answeredAt).toBeUndefined();
   await s.putAnswer(board, p1, { action: "answer", choice: "a" });
   clock += 2000;
@@ -599,7 +578,6 @@ test("TestAnswerFileSectionsAndDelete", async () => {
   expect(answers).toHaveLength(1);
   expect(answers[0]?.text).toHaveLength(2500);
   await s.delete(board);
-  // the files of a deleted board go with it
   expect(names(path.join(dir, "answers", board))).toEqual([]);
 });
 
@@ -609,9 +587,7 @@ test("TestStatusDismiss", async () => {
   const { pin: q } = await s.addPin(me, "decision", decision("Q"));
   await s.putAnswer(board, st, { action: "dismiss", text: "seen it" });
   let b = await s.get(board);
-  // a dismissed status pin leaves the board at once
   expect(pinIDs(b)).toEqual([q]);
-  // a status dismiss queues nothing
   expect((await s.list())[0]?.queued).toBe(0);
   expect((await s.flush(board)).text).toBe("");
   await refused(s.deleteAnswer(board, st), "no pin");
@@ -628,10 +604,8 @@ test("TestStatusDismiss", async () => {
   expect(p?.answer).toBeUndefined();
   expect(p?.changed).toBeUndefined();
   expect(p?.unseen).toBeUndefined();
-  // the repinned pin leaves the dismissed list
   expect(b.dismissed ?? []).toHaveLength(0);
   r = await s.updatePin(me, st, { summary: "5/5 green" });
-  // an update of a pin on the board is no repin
   expect(r.repinned).toBe(false);
 
   // pin_remove of a dismissed status pin forgets it
@@ -641,7 +615,6 @@ test("TestStatusDismiss", async () => {
   expect(missing).toHaveLength(0);
   await refused(s.updatePin(me, st, { summary: "x" }), "no pin");
 
-  // the board keeps the latest CAPS.dismissed
   for (let i = 0; i < CAPS.dismissed + 3; i++) {
     const { pin } = await s.addPin(me, "status", { summary: "s" });
     await s.putAnswer(board, pin, { action: "dismiss" });
@@ -649,15 +622,13 @@ test("TestStatusDismiss", async () => {
   expect((await s.get(board)).dismissed).toHaveLength(CAPS.dismissed);
 });
 
-// Breaks the save under each operation in turn. The Go test put a plain file in place of the boards directory, or
-// a directory in place of the board file; here the storage refuses the writes, since the store reads the board
-// from disk for every operation and a broken directory would fail the read before anything was staged. The call
-// fails, every file is as it was, and once the break is mended the answers are still queued.
+// Breaks the save under each operation in turn. The storage refuses the writes: a broken directory would fail the
+// read of the board before anything was staged.
 test("TestFailedSaveChangesNothing", async () => {
   const dir = tempDir();
   const boards = path.join(dir, "boards");
-  // "dir" fails every write under the boards directory; "file" only the save of one board, after the staging
-  // "remove" fails every remove under the boards directory
+  // "dir" and "remove" fail every write or remove under the boards directory; "file" only the save of one board,
+  // after the staging
   let broken: "" | "dir" | "file" | "remove" = "";
   let brokenFile = "";
   const under = (p: string): boolean => p.startsWith(boards + path.sep);
@@ -701,7 +672,7 @@ test("TestFailedSaveChangesNothing", async () => {
   brokenFile = path.join(boards, board + ".json");
   let events = 0;
   s.onChange = () => events++;
-  /** Every file under the state directory with its content, the markers of new boards aside. */
+  /** The markers of new boards aside. */
   const snapshot = (): Record<string, string> => {
     const out: Record<string, string> = {};
     const walk = (d: string): void => {
@@ -725,11 +696,9 @@ test("TestFailedSaveChangesNothing", async () => {
       (e: unknown) => e,
     );
     broken = "";
-    // a failed save, and no refusal
     expect(err, name).toBeInstanceOf(Error);
     expect(err, name).not.toBeInstanceOf(BoardError);
     expect(events, `${name}: a failed save reported changes`).toBe(0);
-    // every board, image and answer file is as it was, and nothing was left behind
     expect(snapshot(), name).toEqual(before);
     expect((await s.list()).length, name).toBe(n);
     expect(new Uint8Array(fs.readFileSync(await s.attachmentFile(board, p3, 0))), name).toEqual(png);
@@ -738,7 +707,6 @@ test("TestFailedSaveChangesNothing", async () => {
   const fails = (name: string, call: () => Promise<unknown>): Promise<void> => failsWith("dir", name, call);
 
   await fails("unflush", () => s.unflush(board, flushed));
-  // after a failed unflush the next one restores them
   expect(await s.unflush(board, flushed)).toBe(3);
   await fails("pin", () => s.addPin(me, "status", { summary: "New" }));
   await failsWith("file", "pin with an image", () =>
@@ -789,9 +757,7 @@ test("TestFailedSaveChangesNothing", async () => {
   expect(await s.get(other)).toBeDefined();
   expect(await s.get(empty)).toBeDefined();
 
-  // a failed take or flush saved no answer files
   expect(names(path.join(dir, "answers", board))).toHaveLength(0);
-  // the answers are still queued after the failed take and flush
   const tk = await s.take(me, [], 0, true);
   expect(tk.answers).toHaveLength(3);
   expect(tk.answers[0]).toMatchObject({ pin: p1, choice: "a" });
@@ -832,11 +798,9 @@ test("TestImagePathMustBeARegularFileWithinTheCap", async () => {
   }
   const big = pngFile(CAPS.imageBytes).file;
   await refused(s.addPin(me, "approval", shot(big)), "attachments[0].path: at most 5242880 bytes");
-  // a refused pin leaves no board
   expect(await s.list()).toHaveLength(0);
 });
 
-// What an agent took, removed or updated after a flush stays out of the queue when the unflush of that flush comes
 test("TestUnflushLeavesWhatTheAgentHandled", async () => {
   const { s } = await open();
   const { board, pin: p1 } = await s.addPin(me, "decision", decision("Taken"));
@@ -874,11 +838,9 @@ test("TestUpdateDropsImagesOfEarlierRevisions", async () => {
   // an update with one image at index 1
   await s.updatePin(me, p, { attachments: [{ name: "note", type: "text", content: "x" }, shot] });
   expect(stored()).toBe("p1.1.r2");
-  // an update of another field keeps the image
   await s.updatePin(me, p, { summary: "Look again" });
   expect(stored()).toBe("p1.1.r2");
   expect(await s.attachmentFile(board, p, 1)).toBe(path.join(dir, "boards", board, "p1.1.r2"));
-  // an update without images
   await s.updatePin(me, p, { attachments: [] });
   expect(stored()).toBe("");
 });
@@ -929,7 +891,6 @@ test("TestMaxChoicesZeroIsRefused", () => {
   parseContent("decision", { maxChoices: null }, { summary: "" });
 });
 
-// The pins of a flush are in the board file, so an unflush by a store opened later restores them all
 test("TestUnflushAfterRestart", async () => {
   let { s, dir } = await open();
   const { board, pin: p1 } = await s.addPin(me, "decision", decision("Answered"));
@@ -943,7 +904,6 @@ test("TestUnflushAfterRestart", async () => {
   await s.putAnswer(board, p3, { action: "done", output: big });
   await s.putAnswer(board, p4, { action: "rephrase", text: "again" });
   const { answers } = await s.flush(board);
-  // the board a host shows holds no flushed pins
   expect((await s.get(board)).flushed).toBeUndefined();
 
   ({ s } = await open(dir));
@@ -959,9 +919,7 @@ test("TestUnflushAfterRestart", async () => {
   expect(b.pins[1]?.rephrase).toBeUndefined();
   expect(b.pins[2]?.answer?.output).toBe(big);
   expect(b.pins[3]?.answer).toBeUndefined();
-  // the unflush left no answer files
   expect(names(path.join(dir, "answers", board))).toHaveLength(0);
-  // the board file holds no flushed pins any more
   expect(fs.readFileSync(path.join(dir, "boards", board + ".json"), "utf8")).not.toContain(`"flushed"`);
   // the next flush replaces what the one before kept, and a take clears it
   await s.flush(board);
@@ -979,7 +937,6 @@ test("TestClaimKeepsAnswerFilesOfTheEmptiedBoard", async () => {
   await s.putAnswer(board, p, { action: "done", output: "out\n".repeat(600) });
   const file = (await s.take(me)).answers[0]?.file ?? "";
   await s.claim(me, old);
-  // the emptied board is deleted
   await refused(s.get(board), "no board");
   // the answer file handed over stays
   expect(exists(file)).toBe(true);
@@ -988,11 +945,9 @@ test("TestClaimKeepsAnswerFilesOfTheEmptiedBoard", async () => {
   await s.putAnswer(board, p, { action: "done", output: "out\n".repeat(600) });
   await s.take(me);
   await s.delete(board);
-  // deleting a board deletes its answer files
   expect(names(path.join(dir, "answers", board))).toEqual([]);
 });
 
-// An update takes a limit on the choices off with maxChoices: null or by turning multiple off
 test("TestUpdateTakesMaxChoicesOff", async () => {
   const { s } = await open();
   const limited = (): Promise<{ board: string; pin: string }> =>
@@ -1002,7 +957,6 @@ test("TestUpdateTakesMaxChoicesOff", async () => {
 
   const { board, pin: first } = await limited();
   await s.updatePin(me, first, { maxChoices: null });
-  // maxChoices: null takes the limit off
   let c = await content(board, first);
   expect(c?.maxChoices).toBeUndefined();
   expect(c?.multiple).toBe(true);
@@ -1011,7 +965,6 @@ test("TestUpdateTakesMaxChoicesOff", async () => {
   await refused(s.updatePin(me, p, { maxChoices: 0 }), "null in an update");
   await refused(s.updatePin(me, p, { multiple: false, maxChoices: 2 }), "maxChoices: only with multiple");
   await s.updatePin(me, p, { multiple: false });
-  // multiple: false takes the limit off
   c = await content(board, p);
   expect(c?.maxChoices).toBeUndefined();
   expect(c?.multiple).toBeUndefined();
@@ -1028,9 +981,8 @@ test("TestUpdateTakesMaxChoicesOff", async () => {
   expect((await content(board, p))?.maxChoices).toBe(2);
 });
 
-// Open finishes a claim a process was stopped in: of the boards of one owner, the one with pins that changed last
-// keeps the owner, an empty one is deleted with its answer files kept, and another with pins loses the owner in
-// its file
+// Of the boards of one owner, open keeps the owner on the one made first. An empty one is deleted with its answer
+// files kept, and another with pins loses the owner in its file.
 test("TestOpenFinishesAClaim", async () => {
   let { s, dir } = await open();
   const { board: a } = await s.addPin("old", "status", { summary: "Theirs" });
@@ -1055,12 +1007,10 @@ test("TestOpenFinishesAClaim", async () => {
     // the board made first, whatever its pins and its last change
     expect(await s.ownedBy(me)).toBe(winner);
   }
-  // the empty board is deleted, with its file
   await refused(s.get(empty), "no board");
   expect(exists(path.join(dir, "boards", empty + ".json"))).toBe(false);
   // the answer file handed over stays
   expect(exists(answer)).toBe(true);
-  // the other board with pins has no owner
   expect((await s.get(loser)).owner).toBeUndefined();
   expect(await s.list()).toHaveLength(2);
   // the owner is off in the file too: it stays off once the winner is gone
@@ -1068,9 +1018,8 @@ test("TestOpenFinishesAClaim", async () => {
   expect(await (await open(dir)).s.ownedBy(me)).toBe("");
 });
 
-// The Go core wrote the claimed board and then failed to delete the empty one. Here the claimer lets go of its
-// empty board before it takes the other, so a delete that fails refuses the claim with everything as it was. The
-// branch of the Go test is reached at open, where an empty board that lost and can't be deleted loses its owner.
+// The claimer lets go of its empty board before it takes the other, so a delete that fails refuses the claim with
+// everything as it was. At open, an empty board that lost and can't be deleted loses its owner.
 test("TestClaimWithAnUndeletableEmptyBoard", async () => {
   const dir = tempDir();
   let stuck = "";
@@ -1100,12 +1049,10 @@ test("TestClaimWithAnUndeletableEmptyBoard", async () => {
   ({ s } = await open(dir, options, storage));
   expect(logged.join("\n")).toContain(`deleting board ${empty}: remove refused`);
   expect(await s.ownedBy(me)).toBe(claimed);
-  // the file that can't be deleted is a board without an owner
   expect((await s.get(empty)).owner).toBeUndefined();
   expect(await s.list()).toHaveLength(2);
 });
 
-// Not in the Go tests: the store is the only thing between a caller and the file system.
 test("a board ID is no path", async () => {
   const { s, dir } = await open();
   fs.writeFileSync(path.join(dir, "outside.json"), JSON.stringify({ id: "../outside", pins: [] }));

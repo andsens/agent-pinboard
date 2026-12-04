@@ -14,7 +14,6 @@ test("a framed text cut at any length is torn", () => {
   for (let n = 0; n < framed.length; n++) {
     expect(unframe(framed.slice(0, n)).verdict, `cut at ${n}`).toBe("torn");
   }
-  // and so is one with something after it
   expect(unframe(framed + "x").verdict).toBe("torn");
 });
 

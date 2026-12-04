@@ -2,13 +2,6 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Storage } from './board/src/index'
 
-// Where the boards of Claude Code are kept, and what has to hold before the store opens there: the directory
-// belongs to the sessions of one configuration directory, and no core of an earlier version writes to it.
-
-/**
- * The state directory: `claude-code` in the state directory of pinboard, where the core of earlier versions kept
- * the boards of Claude Code, found from the same variables. `sysname` is the word of uname.
- */
 export async function stateHome($: EngineInterface, sysname: string): Promise<string> {
   if (sysname === 'Windows_NT') {
     const local = await $.env.get('LOCALAPPDATA')
@@ -22,18 +15,15 @@ export async function stateHome($: EngineInterface, sysname: string): Promise<st
   return `${base}/pinboard/claude-code`.replace(/\/+/g, '/')
 }
 
-/**
- * The configuration directory this Claude Code runs under: `CLAUDE_CONFIG_DIR`, or `.claude` in the home
- * directory, with links resolved, so that two spellings of one directory compare equal.
- */
+/** Links resolved, so that two spellings of one directory compare equal. */
 export async function configDir($: EngineInterface, sysname: string): Promise<string> {
   const windows = sysname === 'Windows_NT'
   const set = (await $.env.get('CLAUDE_CONFIG_DIR'))?.trim()
   const home = windows ? await $.env.get('USERPROFILE') : await $.env.get('HOME')
   if (!set && !home) throw new Error(`${windows ? 'USERPROFILE' : 'HOME'} is not set`)
   const dir = set || `${home}${windows ? '\\' : '/'}.claude`
-  // The directory of a session that runs is there, so it resolves. One spelling that did not would compare
-  // unequal to the resolved one another session wrote, and refuse the boards for no reason: fail here instead.
+  // The directory of a running session exists, so it resolves. A spelling that did not would compare unequal to the
+  // one another session wrote and refuse the boards for no reason.
   let real: string | undefined
   try {
     real = (await $.fs.stat(dir, { resolve: true })).realPath
@@ -44,20 +34,14 @@ export async function configDir($: EngineInterface, sysname: string): Promise<st
   return real
 }
 
-/**
- * Why the boards stay closed for as long as this session runs: nothing the plugin waits for changes it. The
- * session then gets no tools and no instructions, since every call would be refused.
- */
+/** A reason that lasts as long as the session: nothing the plugin waits for changes it. */
 export class Closed extends Error {}
 
-/** The file in the state directory that names the configuration directory its sessions run under. */
 export const CONFIG_FILE = 'config-dir'
 
 /**
- * Makes the state directory that of one configuration directory. Conditional writes hold between the sessions of
- * one configuration directory only; a session under another one would overwrite boards without either noticing.
- * The first session writes its directory into `config-dir`, only while that file is absent; every session
- * compares. Throws `Closed`, naming both, when the state directory belongs to another one.
+ * Conditional writes hold only between the sessions of one configuration directory: a session under another one
+ * would overwrite boards without either noticing.
  */
 export async function claimState(storage: Storage, state: string, sep: string, config: string): Promise<void> {
   const path = `${state}${sep}${CONFIG_FILE}`
@@ -74,14 +58,12 @@ export async function claimState(storage: Storage, state: string, sep: string, c
   )
 }
 
-/** How long a core has to answer: `$.http.fetch` itself waits 30 s on a program that accepts and stays silent. */
+/** `$.http.fetch` itself waits 30 s on a program that accepts and stays silent. */
 export const PROBE_MS = 2000
-/** How long a core that took the exit gets to stop answering, and how long it is left alone after that to finish writing. */
 const EXIT_MS = 4000
 const EXIT_POLL_MS = 100
 const EXIT_GRACE_MS = 3500
 
-/** What a program on an address said: its answer, that nothing listens there, or nothing within `PROBE_MS`. */
 type Asked = { status: number; text: string } | 'refused' | 'silent'
 
 async function ask($: EngineInterface, url: string, init?: Parameters<EngineInterface['http']['fetch']>[1]): Promise<Asked> {
@@ -109,10 +91,6 @@ const json = (text: string): unknown => {
   }
 }
 
-/**
- * What tells one `core.json` from the next: the version of the file, 0 while there is none. A core writes the
- * file anew at every start, so a stamp that changed since the boards opened means a core started beside them.
- */
 export async function coreStamp($: EngineInterface, state: string, sep: string): Promise<number> {
   try {
     const stat = (await $.fs.stat(`${state}${sep}core.json`)) as { version?: number }
@@ -123,15 +101,9 @@ export async function coreStamp($: EngineInterface, state: string, sep: string):
 }
 
 /**
- * The update path from 0.3.0, where the plugin started a core on the state directory. Such a core may still run
- * after the update, and a session that still runs the code of 0.3.0 starts one again when it finds none. It writes
- * the boards back from memory, with no condition, so the store must not be open beside it. The core that
- * `core.json` names is asked to exit when it answers with the ID of the file, waited for until nothing listens
- * there, and left alone a while longer. A file that names no core, a closed port and another program on the port
- * are no core. A program that gives no answer in time may be the core: it is asked again within the bound, and
- * while it stays silent the boards stay closed. Gives a line for the log when it stopped one and null when there
- * was none; throws while one may still run. `core.json`, `core.log` and `lock` stay. Remove this once no 0.3.0
- * install is left to update.
+ * For the update from 0.3.0: the core of that version writes the boards back from memory with no condition, so the
+ * store must not open beside it. A program that gives no answer in time may be the core. Gives a line for the log
+ * when it stopped one, null when there was none, and throws while one may still run.
  */
 export async function stopLeftoverCore($: EngineInterface, state: string, sep: string): Promise<string | null> {
   let file: unknown
@@ -144,8 +116,6 @@ export async function stopLeftoverCore($: EngineInterface, state: string, sep: s
   const id = field(file, 'id')
   if (typeof url !== 'string' || typeof id !== 'string' || id === '') return null
   const base = url.replace(/\/+$/, '')
-  // The core of the file as it is now: its health when it answers with the ID of the file, `gone` when nothing
-  // listens or another program answers, `silent` when the answer does not come in time.
   const probe = async (): Promise<{ version?: string } | 'gone' | 'silent'> => {
     const res = await ask($, `${base}/api/health`)
     if (res === 'silent') return 'silent'

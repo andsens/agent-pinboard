@@ -14,11 +14,9 @@
       forAll = f: lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
     in
     {
-      # No default package: the two plugins stand side by side, and each is built by name
+      # No default package: neither plugin is the main one
       packages = forAll (pkgs: {
-        # The Paseo plugin as a directory to register (the `path` of a `plugins` entry in the Paseo `config.json`): the files of
-        # paseo/package.json. It keeps the boards itself, and its imports are all from the host, so it needs no
-        # node_modules
+        # All its imports come from the host, so it needs no node_modules
         paseo-plugin = pkgs.runCommand "pinboard-paseo-plugin" { } ''
           cp -r ${
             lib.fileset.toSource {
@@ -35,8 +33,6 @@
             }
           } $out
         '';
-        # The Claude Code plugin as a directory to load (CLAUDE_CODE_PLUGIN_DIRS, --plugin-dir, or a marketplace
-        # folder): the files of claude-code/ that the engine reads
         claude-plugin = pkgs.runCommand "pinboard-claude-plugin" { } ''
           cp -r ${
             lib.fileset.toSource {

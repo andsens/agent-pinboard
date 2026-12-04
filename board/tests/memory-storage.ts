@@ -1,10 +1,6 @@
-// A Storage in memory that plays the worst neighbour a store can have. Every call waits in a pool, and a
-// scheduler lets one waiting call through at a time, picked by a seeded random number: so the calls of several
-// stores interleave in an order that a seed repeats. A conditional write may be refused although its version
-// holds, as if another writer had won, and a hook can make any call throw.
 import type { DirEntry, FileInfo, Storage } from "../src/storage";
 
-/** A random number generator that a seed repeats (mulberry32). */
+/** mulberry32 */
 export function seeded(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -30,13 +26,11 @@ export class MemoryStorage implements Storage {
   readonly files = new Map<string, File>();
   /** The share of conditional writes refused although their version holds. */
   lostRaces = 0;
-  /** Makes a call throw when it returns true. The call changes nothing then. */
   fail: ((call: Call, path: string) => boolean) | undefined;
-  /** The most one call reads or writes, as on a host whose engine limits a call. Copies are not limited. */
+  /** As on a host whose engine limits a call. Copies are not limited. */
   maxCall = 4194304;
   /** Keeps a call waiting for as long as the promise it gives is open. */
   hold: ((call: Call, path: string) => Promise<void> | undefined) | undefined;
-  /** The calls made, for tests that count them. */
   calls = 0;
 
   private readonly random: () => number;
@@ -48,7 +42,7 @@ export class MemoryStorage implements Storage {
     this.random = seeded(seed);
   }
 
-  /** Waits for a turn. A store sleeps through this too, so a pause is one more point where others run. */
+  /** A store sleeps through this too, so a pause is one more point where others run. */
   turn = (): Promise<void> =>
     new Promise<void>((go) => {
       this.waiting.push(go);
@@ -84,7 +78,7 @@ export class MemoryStorage implements Storage {
     return version;
   }
 
-  /** Puts a file there without a turn, for the set-up of a test. */
+  /** Without a turn, for the set-up of a test. */
   seed(path: string, data: string | Uint8Array): void {
     this.put(path, data);
   }

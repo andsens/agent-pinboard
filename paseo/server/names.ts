@@ -1,17 +1,14 @@
 import type { BoardSummary } from "../shared/contracts";
 import { Backoff } from "./paseo-cli";
 
-/** The fields of an agent snapshot the name mirror reads. */
 export interface TitledAgent {
   readonly id: string;
   readonly title?: string | null;
   readonly archivedAt?: string | null;
 }
 
-/** The longest board name the store takes. */
 export const BOARD_NAME_MAX = 60;
 
-/** A session title as a board name: one line, at most BOARD_NAME_MAX characters, cut with an ellipsis. */
 export function boardName(title: string | null | undefined): string {
   const line = (title ?? "").replace(/\s+/g, " ").trim();
   const chars = [...line];
@@ -19,18 +16,11 @@ export function boardName(title: string | null | undefined): string {
 }
 
 export interface NameMirrorOptions {
-  /** Names a board. */
   writeName(board: string, name: string): Promise<void>;
   log?(message: string): void;
-  /** When name writes go again after a failed one; default 5 s doubling up to 5 min. */
   backoff?: Backoff;
 }
 
-/**
- * Names each board after the session that owns it (contract section 7): the title of the owner, again whenever the
- * title or the owner changes. A board without an owner, or whose owner has no title yet, keeps its name. After a
- * failed write, name writes wait out an exponential backoff, with one log line per step.
- */
 export class NameMirror {
   private boards: BoardSummary[] | null = null;
   private readonly titles = new Map<string, string>();
@@ -45,13 +35,11 @@ export class NameMirror {
     this.backoff = options.backoff ?? new Backoff();
   }
 
-  /** Drops the pending retry of failed name writes. */
   stop(): void {
     if (this.retry) clearTimeout(this.retry);
     this.retry = null;
   }
 
-  /** The whole agent list (on start and after a reconnect). */
   replaceAgents(agents: Iterable<TitledAgent>): void {
     this.titles.clear();
     for (const agent of agents) this.observe(agent);
@@ -79,7 +67,6 @@ export class NameMirror {
     else this.titles.delete(agent.id);
   }
 
-  /** Writes the names again once the backoff after a failed write has passed. */
   private retryLater(delay: number): void {
     if (this.retry) return;
     this.retry = setTimeout(() => {
@@ -101,7 +88,7 @@ export class NameMirror {
         () => this.backoff.succeed(),
         (error: unknown) => {
           if (this.written.get(b.id) === want) this.written.delete(b.id);
-          // writes that fail together (one round of reconcile) count as one failure and log one line
+          // The writes of one round that fail together count as one failure.
           if (this.backoff.wait() > 0) return;
           const delay = this.backoff.fail();
           const message = error instanceof Error ? error.message : String(error);

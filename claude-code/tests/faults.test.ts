@@ -3,9 +3,6 @@ import { expect, test } from 'claude-code/testing'
 import { frame } from '../hooks/board/src/index'
 import { NOW, STATE, call, engine, seconds, start, world } from './world'
 
-// The engine misbehaving as the real one can: a write in place seen midway, a write that fails partway, a file
-// left torn for good, another session that gets there first, and a core of 0.3.0 that comes back.
-
 const iso = (ms: number) => `${new Date(ms).toISOString().slice(0, 19)}Z`
 const ID = 'b-abc123'
 const FILE = `${STATE}/boards/${ID}.json`

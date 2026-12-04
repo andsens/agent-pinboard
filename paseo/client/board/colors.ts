@@ -3,7 +3,6 @@ import type { Kind } from "../../shared/board/types";
 
 type Theme = PluginHostProps["theme"];
 
-/** A colour with alpha: `#rgb` and `#rrggbb` get it as `rgba()`; anything else comes back as it was. */
 export function withAlpha(color: string, alpha: number): string {
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim())?.[1];
   if (!hex) return color;
@@ -12,7 +11,6 @@ export function withAlpha(color: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-/** The colours of the board, from the Paseo theme. */
 export function palette(theme: Theme) {
   const c = theme.colors;
   return {
@@ -34,7 +32,6 @@ export function palette(theme: Theme) {
 }
 export type Palette = ReturnType<typeof palette>;
 
-/** The left edge of a pin tells its kind (contract section 6). */
 export function kindColor(kind: Kind, p: Palette): string {
   switch (kind) {
     case "decision":
@@ -48,7 +45,7 @@ export function kindColor(kind: Kind, p: Palette): string {
     case "task":
       return "#ea580c";
     case "status":
-    // a kind of a newer version
+    // and a kind this version doesn't know
     default:
       return p.muted;
   }

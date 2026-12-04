@@ -1,5 +1,3 @@
-// The guidance tests of the Go core (internal/server/server_test.go, in the git history up to v0.3.0). Each test
-// carries the name of the Go test it ports.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,7 +19,7 @@ import { open } from "./helpers";
 const chars = (s: string): number => Array.from(s).length;
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-// The instructions name no address: agents point at a pin by its ID, and the host shows the board
+// Agents point at a pin by its ID, and the host shows the board.
 test("TestInstructionsNameNoAddress", () => {
   for (const gone of ["http://", "?board=", "pin_html", "browser"]) expect(instructions()).not.toContain(gone);
   for (const want of ["by its ID", "Links and attachments point at your output, artifacts and files"]) {
@@ -41,7 +39,7 @@ test("TestGuidanceLengths", () => {
   expect(instructions()).not.toContain("Each pin_* tool");
   for (const kind of KINDS) expect(description(`pin_${kind}`), kind).toContain("\nExample");
   expect(instructions()).toContain("go pinboard");
-  // The opening states the rule, so an agent with no other context puts its asks on the board.
+  // The rule comes first, for an agent with no other context.
   const opening = instructions().slice(0, 800);
   for (const want of [
     "Every ask of the user goes on this pinboard, never only in chat",
@@ -61,8 +59,7 @@ test("TestGuidanceLengths", () => {
   for (const banned of ["older note", "memory", "code block"]) expect(instructions()).not.toContain(banned);
 });
 
-// The example of each tool is a call the tool takes, with links in the form the schema asks for, and no guidance
-// text carries a home path or the tracker and setup of one user.
+// No guidance text carries a home path or the tracker and setup of one user.
 test("TestExamplesFitTheSchema", async () => {
   const { s } = await open();
   const commit = /^[\w.-]+\/[\w.-]+@[0-9a-f]{7,40}$/;
@@ -75,7 +72,6 @@ test("TestExamplesFitTheSchema", async () => {
     for (const l of args.links ?? []) {
       if (l.kind === "commit") expect(l.target, name).toMatch(commit);
     }
-    // the tool takes its own example
     expect(await callTool(s, name, "examples", args), name).toMatchObject({ isError: false });
   }
   // a large answer in the answers message is a line followed by its Option lines and the revision note
@@ -83,15 +79,12 @@ test("TestExamplesFitTheSchema", async () => {
   expect(description("board_take")).toContain("A dismiss is");
 });
 
-// The Claude Code plugin carries the instructions as a skill too, for sessions where a guard plugin keeps them out
-// of the system prompt; a change to the instructions goes into the skill too.
+// A change to the instructions goes into the skill too.
 test("TestSkillCarriesInstructions", () => {
   const skill = path.join(here, "..", "..", "claude-code", "skills", "pinboard", "SKILL.md");
   expect(fs.readFileSync(skill, "utf8")).toContain(instructions("mcp__pinboard__"));
 });
 
-// Not in the Go tests: the texts and schemas are those the Go core served, but for the rewordings of
-// go-fixtures.ts, and the prefix reaches every tool name.
 test("the tools and instructions are those of the Go core, reworded where they named it", () => {
   expect(instructions()).toBe(goFixture("instructions.txt"));
   expect(toolDefinitions()).toEqual(JSON.parse(goFixture("tools.json")));
@@ -103,7 +96,6 @@ test("every rewording replaces a text the Go core gave", () => {
     expect(raw, then).toContain(then);
     expect(raw, now).not.toContain(now);
   }
-  // no text for agents names the core any more
   const texts = [instructions(), JSON.stringify(toolDefinitions())];
   for (const text of texts) expect(text).not.toMatch(/\bthe core\b|\bthis server\b/);
 });
@@ -119,6 +111,5 @@ test("a prefix names every tool the texts mention", () => {
   }
   expect(instructions(prefix)).toContain("goes in a mcp__pinboard__pin_task with the command");
   expect(instructions(prefix).split(prefix).join("")).toBe(instructions());
-  // the definitions keep the bare names, for the host to register its own way
   expect(toolDefinitions(prefix).map((t) => t.name)).toEqual([...TOOL_NAMES]);
 });

@@ -1,5 +1,3 @@
-// The input schemas of the library, as Zod schemas for defineAgentTool: z.fromJSONSchema, checked against every
-// tool definition by turning the Zod schema back into JSON Schema.
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { toolDefinitions } from "../server/board/src/index";

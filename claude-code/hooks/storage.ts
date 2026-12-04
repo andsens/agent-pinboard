@@ -3,28 +3,20 @@ import type { EngineInterface } from 'claude-code'
 import { frame, unframe } from './board/src/index'
 import type { DirEntry, FileInfo, Storage } from './board/src/index'
 
-// The storage of the board library over the file calls of the engine. Every session runs a copy of this module on
-// one state directory, and the engine gives what holds between them: a write on the condition that the file still
-// has a version (`ifVersion`), in one step against every session of one configuration directory. That write is in
-// place, so a reader may see a file empty, cut short or mixed. Board files and markers are therefore kept in the
-// frame of the library, and a read is repeated until it proves whole.
+// A conditional write of the engine is in place, so a reader may see a file empty, cut short or mixed: hence the
+// frame and the read that repeats until it proves whole.
 
 /** The most one read or write of the engine carries. */
 export const CALL_MAX = 4 * 1024 * 1024
 
-/** How often a write that failed is made again at the version the file was left with. */
 const WRITE_REPAIRS = 3
 
-/** The pauses before the second and later tries of a read that came back torn or changed under it, in milliseconds. */
 const READ_PAUSES = [5, 10, 20, 40, 80, 160]
 
-/**
- * The age from which a file that does not prove whole counts as left by a write that was cut off. No write takes
- * this long, so no writer is still at it.
- */
+/** No write takes this long, so a file this old that does not prove whole has no writer still at it. */
 export const TORN_STALE_MS = 60000
 
-/** The file calls the engine has from the release with conditional writes on, as far as the storage uses them. */
+/** The file calls of an engine with conditional writes, as far as the storage uses them. */
 type Versioned = {
   fs: {
     stat(path: string): Promise<{ kind: 'file' | 'dir' | 'other'; size: number; mtimeMs: number; version?: number }>
@@ -35,25 +27,21 @@ type Versioned = {
   }
 }
 
-/** Whether a call failed because nothing is at the path. The engine gives the errno at the end of the message alone. */
+/** The engine gives the errno only at the end of the message. */
 export const missing = (err: unknown) => / failed: (ENOENT|ENOTDIR)$/.test(err instanceof Error ? err.message : String(err))
 
 const utf8 = new TextEncoder()
 
 /**
- * Whether the engine has conditional writes: a stat that answers a version. An engine from before ignores the
- * condition of a write and reports success, so two sessions would overwrite each other without a word. The
- * manifest of the plugin is the file asked about, since it is always there.
+ * An engine without conditional writes ignores the condition of a write and reports success, so two sessions
+ * would overwrite each other without a word. The manifest of the plugin is always there to stat.
  */
 export async function versioned($: EngineInterface): Promise<boolean> {
   const stat = await ($ as unknown as Versioned).fs.stat(`${$.plugin.root}/.claude-plugin/plugin.json`)
   return typeof stat.version === 'number' && stat.version > 0
 }
 
-/**
- * The storage on a state directory. Answer files are written as they are, since an agent reads them; everything
- * else the store writes as text is framed. `sep` is the path separator of the system.
- */
+/** Answer files stay unframed, since an agent reads them. */
 export function fsStorage(
   $: EngineInterface,
   state: string,
@@ -65,11 +53,9 @@ export function fsStorage(
   const keep = `${state}${sep}config-dir`
   const torn = `${state}${sep}torn`
 
-  // Moves a file that stays torn out of the way when it is old, into `torn` in the state directory, which the store
-  // never lists, and tells where it went. True when the file is gone from its place, by this session or by another
-  // that got there first: it then reads as missing. False while it is young, or dated in the future, since a writer
-  // may still be at it, and for `config-dir`, whose loss would drop the guard it is. Nothing deletes what was set
-  // aside.
+  // True when the file is gone from its place, by this session or another: it then reads as missing. False while it
+  // is young or dated in the future, since a writer may still be at it, and for `config-dir`, whose loss would drop
+  // the guard it is.
   const setAside = async (path: string): Promise<boolean> => {
     if (path === keep || path.startsWith(`${torn}${sep}`)) return false
     let mtimeMs: number
@@ -149,7 +135,7 @@ export function fsStorage(
           return { ok: res.isSet, version: res.version }
         } catch (err) {
           // A write that failed partway may have left the file cut short under a new version. Nobody can read
-          // such a file, so nobody wrote on it: it is still this write's to finish, at the version it has now.
+          // such a file, so nobody wrote on it: it is still for this write to finish, at the version it has now.
           // A file that is whole was not touched, or another session wrote it since. One that holds what this
           // write was writing is this write, landed before the failure: writing it again would make the store run
           // its change a second time. A file that was there and is gone was removed by another session, and

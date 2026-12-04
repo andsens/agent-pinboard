@@ -3,7 +3,6 @@ import type { StatusAgent } from "./deliver";
 import type { LabelledAgent } from "./labels";
 import type { TitledAgent } from "./names";
 
-/** An agent as the mirror and delivery read it. */
 export type WatchedAgent = LabelledAgent & StatusAgent & TitledAgent;
 
 /** The maximum page size of the daemon for agent lists. */
@@ -31,8 +30,8 @@ async function restOfList(paseo: PaseoApi, first: ListResult): Promise<WatchedAg
 }
 
 /**
- * Follows the agents of the daemon (archived ones left out, as the list does by default): the whole list on start and
- * after each reconnect, single upserts and removals in between. Returns the stop function.
+ * The daemon sends a snapshot again after each reconnect, which replaces the whole list. Archived agents are left
+ * out, as the list does by default.
  */
 export function watchAgents(paseo: PaseoApi, events: AgentEvents): () => Promise<void> {
   let stopped = false;

@@ -1,5 +1,4 @@
-# Runs the checks of docs/development.md on every push to main and on every pull request into main. Tags belong to
-# release.yml, and stable only ever receives release commits.
+# stable takes only the release commits of release.yml, which checks for a green run here first.
 name: CI
 
 on:
@@ -16,7 +15,6 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        # nodejs of the flake, as in `nix develop`
         shell: nix develop -c bash -eo pipefail {0}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,7 +31,6 @@ jobs:
         run: |
           npm ci
           npm run typecheck
-          # tests/go-compat.test.ts compares with what the last Go core answered, frozen in tests/fixtures/go
           npm test
 
       - name: Copies of the board library
@@ -44,7 +41,6 @@ jobs:
         run: |
           npm ci
           npm run typecheck
-          # tests/board-sync.test.ts guards the copy in shared/board
           npm test
           npm run build
 
@@ -56,8 +52,8 @@ jobs:
           claude plugin test claude-code
 
 
-  # The Paseo plugin runs on Windows and macOS too, with the Node storage of the board library, and file systems
-  # differ there (separators, renames over open files, file modes)
+  # The Paseo plugin runs on Windows and macOS too, where file systems differ (separators, renames over open files,
+  # file modes)
   node:
     strategy:
       fail-fast: false
@@ -72,7 +68,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # the major version of nodejs in the dev shell of the flake
+      # the major version of nodejs in the flake's dev shell
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24

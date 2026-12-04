@@ -1,16 +1,11 @@
 import { homedir } from "node:os";
 import { join, posix, win32 } from "node:path";
 
-/** A path with a leading `~` or `~/` as the home directory; no shell expands it for a setting. */
+/** No shell expands `~` in a setting. */
 export function expandHome(path: string): string {
   return path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
 }
 
-/**
- * The state directory of the boards when the State setting is empty: `paseo` in the state directory of pinboard,
- * where the core of earlier versions kept them, found by the rules that core went by. Throws without
- * the variable the system goes by.
- */
 export function stateHome(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string {
   if (platform === "win32") {
     if (!env.LOCALAPPDATA) throw new Error("Pinboard: no state directory: LOCALAPPDATA is not set");
@@ -22,5 +17,4 @@ export function stateHome(platform: NodeJS.Platform = process.platform, env: Nod
   return posix.join(env.HOME, platform === "darwin" ? "Library/Application Support" : ".local/state", "pinboard", "paseo");
 }
 
-/** The state directory of a State setting. */
 export const stateOf = (setting: string) => expandHome(setting.trim()) || stateHome();

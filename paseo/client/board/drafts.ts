@@ -1,11 +1,10 @@
 import type { Board, Draft, Pin } from "../../shared/board/types";
 
-/** A pin the board reports seen: changed, or new (contract section 4). */
 export const toReport = (pin: Pin): boolean => !!(pin.changed || pin.unseen);
 
 /**
- * Local drafts that the store has caught up with go, so the store is the source again; a queued pin shows its answer,
- * apart from one whose tick is taking the answer back right now. Returns the drafts to keep.
+ * A local draft gives way to the store once the store has caught up with it, and to the answer of a queued pin unless
+ * a tick on that pin is taking the answer back.
  */
 export function reconcileDrafts(
   local: ReadonlyMap<string, Draft>,
@@ -24,7 +23,6 @@ export function reconcileDrafts(
   return out;
 }
 
-/** A change to a draft: editing makes it current (the revision of the pin as shown); empty fields go. */
 export function editedDraft(pin: Pin, current: Draft | undefined, change: Partial<Draft>): Draft {
   const d: Draft = { ...(current ?? {}), ...change, revision: pin.revision };
   for (const k of Object.keys(d) as (keyof Draft)[]) if (d[k] === undefined || d[k] === "") delete d[k];

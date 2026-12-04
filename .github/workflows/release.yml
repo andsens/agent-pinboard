@@ -1,10 +1,3 @@
-# Releases a tag v<version> pushed on a commit of main: git tag v<version> && git push origin v<version>
-# It makes a GitHub release of the tag with generated notes, and points the default branch stable at a commit on top
-# of the tag that writes the version into the Paseo plugin (paseo/server/version.ts) and the Claude Code plugin
-# (claude-code/.claude-plugin/plugin.json). That commit merges the previous stable, so stable fast-forwards from
-# release to release, and main stays untouched. Both plugins install and update from stable: the marketplace entry
-# names the branch, and the version in plugin.json makes each release an update for Claude Code. Nothing is built or
-# uploaded, since each plugin is its folder as it is.
 name: Release
 
 on:
@@ -13,7 +6,7 @@ on:
 
 permissions:
   contents: write
-  # The CI runs of the tagged commit
+  # to read the CI runs of the tagged commit
   actions: read
 
 concurrency:
@@ -41,7 +34,6 @@ jobs:
             echo "::error::$TAG is on a commit that main lacks"
             exit 1
           fi
-          # stable fast-forwards to every release, so an older version would move it back to older code
           latest=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vxF "$TAG" | sort -V | tail -n 1 || true)
           if [[ -n $latest && $(printf '%s\n%s\n' "$latest" "$TAG" | sort -V | tail -n 1) != "$TAG" ]]; then
             echo "::error::$TAG is no higher than $latest, the latest release tag: tag a version above it"
@@ -51,7 +43,6 @@ jobs:
       - name: Require a green CI run of the tagged commit
         run: |
           sha=$(git rev-parse HEAD)
-          # The runs of ci.yml that a push of this commit to main started, one line each: status, conclusion, URL
           runs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f head_sha="$sha" -f event=push \
             --jq '.workflow_runs[] | [.status, .conclusion // "none", .html_url] | @tsv')
           if [[ -z $runs ]]; then
@@ -71,20 +62,16 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # On top of the tag, for stable: the version of the Paseo plugin and of the Claude Code plugin
           sed -i "s/^export const VERSION: string | null = .*;\$/export const VERSION: string | null = \"$TAG\";/" paseo/server/version.ts
           grep -qF "= \"$TAG\";" paseo/server/version.ts
           jq --arg version "${TAG#v}" '.version = $version' claude-code/.claude-plugin/plugin.json > plugin.json
           mv plugin.json claude-code/.claude-plugin/plugin.json
           git add paseo/server/version.ts claude-code/.claude-plugin/plugin.json
-          # A merge of the tag and the previous stable with the tree of the tag plus these two files, so stable
-          # fast-forwards from release to release while main stays untouched
           parents=(-p HEAD)
           if git rev-parse -q --verify origin/stable >/dev/null; then parents+=(-p origin/stable); fi
           stable=$(git commit-tree "$(git write-tree)" "${parents[@]}" -m "chore: Release $TAG")
           echo "STABLE=$stable" >> "$GITHUB_ENV"
 
-      # A rerun after a failed push to stable finds the release made already, and goes on to the push
       - name: GitHub release
         run: gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes --title "$TAG"
 

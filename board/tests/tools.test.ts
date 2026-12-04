@@ -1,6 +1,3 @@
-// The tests of internal/server/server_test.go of the Go core (in the git history up to v0.3.0) that test what the
-// tools do to a board. Each test carries the name of the Go test it ports; the tests of HTTP, the MCP transport
-// and the process went with the core.
 import * as fs from "node:fs";
 import { expect, test } from "vitest";
 import type { JsonSchema, Store } from "../src/index";
@@ -9,7 +6,6 @@ import { open } from "./helpers";
 
 type Result = Record<string, unknown>;
 
-/** Calls a tool as a host does and gives the result with the error flag. */
 async function tool(s: Store, agent: string, name: string, args?: unknown): Promise<[Result, boolean]> {
   const { result, isError } = await callTool(s, name, agent, args);
   // the answer goes out as a JSON text block too
@@ -24,7 +20,7 @@ async function status(call: Promise<unknown>): Promise<number> {
   );
 }
 
-// An agent ID over the cap is refused, where a cut one would share the board of every ID with the same start
+// A cut agent ID would share the board of every ID with the same start.
 test("TestAgentIDCap", async () => {
   const { s } = await open();
   const long = "é".repeat(CAPS.agent);
@@ -45,11 +41,9 @@ test("TestAgentIDIsOneLine", async () => {
     expect(isErr, name).toBe(true);
     expect(out.error, name).toContain("one line");
   }
-  // the refused calls left no boards
   expect(goJSON({ boards: await s.list() })).toBe(`{"boards":[]}`);
 });
 
-// pin_update says how to take a limit on the choices off, and takes null for it
 test("TestUpdateSchemaTakesMaxChoicesOff", async () => {
   const { s } = await open();
   const update = toolDefinitions().find((t) => t.name === "pin_update");
@@ -84,7 +78,6 @@ test("TestSchemasCarryCaps", () => {
   expect(props("pin_decision").detail?.description).toContain("not JSON-escaped");
 });
 
-// The tool parts of TestProtocol: an unknown tool is no tool result, and a call without an agent is a tool error
 test("TestProtocol", async () => {
   const { s } = await open();
   await expect(callTool(s, "nope", "a", {})).rejects.toThrowError("unknown tool");
@@ -92,7 +85,6 @@ test("TestProtocol", async () => {
   expect((await tool(s, "  ", "pin_status", { summary: "s" }))[1]).toBe(true);
 });
 
-// TestEvents without the stream: a change reports the board, and a new board reports the list too
 test("TestEvents", async () => {
   const events: [string, boolean][] = [];
   const { s } = await open(undefined, { onChange: (board, list) => events.push([board, list]) });
@@ -116,16 +108,13 @@ test("TestMCPEndToEnd", async () => {
   const board = out.board as string;
   let pin = out.pin as string;
 
-  // a cap breach is a tool error naming field and cap
   [out, isErr] = await tool(s, "ag", "pin_status", { summary: "x".repeat(161) });
   expect(isErr).toBe(true);
   expect(out.error).toContain("summary: at most 160");
-  // a field the kind doesn't take is a tool error
   [out, isErr] = await tool(s, "ag", "pin_critical", { summary: "x", options: [] });
   expect(isErr).toBe(true);
 
   await s.putAnswer(board, pin, { action: "answer", choice: "files", text: "Keep it simple" });
-  // an action the kind doesn't take
   expect(await status(s.putAnswer(board, pin, { action: "approve" }))).toBe(400);
 
   [out] = await tool(s, "ag", "board_read");
@@ -136,7 +125,6 @@ test("TestMCPEndToEnd", async () => {
   expect(answers[0]?.label).toBe("Files");
   expect((await s.get(board)).id).toBe(board);
 
-  // a flush by the host
   [out] = await tool(s, "ag", "pin_task", { summary: "Rebuild", command: "make", paste: true });
   pin = out.pin as string;
   await s.putAnswer(board, pin, { action: "done", output: "ok" });
@@ -147,7 +135,6 @@ test("TestMCPEndToEnd", async () => {
   expect(await s.unflush(board, JSON.parse(goJSON(flush.answers)) as typeof flush.answers)).toBe(1);
   await s.flush(board);
 
-  // a large answer: saved to a file by the flush, put back in full by unflush, saved by board_take unless inline
   [out] = await tool(s, "ag", "pin_task", { summary: "Run the tests", command: "go test", paste: true });
   pin = out.pin as string;
   await s.putAnswer(board, pin, { action: "done", output: "x".repeat(2001) });
@@ -157,14 +144,12 @@ test("TestMCPEndToEnd", async () => {
   expect(file).not.toBe("");
   expect(flush.text).toContain(`2.0 kB of output in ${file}`);
   expect(await s.unflush(board, flush.answers)).toBe(1);
-  // the file goes with the unflush
   expect(fs.existsSync(file)).toBe(false);
   [out] = await tool(s, "ag", "board_take", { inline: true });
   answers = out.answers as Result[];
   expect(answers[0]?.output).toHaveLength(2001);
   expect(answers[0]?.file).toBeUndefined();
 
-  // a dismissed status pin leaves at once; pin_update pins it again and says so
   [out] = await tool(s, "ag", "pin_status", { summary: "1/3 done" });
   pin = out.pin as string;
   await s.dismiss(board, pin);
@@ -175,7 +160,6 @@ test("TestMCPEndToEnd", async () => {
   expect(out.repinned).toBeDefined();
   await tool(s, "ag", "pin_remove", { pins: [pin], reason: "test" });
 
-  // claim and transfer
   [out, isErr] = await tool(s, "other", "board_claim", { board });
   expect(isErr).toBe(false);
   expect(out.from).toBe("ag");
@@ -186,7 +170,6 @@ test("TestMCPEndToEnd", async () => {
   expect(goJSON(await s.setName(board, "The session"))).toContain(`"name":"The session"`);
 });
 
-// Not in the Go tests: the user side has a function for a rephrase too, and the tools are plain functions.
 test("the user asks for a rephrase and the tools are callable by name", async () => {
   const { s } = await open();
   const pinned = (await tools.pin_decision(s, "ag", { summary: "Unclear?" })) as { board: string; pin: string };
@@ -197,7 +180,7 @@ test("the user asks for a rephrase and the tools are callable by name", async ()
   await expect(tools.pin_update(s, "ag", { pin: pinned.pin })).rejects.toBeInstanceOf(BoardError);
 });
 
-/** What a JSON Schema of the tools asks of a value, as far as the tools use JSON Schema. Gives the first breach. */
+/** Only the parts of JSON Schema the tools use. */
 function breach(schema: JsonSchema, v: unknown, at = "input"): string | null {
   const types = ([] as unknown[]).concat(schema.type ?? []);
   const typeOf = v === null ? "null" : Array.isArray(v) ? "array" : Number.isInteger(v) ? "integer" : typeof v;
@@ -233,8 +216,6 @@ function breach(schema: JsonSchema, v: unknown, at = "input"): string | null {
   return null;
 }
 
-// Not in the Go tests, where the client checked the schema first: here the library is the only check, so every
-// input that breaks a schema is refused by the tool too.
 test("what a schema refuses the tool refuses", async () => {
   const { s } = await open();
   const schema = (name: string): JsonSchema => toolDefinitions().find((t) => t.name === name)?.inputSchema ?? {};
@@ -316,6 +297,5 @@ test("what a schema refuses the tool refuses", async () => {
     expect(breach(schema(name), input), `the schema takes ${label}`).not.toBeNull();
     expect((await tool(s, "a", name, input))[1], `the tool takes ${label}`).toBe(true);
   }
-  // and what the refused calls left is one board with one pin
   expect(await s.list()).toMatchObject([{ pins: 1 }]);
 });

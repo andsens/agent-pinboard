@@ -1,7 +1,3 @@
-// Copies the platform-free board code (shared/board at the repo root: types.ts, logic.ts, pin-ui.ts) into
-// shared/board/ of the plugin, where the plugin can import it: Paseo compiles only files inside the plugin, and the
-// packaged plugin ships only this folder. ../shared/board is the source; edit there and run `npm run sync`.
-// tests/board-sync.test.ts fails while a copy is behind.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

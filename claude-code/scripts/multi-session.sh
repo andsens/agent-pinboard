@@ -1,17 +1,4 @@
 #!/usr/bin/env bash
-# Runs several real Claude Code sessions at once against one temporary state directory, with no model call, and
-# checks what they left: the run the tests of the plugin can't make, since each session is a process of its own.
-#
-#   CLAUDE=/path/to/claude scripts/multi-session.sh      (Claude Code 2.1.334 or newer; `claude` when unset)
-#
-# Each session loads a copy of the plugin and scripts/driver, whose /drive command calls the tools. The copy is
-# renamed to `pinboardtest`: a plugin installed through managed settings shuts out a --plugin-dir copy of its own
-# name. It reads another variable than PASEO_AGENT_ID for standing down, and PASEO_AGENT_ID is set, so that an
-# installed pinboard plugin stays out of the run and contacts nothing. Nothing outside the temporary directory is
-# written, and no port is contacted.
-#
-# Three rounds: sessions pinning on their own boards while one claims; sessions pinning at full speed while others
-# try to claim their boards; a start beside a board file and a marker that a cut-off write left torn long ago.
 set -euo pipefail
 
 claude=${CLAUDE:-claude}
@@ -19,6 +6,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
+# The copy is renamed: a plugin installed through managed settings shuts out a development copy of its own name.
+# The copy stands down on another variable than PASEO_AGENT_ID, which every session gets, so that an installed
+# pinboard plugin stays out of the run.
 copy=$tmp/plugin
 mkdir -p "$copy"
 cp -r "$here/../.claude-plugin" "$here/../hooks" "$here/../types" "$copy/"
@@ -26,7 +16,6 @@ sed -i "s/const PLUGIN = 'pinboard'/const PLUGIN = 'pinboardtest'/; s/plugin: 'p
 sed -i 's/"name": "pinboard"/"name": "pinboardtest"/' "$copy/.claude-plugin/plugin.json"
 sed -i 's/^    pinboard: {/    pinboardtest: {/' "$copy/types/index.d.ts"
 
-# Starts one session in the background: session NAME ROLE [VAR=value...]
 session() {
   local name=$1 role=$2
   shift 2
@@ -38,7 +27,6 @@ session() {
   ) &
 }
 
-# Begins a round: round NAME
 round() {
   round=$1
   mkdir -p "$tmp/$round/state/pinboard/claude-code"

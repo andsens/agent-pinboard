@@ -7,96 +7,71 @@ import type { AnswerOut, ReplyInput, Storage } from './board/src/index'
 import { Closed, claimState, configDir, coreStamp, stateHome, stopLeftoverCore } from './state'
 import { fsStorage, versioned } from './storage'
 
-// Delivery waits this long after the last answer change (docs/contracts.md section 7).
 const QUIET_MS = 3000
-// How long to wait after a failed send, and after the boards could not be opened.
 const RETRY_MS = 30000
-// A session without a board looks for one this often: another session may hand it one (a transfer), and finding
-// the board of an agent can mean reading every board.
+// Finding the board of an agent can mean reading every board, so a session without one looks only this often.
 const LOOKUP_MS = 5000
-// A pin that left the board stays drawn until the pane has had no press, typing, focus change or scroll for this long
-// (docs/contracts.md section 6).
 const LINGER_MS = 2000
 const PLUGIN = 'pinboard'
-// The tools as the session sees them: registered under this plugin, as mcp__pinboard__<tool>.
 const PREFIX = `mcp__${PLUGIN}__`
-// The board is named after the session title (docs/contracts.md section 7), read this often; failed name writes
-// wait from NAME_BACKOFF_MIN_MS, doubling up to NAME_BACKOFF_MAX_MS, as the Paseo plugin does.
 const TITLE_MS = 10000
 const NAME_BACKOFF_MIN_MS = 5000
 const NAME_BACKOFF_MAX_MS = 300000
 const BOARD_NAME_MAX = 60
-// What the session is told when its Claude Code has no conditional writes.
 const TOO_OLD =
   'this Claude Code is too old to keep the boards: Pinboard needs file writes on a condition, which came with 2.1.334. Update Claude Code'
 
-// The tools of the board library, each with the names of the properties of its input schema: tool.call mixes
-// engine fields (tool_use_id, the agent loop) into the input.
 const TOOLS = toolDefinitions(PREFIX)
-// The instructions for a session, handed to the model as a note (brief) and kept as the skill pinboard:pinboard.
 const RULES = `# Pinboard\n\n${instructions(PREFIX)}`
+// tool.call mixes engine fields into the input: only the properties of the schema go to the library.
 const PROPS = new Map(TOOLS.map(t => [t.name as string, new Set(Object.keys((t.inputSchema as { properties?: object }).properties ?? {}))]))
 
 const board = atom({ plugin: 'pinboard', key: 'board' } as const, null as BoardView)
-// The board the pane draws, and what it has unfolded. Change a tag when the shape of its value changes: it declines
-// what an earlier version stored, which outlives a reload.
+// Change the shape tag when the stored value changes shape: the atom then drops what an earlier version stored,
+// which outlives a reload.
 const boardData = atom({ plugin: 'pinboard', key: 'boardData' } as const, null as BoardData, { shape: 'board-1' })
 const folds = atom({ plugin: 'pinboard', key: 'folds' } as const, {} as Folds, { shape: 'folds-1' })
 const paneError = atom({ plugin: 'pinboard', key: 'error' } as const, '')
-// The sessions handed the rules already: a reload runs session.start again and must not hand them twice.
+// A reload runs session.start again: the rules go once per session.
 const noted = atom({ plugin: 'pinboard', key: 'noted' } as const, [] as string[])
 
-// The pane that draws the board natively, beside the chat.
 const PANE = 'board'
 const PANE_TITLE = 'Pinboard'
 
 type McpContent = { type: string; text?: string }
-/** The answers of a flush, as the store takes them back. */
 type Flushed = Pick<AnswerOut, 'pin' | 'revision' | 'file'>[]
 
-// Module state: starts over on a reload, which is fine, since everything is read again from the state directory.
+// Starts over on a reload: everything is read again from the state directory.
 const live = {
-  // A session that Paseo runs: its board comes from the Paseo plugin, and this one does nothing.
   off: false,
-  // The store on the state directory of this plugin, once it could be opened; the open that runs; when the next
-  // one may be tried after one failed.
   store: undefined as Store | undefined,
   opening: undefined as Promise<Store | undefined> | undefined,
   openAt: 0,
-  // Where the boards are, once the session was found fit to use them (ground); why it never will be, when so;
-  // and what `core.json` looked like when the store opened (coreStarted).
   ground: undefined as { state: string; sep: string; storage: Storage } | undefined,
   closed: '',
   coreStamp: 0,
-  // A board whose delivery went through and is not confirmed yet: the confirmation failed and is made again.
+  // The board of a delivery whose confirmation failed and is tried again.
   confirm: '',
-  // Why the last open failed, as the toast said it; empty once the store is open (tell).
   failure: '',
-  // The session whose board the state below belongs to; it changes without a session.start (/clear, a resume).
+  // Changes without a session.start (/clear, a resume).
   sessionId: '',
-  // The board of this session, empty while it has none or it is not known; whether to look for it at the next
-  // poll, and when to look again otherwise.
   boardId: '',
   lookup: true,
   lookupAt: 0,
-  // The main loop runs a turn: answers wait.
   busy: false,
   sending: false,
   polling: false,
   retryAt: 0,
-  // The answers of a flush whose send failed and that the store didn't take back yet. Nothing is flushed while they
-  // wait: a flush that takes something replaces what the board keeps for the unflush (docs/contracts.md section 4).
+  // Nothing is flushed while these wait: a new flush would replace what the board keeps for the unflush.
   unflush: undefined as { board: string; answers: Flushed } | undefined,
   lastQueued: 0,
   queuedChangedAt: 0,
-  // When to read the session title again, and the wait after a failed name write.
   titleAt: 0,
   nameBackoff: 0,
-  // What the user typed in the pane and the board doesn't have yet, by pin ID; the poll saves it as the draft.
+  // By pin ID: what the user typed in the pane, kept until the answer is sent; dirty marks what the poll has still
+  // to save as the draft.
   typed: new Map<string, Partial<Draft>>(),
   dirty: new Set<string>(),
-  // Pins that left the board and are still drawn, the time of the last thing the user did in the pane, and whether
-  // the wait for LINGER_MS without any runs.
   gone: [] as Pin[],
   touchedAt: 0,
   lingering: false,
@@ -104,8 +79,8 @@ const live = {
 
 const reason = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
-// The time of the engine, for the store, which asks without waiting: what the engine said last, plus the time gone
-// by since. The engine is asked again at every poll, tool call and change, and after every pause of the store.
+// The store reads its clock synchronously and the engine clock is async: this gives the last engine reading plus
+// the local time since.
 const clock = { at: 0, read: 0 }
 async function sync($: EngineInterface): Promise<number> {
   clock.at = await $.clock.now()
@@ -114,16 +89,13 @@ async function sync($: EngineInterface): Promise<number> {
 }
 const time = () => clock.at + (Date.now() - clock.read)
 
-// The board name for a session title, as the Paseo plugin makes it: one line, at most BOARD_NAME_MAX characters,
-// cut with an ellipsis.
 function boardName(title: string): string {
   const line = title.replace(/\s+/g, ' ').trim()
   const chars = Array.from(line)
   return chars.length <= BOARD_NAME_MAX ? line : `${chars.slice(0, BOARD_NAME_MAX - 1).join('').trimEnd()}…`
 }
 
-// The title of this session in the desktop app, from its ccd_session_mgmt server; undefined outside the app
-// (a terminal session has no such server) or while the session has no title. The plugin API has none of its own.
+// The plugin API has no session title: the desktop app serves it over MCP, and a terminal session has none.
 async function sessionTitle($: EngineInterface): Promise<string | undefined> {
   try {
     const res = await $.mcp.call('ccd_session_mgmt', 'get_session', { session_id: 'self' })
@@ -136,8 +108,6 @@ async function sessionTitle($: EngineInterface): Promise<string | undefined> {
   }
 }
 
-// Names the board after the session when the title differs from the name; a board keeps its name while the
-// session has no title.
 async function nameBoard($: EngineInterface, store: Store, data: Board, now: number) {
   if (now < live.titleAt) return
   live.titleAt = now + TITLE_MS
@@ -154,16 +124,14 @@ async function nameBoard($: EngineInterface, store: Store, data: Board, now: num
   }
 }
 
-// Says why the boards could not be opened: once, until the reason changes or they are open, since the open is tried
-// again every RETRY_MS.
+// The open is tried again every RETRY_MS: a reason is told once, until it changes.
 function tell($: EngineInterface, text: string) {
   if (text !== live.failure) $.ui.toast(`Pinboard: ${text}`)
   live.failure = text
 }
 
-// Finds the state directory and makes sure this session may use it: the engine has conditional writes, and the
-// directory belongs to the configuration directory the session runs under. Quick, with no waiting, so a start
-// awaits it. Throws `Closed` for what stays so while the session runs, and any other error for what may pass.
+// Quick enough for session.start to await. Throws `Closed` for what lasts as long as the session, any other error
+// for what may pass.
 async function ground($: EngineInterface): Promise<{ state: string; sep: string; storage: Storage }> {
   if (live.ground) return live.ground
   let found: { state: string; sep: string; config: string }
@@ -187,9 +155,7 @@ async function ground($: EngineInterface): Promise<{ state: string; sep: string;
   return live.ground
 }
 
-// Opens the store on the state directory, once, when a core of an earlier version is gone from it. Undefined while
-// that fails, after a toast saying why; the next try waits RETRY_MS. No hook of a start waits for it: stopping a
-// core takes seconds.
+// Callers don't await it where they can go on without the store: stopping a leftover core takes seconds.
 async function open($: EngineInterface): Promise<Store | undefined> {
   if (live.store) return live.store
   if (live.closed !== '') return undefined
@@ -204,7 +170,6 @@ async function open($: EngineInterface): Promise<Store | undefined> {
       if (stopped !== null) $.ui.log(`pinboard: ${stopped}`, { to: 'debug' })
       live.store = await Store.open(storage, state, {
         sep,
-        // the clock of the engine
         clock: time,
         now: () => `${new Date(time()).toISOString().slice(0, 19)}Z`,
         sleep: async ms => {
@@ -212,7 +177,7 @@ async function open($: EngineInterface): Promise<Store | undefined> {
           await sync($)
         },
         log: line => $.ui.log(line, { to: 'debug' }),
-        // a change of this session: the next poll looks for the board at once
+        // a change made here may have created or moved the board
         onChange: () => {
           live.lookup = true
         },
@@ -232,9 +197,6 @@ async function open($: EngineInterface): Promise<Store | undefined> {
   return live.opening
 }
 
-// A session that still runs the plugin of 0.3.0 starts its core again when it finds none, and that core writes
-// boards with no condition. It writes `core.json` anew when it starts, so a file that changed since the open closes
-// the boards here, and the next open stops that core first.
 async function coreStarted($: EngineInterface): Promise<boolean> {
   if (!live.store || !live.ground) return false
   if ((await coreStamp($, live.ground.state, live.ground.sep)) === live.coreStamp) return false
@@ -243,9 +205,6 @@ async function coreStarted($: EngineInterface): Promise<boolean> {
   return true
 }
 
-// The board of this session, read from the state directory: the one it had at the last poll while it still owns
-// it, else the one the store finds for it, looked for at most every LOOKUP_MS. Another session may take the board
-// (a claim) or hand one over (a transfer), which only a read shows. Null while the session owns none.
 async function ownBoard(store: Store, now: number): Promise<Board | null> {
   const get = async (id: string): Promise<Board | null> => {
     try {
@@ -272,8 +231,6 @@ async function ownBoard(store: Store, now: number): Promise<Board | null> {
   return b
 }
 
-// What the band shows of a board: the pins with a queued answer, and those without one that are new or reworded
-// and not yet seen, counted as the board list of the store counts them. `answeredAt` is the newest queued answer.
 function counts(data: Board): { queued: number; unseen: number; answeredAt: number } {
   let queued = 0
   let unseen = 0
@@ -290,11 +247,7 @@ function counts(data: Board): { queued: number; unseen: number; answeredAt: numb
   return { queued, unseen, answeredAt }
 }
 
-// Hands the model the rules once per session, as a note in its conversation: a user row the model reads before its
-// next request and the person does not see as typed. Not a prompt.compose section: wherever the built-in guard
-// plugin sec-default is seated (managed settings, Team and Enterprise organizations) it sends prompt hooks past every
-// plugin a person installs, with a skipped-hook notice each time, while a note of such a plugin goes through. A
-// compaction may summarise the note away; the skill pinboard:pinboard carries the same text.
+// A compaction may summarise the note away; the skill keeps the same text.
 async function brief($: EngineInterface, sessionId: string) {
   if ((await read($, noted)).includes(sessionId)) return
   try {
@@ -317,8 +270,8 @@ async function poll($: EngineInterface) {
     const now = await sync($)
     const sessionId = await $.session.id()
     if (sessionId !== live.sessionId) {
-      // After a /clear the conversation starts empty: the rules go again. The first tick finds the session that
-      // session.start handed them to.
+      // /clear empties the conversation, so the rules go again. The first tick finds the session that session.start
+      // briefed.
       if (live.sessionId !== '') await brief($, sessionId)
       // What was typed and what lingers belong to the board of the session before, whose pin IDs the next board reuses.
       live.sessionId = sessionId
@@ -331,7 +284,6 @@ async function poll($: EngineInterface) {
     if (await coreStarted($)) $.ui.log('pinboard: core.json changed: a core of an earlier version may have started; the boards close until it is gone', { to: 'debug' })
     const store = live.store
     if (!store) {
-      // not awaited: a core to stop takes seconds, and the next ticks find the store
       if (!live.opening) void open($)
       return
     }
@@ -360,15 +312,13 @@ async function poll($: EngineInterface) {
     const idle = !live.busy && !live.sending && !live.unflush
     if (tally.queued > 0 && idle && now >= live.retryAt && now - quietSince >= QUIET_MS) await deliver($, store, data.id)
   } catch (err) {
-    // A board that could not be read, or one that was busy: the next tick tries again.
+    // the next tick tries again
     $.ui.log(`pinboard: ${reason(err)}`, { to: 'debug' })
   } finally {
     live.polling = false
   }
 }
 
-// Implicit Go: flush the queue and send it as one prompt, which starts a turn once the session is idle. Only the
-// session that owns a board delivers it, so one process flushes a board at a time.
 async function deliver($: EngineInterface, store: Store, id: string) {
   live.sending = true
   try {
@@ -381,7 +331,6 @@ async function deliver($: EngineInterface, store: Store, id: string) {
     }
     if (!flushed.text) return
     live.busy = true
-    // A refused prompt (a hook, a limit of the host) resolves with `drop`; only a failure of the call rejects.
     let entered = false
     try {
       entered = (await $.prompt.submit({ text: flushed.text })).drop === undefined
@@ -401,8 +350,7 @@ async function deliver($: EngineInterface, store: Store, id: string) {
   }
 }
 
-// Confirms a delivery that went through, so that the board, once empty, can be let go in a claim again. A failure
-// keeps the board for the next poll, unless the store turned it down: a board that is gone needs no confirmation.
+// A refusal of the store is final unless the board was busy (409); any other failure is tried again by the poll.
 async function confirm($: EngineInterface, store: Store, id: string) {
   try {
     await store.delivered(id)
@@ -413,9 +361,7 @@ async function confirm($: EngineInterface, store: Store, id: string) {
   }
 }
 
-// Puts the answers of a failed send back in the queue. A failure leaves them in live.unflush for the poll to try
-// again, unless the store turned them down: a board that is gone has no queue to put them in, and answers the
-// store refuses stay refused. A busy board is worth another try.
+// A refusal of the store is final unless the board was busy (409); any other failure is tried again by the poll.
 async function unflush($: EngineInterface, store: Store) {
   if (!live.unflush) return
   const { board: id, answers } = live.unflush
@@ -428,10 +374,9 @@ async function unflush($: EngineInterface, store: Store) {
   }
 }
 
-// Puts a board that was read into the atom the pane draws.
 async function show($: EngineInterface, data: Board) {
-  // A change of drafts alone isn't drawn again: the pane draws what was typed already (draftOf), and a redraw while
-  // the user types, after each draft the poll saves, flashed the focus ring of the field.
+  // A change of drafts alone isn't drawn: the pane shows what was typed already (draftOf), and a redraw while the
+  // user types flashes the focus ring of the field.
   const shown = await read($, boardData)
   if (shown !== null && sameButDrafts(shown, data)) return
   const here = new Set(data.pins.map(p => p.id))
@@ -444,8 +389,6 @@ async function show($: EngineInterface, data: Board) {
   await update($, boardData, () => data)
 }
 
-// Drops the pins that left the board, all at once, when the user has done nothing in the pane for LINGER_MS, so no
-// card moves under a click (docs/contracts.md section 6).
 async function linger($: EngineInterface) {
   if (live.lingering) return
   live.lingering = true
@@ -468,9 +411,6 @@ function sameButDrafts(a: Board, b: Board): boolean {
   return strip(a) === strip(b)
 }
 
-// What the user does to the board of this session (docs/contracts.md section 6). An error goes to the pane's top
-// line under the name of what was tried; a change that works clears it and reads the board again, so the pane shows
-// what the store made of it.
 async function write($: EngineInterface, what: string, change: (store: Store, board: string) => Promise<unknown>): Promise<boolean> {
   const view = await read($, board)
   const store = live.store
@@ -492,9 +432,7 @@ async function write($: EngineInterface, what: string, change: (store: Store, bo
   return true
 }
 
-// The draft of a pin as the pane holds it: what the board has, with what the user typed since on top. Its revision is
-// that of the wording the user last typed or ticked against. Ticks an update of the pin took away are left out, as the
-// store leaves them out of the draft it keeps (docs/contracts.md section 4).
+// Ticks an update of the pin took away are left out, as the store leaves them out of the draft it keeps.
 function draftOf(pin: Pin): Draft {
   const d: Draft = { ...(pin.draft ?? {}), ...(live.typed.get(pin.id) ?? {}) }
   if (d.choices) {
@@ -505,11 +443,9 @@ function draftOf(pin: Pin): Draft {
   return d
 }
 
-// Stores a draft, or drops it when nothing is left in it.
 const saveDraft = ($: EngineInterface, pin: Pin, d: Draft, empty = false) =>
   write($, `the draft of ${pin.id}`, (store, id) => (empty ? store.deleteDraft(id, pin.id) : store.putDraft(id, pin.id, d as ReplyInput)))
 
-// Saves what the user typed as drafts, once a poll tick after the typing (docs/contracts.md section 4: debounced).
 async function saveDrafts($: EngineInterface, id: string) {
   if (live.dirty.size === 0) return
   const data = await read($, boardData)
@@ -521,13 +457,11 @@ async function saveDrafts($: EngineInterface, id: string) {
     const d = draftOf(pin)
     const empty = !d.text && !d.output && d.choice === undefined && (d.choices ?? []).length === 0
     // What was typed stays in live.typed until the answer is sent: a saved draft doesn't redraw the pane
-    // (sameButDrafts), so the board the pane holds may carry an older draft.
+    // (sameButDrafts), so the board the pane holds may carry an older one.
     await saveDraft($, pin, d, empty)
   }
 }
 
-// Queues an answer for the pin with what the user typed, against the revision they typed it against
-// (docs/contracts.md section 4). The store counts an answered pin as seen.
 async function answer($: EngineInterface, pin: Pin, action: Action, extra: Partial<Answer> = {}) {
   const d = draftOf(pin)
   const body: Answer = { revision: d.revision ?? pin.revision, action }
@@ -543,18 +477,17 @@ async function takeBack($: EngineInterface, pin: Pin) {
   await write($, `taking back the answer to ${pin.id}`, (store, id) => store.deleteAnswer(id, pin.id))
 }
 
-// The pin an element of the pane belongs to: every key of a card starts with the pin ID.
+// Every element of a card is named with the pin ID first.
 const pinOf = (element: string | undefined) => element?.split('-')[0] ?? ''
 
-// Reports a new or reworded pin seen once the user touched it (a press, typing, the focus ring): the pane can't tell
-// which cards are in view, and a touched one is (docs/contracts.md section 4).
+// The pane can't tell which cards are in view, so a pin counts as seen once the user touches it.
 async function seen($: EngineInterface, element: string | undefined) {
   const pin = (await read($, boardData))?.pins.find(p => p.id === pinOf(element))
   if (pin && (pin.changed || pin.unseen) && !pin.answer) await write($, `marking ${pin.id} seen`, (store, id) => store.seen(id, pin.id))
 }
 
-// Notes that the user did something in the pane, which starts the wait of the pins that left again. True when the
-// element takes nothing: its pin left the board, or it is a field of a queued pin (Input has no read-only form).
+// True when the event must go nowhere: the pin left the board, or the element is a field of a queued pin (Input has
+// no read-only form).
 async function touch($: EngineInterface, element: string | undefined, field = false): Promise<boolean> {
   live.touchedAt = await $.clock.now()
   const id = pinOf(element)
@@ -566,13 +499,9 @@ async function openPane($: EngineInterface) {
   return $.ui.open({ id: PANE, title: PANE_TITLE })
 }
 
-
-// ---- The pane: the board drawn natively (docs/contracts.md section 6, The board, as far as the elements go) ----
-
 type El = ElementTable
 type Ctx = { el: El; folds: Folds; now: number; surface: string; gone: Set<string> }
 
-// The coloured left edge that tells the kind.
 const KIND_COLOR: Record<Pin['kind'], string> = {
   decision: 'suggestion',
   question: 'permission',
@@ -582,7 +511,6 @@ const KIND_COLOR: Record<Pin['kind'], string> = {
   status: 'inactive',
 }
 
-// The past tense of an action, shown on a queued pin in place of its icons.
 const DONE: Record<Action, string> = {
   answer: 'Answered',
   acknowledge: 'Acknowledged',
@@ -615,7 +543,6 @@ function typeInto(pin: Pin, field: 'text' | 'output', value: string) {
   live.dirty.add(pin.id)
 }
 
-// The summary, its lead-in before a colon in bold, then the markers and the age.
 function summaryLine(c: Ctx, pin: Pin) {
   const { Text } = c.el
   const at = pin.summary.indexOf(': ')
@@ -635,9 +562,7 @@ function summaryLine(c: Ctx, pin: Pin) {
   )
 }
 
-// The action icons of the kind, in the contract's order: the check (send, done, approve), reply, rephrase, then
-// dismiss or reject; each a one-glyph Button whose label names it. Only a task has a reply icon: Enter in its field
-// sends Done, where the field of the other kinds draws its own send.
+// Only a task has a reply icon: Enter in its field sends Done, while the field of the other kinds sends the text.
 function actions($: EngineInterface, c: Ctx, pin: Pin) {
   const { Box, Button, Text } = c.el
   const k = (a: string) => `${pin.id}-${a}`
@@ -683,7 +608,7 @@ function actions($: EngineInterface, c: Ctx, pin: Pin) {
       break
     case 'task':
       buttons.push(icon('done', '✓', 'Done', () => answer($, pin, 'done')))
-      // The answer with text alone (can't do it, did something else); none beside a paste box, which has no field.
+      // none beside a paste box: that task has no text field
       if (!pin.paste) {
         buttons.push(
           icon('reply', '↩', 'Reply instead', () =>
@@ -707,8 +632,6 @@ function actions($: EngineInterface, c: Ctx, pin: Pin) {
   )
 }
 
-// Options: a click on one is the whole answer (a click on the queued one takes it back); with `multiple` a click
-// ticks it into the draft, and Send queues the set.
 function options($: EngineInterface, c: Ctx, pin: Pin) {
   const { Box, Button, Text } = c.el
   if (!pin.options?.length) return null
@@ -740,7 +663,7 @@ function options($: EngineInterface, c: Ctx, pin: Pin) {
         const on = picked.has(o.id)
         const mark = pin.multiple ? (on ? '☑ ' : '☐ ') : on ? '● ' : '○ '
         return (
-          // The description below the button: a Button keeps its label on one line, so a long one ran off the pane.
+          // A Button keeps its label on one line, so a long description would run off the pane.
           <Box key={`${pin.id}-opt-${o.id}-row`} flexDirection="column">
             <Button key={`${pin.id}-opt-${o.id}`} plain dimColor={!on && (full || !!queued)} onPress={() => press(o.id)}>
               {mark}
@@ -760,15 +683,14 @@ function options($: EngineInterface, c: Ctx, pin: Pin) {
 
 function fields($: EngineInterface, c: Ctx, pin: Pin) {
   const { Box, Code, Button, Input, Text } = c.el
-  // A queued pin keeps its fields, with what was sent, so the card keeps its height (docs/contracts.md section 6);
-  // typing in them goes nowhere (touch).
+  // typing in the fields of a queued pin goes nowhere (touch)
   const d = pin.answer ?? draftOf(pin)
   const out = []
   if (pin.kind === 'task' && pin.command) {
     out.push(
       <Box flexDirection="column">
         <Code source={pin.command} language="sh" />
-        {/* The terminal's code block has no copy control of its own; the others draw one. */}
+        {/* The code block of the terminal has no copy control; the other surfaces draw one. */}
         {c.surface === 'terminal' ? (
           <Button
             key={`${pin.id}-copy`}
@@ -780,8 +702,8 @@ function fields($: EngineInterface, c: Ctx, pin: Pin) {
       </Box>,
     )
   }
-  // The fields' submit label is ↵: the desktop app draws it as a button beside the field (an empty one too, as a blank
-  // square), and the ✓ on the card already sends. Enter submits.
+  // The desktop app draws the submit label as a button beside the field, an empty one as a blank square, and the ✓
+  // on the card already sends.
   if (pin.kind === 'task' && pin.paste) {
     if (pin.warning) out.push(<Text color="warning">{pin.warning}</Text>)
     out.push(
@@ -819,9 +741,7 @@ function fields($: EngineInterface, c: Ctx, pin: Pin) {
   return out
 }
 
-// The address a link opens outside: a `url`, an `issue` or `commit` given as an http(s) URL, and a `commit` as
-// <owner>/<repo>@<sha> on GitHub. Undefined for every other target, which the pane copies: it opens no file and no
-// other session (docs/contracts.md section 2).
+// The pane opens no file and no other session: those targets are copied.
 function linkHref(l: Link): string | undefined {
   const target = l.target.trim()
   const commit = l.kind === 'commit' ? /^([\w.-]+)\/([\w.-]+)@([0-9a-f]{4,40})$/i.exec(target) : null
@@ -829,7 +749,6 @@ function linkHref(l: Link): string | undefined {
   return ['url', 'issue', 'commit'].includes(l.kind) && /^https?:\/\//i.test(target) ? target : undefined
 }
 
-// The row of links, the source of a relayed question and the toggles, then what the toggles unfold.
 function extras($: EngineInterface, c: Ctx, pin: Pin) {
   const { Box, Button, Code, Link, Markdown, Text } = c.el
   const f = c.folds[pin.id] ?? {}
@@ -878,7 +797,7 @@ function extras($: EngineInterface, c: Ctx, pin: Pin) {
       if (a.type === 'diff') body.push(<Code source={a.content ?? ''} format="diff" />)
       else if (a.type === 'text') body.push(<Code source={a.content ?? ''} path={a.name} />)
       else {
-        // No surface element draws it here: the name and the size tell the user it is there.
+        // no element draws an image
         body.push(<Text dimColor>image, {size(a.size ?? 0)}</Text>)
       }
     })
@@ -902,11 +821,8 @@ function extras($: EngineInterface, c: Ctx, pin: Pin) {
 
 function pinCard($: EngineInterface, c: Ctx, pin: Pin) {
   const { Box, Text } = c.el
-  // A newer version may store a kind this pane doesn't know: no actions, options or fields, since no answer fits it.
   const known = pin.kind in KIND_COLOR
   return (
-    // A card of its own, its border in the colour of the kind: the border tells the kind and keeps it apart from the
-    // next card.
     <Box
       key={`pin-${pin.id}`}
       flexDirection="column"
@@ -945,7 +861,7 @@ function boardPane($: EngineInterface, c: Ctx, data: Board, error: string, place
       </Box>
     )
   }
-  // With the pins that left, each where it was: board order is the order of the pin IDs.
+  // Board order is the order of the pin IDs, so the pins that left sort back into place.
   const num = (p: Pin) => Number(p.id.slice(1))
   const pins = [...data.pins, ...live.gone].sort((a, b) => num(a) - num(b))
   const critical = pins.filter(p => p.kind === 'critical')
@@ -994,7 +910,6 @@ function boardPane($: EngineInterface, c: Ctx, data: Board, error: string, place
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    // A session that Paseo runs has its board from the Paseo plugin: no store, tools, poll, command or prompt section.
     if (await $.env.get('PASEO_AGENT_ID')) {
       live.off = true
       // what a session held before Paseo ran it outlives the reload
@@ -1003,8 +918,7 @@ export const register: Register = on => {
       return next(e)
     }
     live.off = false
-    // What will not change while the session runs (an engine without conditional writes, boards of another
-    // configuration directory) leaves the session without tools: every call would be refused.
+    // Closed lasts as long as the session: no tools, since every call would be refused.
     try {
       await ground($)
     } catch (err) {
@@ -1023,11 +937,10 @@ export const register: Register = on => {
       $.ui.toast(`Pinboard: no tools: ${reason(err).slice(0, 200)}`)
     }
     await brief($, await $.session.id())
-    // not awaited: a core of an earlier version to stop takes seconds, and a tool call waits for the store itself
     void open($)
     $.clock.every(1000, () => poll($))
-    // Not /pinboard: that is the plugin's skill, /pinboard:pinboard, and the engine refuses a command of the
-    // same name. A refusal costs the command alone, never the rest of the start.
+    // Not /pinboard: the skill of the plugin has that name, and the engine refuses a command of the same name. A
+    // refusal costs the command alone, never the rest of the start.
     try {
       await $.command.register({ name: 'pinboard-pane', description: 'Show the pinboard of this session in a pane' })
     } catch (err) {
@@ -1037,10 +950,8 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'pinboard-pane' }, async $ => {
-    // isPlaced says some surface draws the pane, not the one the command came from: the phone app draws none, and
-    // still heard "opened" while the desktop app held it.
+    // isPlaced is true when any surface draws the pane, which may not be the one the command came from.
     const { isPlaced } = await openPane($)
-    // Which apps draw this session's plugin UI at all: a phone that never attached to draw is not among them.
     const surfaces = (await $.session.surfaces()).join(', ') || 'none'
     return {
       text: isPlaced
@@ -1069,7 +980,6 @@ export const register: Register = on => {
     return boardPane($, c, data, await read($, paneError), e.props.placement)
   })
 
-  // What the user does in the pane: see touch and seen.
   on('ui.press', { requestId: PANE }, async ($, e, next) => {
     if (await touch($, e.element)) return { element: e.element }
     const res = await next(e)
@@ -1093,11 +1003,8 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // No prompt.compose hook: the rules reach the model as a note (brief).
-
-  // Serves the registered tools from the board library, each call under the session ID as it is now: after /clear
-  // or a resume the process goes on under another. At tool.call rather than tool.run, which hears a tool only by
-  // its exact name. Answering here skips the permission check, as a pinboard the session was given needs none.
+  // tool.run hears a tool only by its exact name. Answering at tool.call skips the permission check, which the
+  // tools of this plugin don't need.
   on('tool.call', async ($, e, next) => {
     const name = e.tool.startsWith(PREFIX) ? e.tool.slice(PREFIX.length) : ''
     const props = PROPS.get(name)

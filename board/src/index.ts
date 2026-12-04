@@ -1,4 +1,3 @@
-// The board library: the pin model, the rules, the store and the tools, without HTTP or process plumbing.
 export * from "./types";
 export { BoardError, checksum } from "./text";
 export type { DirEntry, FileInfo, Storage } from "./storage";

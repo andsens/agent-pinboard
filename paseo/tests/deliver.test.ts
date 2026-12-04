@@ -6,7 +6,6 @@ import type { Store } from "../server/board/src/index";
 import type { BoardSummary } from "../shared/contracts";
 import { queued, tempStore } from "./store-helpers";
 
-/** The store with `unflush` failing as a storage would. */
 const failingUnflush = (store: Store, error: () => Error) =>
   new Proxy(store, {
     get: (target, key) => (key === "unflush" ? async () => Promise.reject(error()) : Reflect.get(target, key, target)),
@@ -146,7 +145,7 @@ describe("Delivery", () => {
     delivery.replaceAgents([{ id: "a1", status: "idle" }]);
     delivery.setBoards([b(1, 0)]);
     await settle(2_000);
-    // a second tick of a multi-select restarts the delay
+    // a second answer restarts the delay
     delivery.setBoards([b(1, 2_000)]);
     await settle(2_900);
     expect(sends).toEqual([]);
@@ -314,7 +313,7 @@ describe("Delivery", () => {
     delivery.replaceAgents([{ id: "a1", status: "idle" }]);
     delivery.setBoards([b(1, -5_000)]);
     await settle();
-    // a newer answer of the same pin: the unflush restores nothing and the core sends no event
+    // a newer answer of the same pin: the unflush restores nothing, so no board list follows
     delivery.setBoards([b(1, 10_000)]);
     await settle(30_000);
     expect(calls).toEqual([undefined, [{ pin: "p1", revision: 1 }]]);
@@ -361,7 +360,6 @@ describe("BoardList", () => {
     expect(seen[1]).toEqual([{ id: board, owner: "a1", pins: 2, queued: 0, unseen: 1 }]);
     expect(source.list).toHaveBeenCalledTimes(1);
     expect(source.get).toHaveBeenCalledTimes(2);
-    // a new board shows in the list: read whole
     const { board: other } = await store.addPin("a2", "status", { summary: "Other" });
     boards.changed(other, true);
     await vi.waitFor(() => expect(seen).toHaveLength(3));

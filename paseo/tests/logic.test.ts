@@ -1,4 +1,3 @@
-// The board rules of shared/board/logic.ts against the contract fixture.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "vitest";
@@ -91,7 +90,7 @@ test("every pin in the fixture is a known kind with its fields", () => {
   for (const p of board.pins as Pin[]) {
     assert.ok(p.id && p.kind && p.summary && p.revision >= 1, p.id);
     assert.equal(unknownKind(p), null, p.id);
-    // The core refuses a question without a source and keeps the source in the earlier wording.
+    // The store refuses a question without a source and keeps the source in the earlier wording.
     if (p.kind === "question") assert.ok(p.source?.agent && (!p.previous || p.previous.source?.agent), p.id);
   }
 });
@@ -121,14 +120,12 @@ test("multiple choice: a tick changes the draft only, the check icon sends it", 
   const m = pin("p9");
   assert.deepEqual(tickDraft(m, undefined, "nix"), { revision: 1, choices: ["nix"] });
   assert.deepEqual(tickDraft(m, { revision: 1, choices: ["vet"], text: "and lint" }, "test"), { revision: 1, choices: ["vet", "test"], text: "and lint" });
-  // Unticking everything leaves an empty draft.
   const empty = tickDraft(m, { revision: 1, choices: ["vet"] }, "vet");
   assert.deepEqual(empty, { revision: 1 });
   assert.equal(draftEmpty(empty), true);
   assert.equal(canSend(m, "answer", empty), "tick options or type an answer");
   assert.deepEqual(tickDraft(m, { revision: 1, choices: ["vet"], text: "lint" }, "vet"), { revision: 1, text: "lint" });
   assert.equal(tickDraft(m, { revision: 1, choices: ["vet", "test", "view"] }, "nix"), undefined);
-  // The check icon sends the ticked set and the text.
   assert.deepEqual(answerFrom(m, "answer", tickDraft(m, { revision: 1, choices: ["vet"], text: "lint" }, "nix")), { revision: 1, action: "answer", text: "lint", choices: ["vet", "nix"] });
   // A queued pin shows its answer as the draft, so its set stays ticked.
   const queued = { ...m, draft: undefined, answer: { revision: 1, action: "answer" as const, choices: ["vet"], text: "ok" } };

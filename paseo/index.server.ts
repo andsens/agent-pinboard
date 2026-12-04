@@ -31,7 +31,6 @@ import {
 type PaseoApi = PluginHandlerContext["paseo"];
 type BoardsEvent = { boards: BoardSummary[]; error?: string };
 
-/** The name of the MCP server of the core of earlier versions; an agent that has it keeps it alone. */
 const MCP_SERVER = "pinboard";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -55,9 +54,8 @@ export default function contribute(server: PluginServerContext) {
     return state.values;
   };
 
-  // The store on the state directory of the State setting. This process is the one writer there, which the Node
-  // storage needs. A failed first open is tried again on the next use. A failed switch to another directory leaves
-  // everything on the one before, until the setting changes again.
+  // A failed first open is tried again on the next use. A failed switch to another directory stays on the one
+  // before until the setting changes again.
   type Open = { state: string; store: Store; list: BoardList | null };
   let current: Open | null = null;
   let pending: { state: string; open: Promise<Open> } | null = null;
@@ -66,7 +64,6 @@ export default function contribute(server: PluginServerContext) {
     const stopped = await stopLeftoverCore(state);
     if (stopped) log(stopped);
     const store: Store = await Store.open(nodeStorage, state, {
-      // the separator of the platform, which also tells the store what an absolute image path looks like
       sep,
       log: (line) => log(line),
       onChange: (board, list) => {
@@ -114,8 +111,6 @@ export default function contribute(server: PluginServerContext) {
   };
   const store = async () => (await opened()).store;
 
-  // The board label follows the owners in the store; a label set by hand is a transfer (contract section 7).
-  // The paseo CLI: the setting, else the CLI of the Paseo app the daemon runs from, else PATH; a failure backs off.
   const mirror = new LabelMirror({
     writeLabel: async (agentId, board) => {
       const values = await readSettings();
@@ -132,17 +127,13 @@ export default function contribute(server: PluginServerContext) {
     log,
   });
 
-  // Each board carries the session title of its owner as its name (contract section 7).
   const names = new NameMirror({
     writeName: async (board, name) => void (await (await store()).setName(board, name)),
     log,
   });
 
-  // The latest Paseo client of the daemon, for sending the queues.
   let paseoApi: PaseoApi | null = null;
 
-  // Implicit Go: the queue of a board goes to its owner once the owner is idle and the board quiet (contract
-  // section 7).
   // Answers a failed send could not put back go back to the store they were flushed from, also after a switch.
   const flushedFrom = new Map<string, Store>();
   const delivery = new Delivery({
@@ -158,8 +149,8 @@ export default function contribute(server: PluginServerContext) {
     log,
   });
 
-  // The agents of the daemon, for the mirrors and delivery. The daemon gives handlers and hooks one Paseo client per
-  // connection; the watch runs on the first one seen and starts again on a later one after it failed.
+  // The daemon gives handlers and hooks one Paseo client per connection; the watch runs on the first one seen and
+  // starts again on a later one after it failed.
   let agentsWatch: (() => Promise<void>) | null = null;
   const watch = (paseo: PaseoApi) => {
     paseoApi = paseo;
@@ -189,7 +180,6 @@ export default function contribute(server: PluginServerContext) {
     });
   };
 
-  // Subscribers of boards.watch and what they got last.
   const subscribers = new Set<(event: BoardsEvent) => void>();
   let state: BoardsEvent | null = null;
   const publish = (event: BoardsEvent) => {
@@ -202,7 +192,7 @@ export default function contribute(server: PluginServerContext) {
     feed.setBoards(event.boards);
   };
 
-  // The board of each open native board (board.watch); the library type of a board is the one the client draws.
+  // The library type of a board and the one the client draws are the same shape.
   const feed = new BoardFeed(async (id) => {
     try {
       return (await (await store()).get(id)) as unknown as Board;
@@ -212,7 +202,7 @@ export default function contribute(server: PluginServerContext) {
     }
   }, log);
 
-  // A changed State setting opens the store on the new directory, also after a failed switch to it.
+  // A changed setting tries again even a directory that failed before.
   const stopSettings = settings.subscribe(() => {
     failedState = null;
     void store().catch(() => {});
@@ -259,12 +249,10 @@ export default function contribute(server: PluginServerContext) {
     return { state: (await opened()).state };
   });
 
-  // Every interactive agent gets the tools and the instructions on every launch; neither is stored with the agent.
   const tools = agentTools(store);
   const instructions = rules();
   server.addHook("agent.open.before", async ({ request }, context) => {
     watch(context.paseo);
-    // an agent that has a pinboard MCP server of its own would get a second set of tools and a second board
     if (request.purpose !== "interactive" || MCP_SERVER in request.mcpServers) return;
     return {
       ...request,
@@ -273,8 +261,6 @@ export default function contribute(server: PluginServerContext) {
     };
   });
 
-  // At start, so that a core left from 0.3.0 is stopped and the boards are read. Delivery and the mirrors need a
-  // Paseo client, which only an agent open, an RPC or a subscription brings: the server context has none.
   void store().catch(() => {});
 
   return async () => {

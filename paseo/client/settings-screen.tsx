@@ -4,7 +4,6 @@ import { useCallback, useState } from "react";
 import { Text, View } from "react-native";
 import { type PinboardSettings, pinboardSettings } from "../shared/contracts";
 
-/** The plugin settings: where the boards are kept, and the paseo CLI for the board label. */
 export function SettingsScreen({ theme }: PluginSurfaceProps) {
   const settings = useSettings(pinboardSettings);
   const [draft, setDraft] = useState<Partial<PinboardSettings>>({});

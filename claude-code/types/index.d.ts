@@ -1,7 +1,6 @@
-/** The board this session owns, with the counts the band shows; null while it owns none. */
 export type BoardView = { id: string; unseen: number; queued: number } | null
 
-// Board JSON and its parts, docs/contracts.md sections 2 to 4, as far as the pane draws them.
+// Board JSON as far as the pane uses it.
 
 export type Kind = 'decision' | 'critical' | 'status' | 'approval' | 'task' | 'question'
 export type Action = 'answer' | 'acknowledge' | 'dismiss' | 'approve' | 'reject' | 'done' | 'rephrase'
@@ -63,10 +62,8 @@ export type Board = {
   pins: Pin[]
 }
 
-/** The board the pane draws: Board JSON of the board this session owns; null while it owns none. */
 export type BoardData = Board | null
 
-/** What the pane has unfolded, by pin ID: the detail, attachments and earlier wording. */
 export type Folds = Record<string, { detail?: boolean; attachments?: boolean; previous?: boolean }>
 
 declare module 'claude-code' {
@@ -75,9 +72,7 @@ declare module 'claude-code' {
       board: BoardView
       boardData: Shaped<BoardData>
       folds: Shaped<Folds>
-      // The pane's last error, shown on its top line until the next write that works.
       error: string
-      // The sessions whose conversation was handed the rules as a note, newest last.
       noted: string[]
     }
   }

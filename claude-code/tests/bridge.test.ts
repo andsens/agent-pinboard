@@ -2,9 +2,6 @@ import { expect, test } from 'claude-code/testing'
 
 import { STATE, NOW, call, seconds, start, world } from './world'
 
-// Delivery of the queue and the session ID that the tools and the board go by, against a mocked engine with its
-// files in memory.
-
 const ago = (ms: number) => new Date(NOW - ms).toISOString().slice(0, 19) + 'Z'
 
 const pin = (id: string, more: Record<string, unknown> = {}) => ({
@@ -95,7 +92,6 @@ test('a failed unflush is tried again every 30 seconds, and the board is not flu
   expect(kept.flushed?.length).toBe(1)
   w.files.setBoard({ ...kept, pins: [answered('p2', 'later')], updatedAt: ago(500) })
   w.submit = 'enter'
-  // Nothing is flushed over the kept answer while the unflush has not worked.
   await seconds(clock, 25)
   expect(w.prompts.length).toBe(1)
   expect(w.files.board('b-one001').pins.map(p => p.id)).toEqual(['p2'])
@@ -179,7 +175,6 @@ test('after a /clear the tools and the board go by the new session ID', async ($
   expect(second.owner).toBe('s2')
   expect(second.pins.map(p => p.summary)).toEqual(['Building'])
   expect(w.files.board('b-one001').owner).toBe('s1')
-  // The band shows the board of the new session.
   await seconds(clock, 1)
   const ui = await $.ui.mount(band)
   expect(await ui.find({ type: 'Text', text: 'Pinboard' })).toBeDefined()

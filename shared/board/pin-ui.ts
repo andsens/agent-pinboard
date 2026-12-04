@@ -1,10 +1,6 @@
-// What a pin shows and offers, without drawing it: which text field it has, its placeholder, and the icon actions
-// in their order with their labels (docs/contracts.md section 6). Shared by the native board of the Paseo plugin
-// (paseo/shared/board holds the copy).
 import { ACTION_LABEL, actionsOf, canSend, isMulti, QUEUED_LABEL, queuedLine } from "./logic";
 import type { Action, Draft, Kind, Pin } from "./types";
 
-/** The icons of the pin actions. Each surface maps them to its own glyphs. */
 export type ActionIcon = "check" | "x" | "reply" | "rephrase" | "undo";
 
 const ICON: Record<Action, ActionIcon> = {
@@ -12,18 +8,15 @@ const ICON: Record<Action, ActionIcon> = {
   acknowledge: "x",
   dismiss: "x",
   approve: "check",
-  // Reject took the place of dismiss on approvals, so it gets the x where every other pin has dismiss.
   reject: "x",
   done: "check",
   rephrase: "rephrase",
 };
 
-/** Kinds whose text field always shows: there it is one of the answers. Other kinds open it with the note button. */
 export const FIELD_SHOWN: ReadonlySet<Kind> = new Set<Kind>(["decision", "question"]);
-/** Kinds without a text field. */
 export const NO_FIELD: ReadonlySet<Kind> = new Set<Kind>(["status"]);
 
-/** The action Enter sends from a text field, where one is clear. */
+/** What Enter sends from the text field. */
 export const PRIMARY: Partial<Record<Kind, Action>> = {
   decision: "answer",
   question: "answer",
@@ -38,69 +31,47 @@ const PLACEHOLDER: Partial<Record<Kind, string>> = {
   task: "Note, or what you did instead",
 };
 
-/** Whether the text field of a pin shows: always on a decision or question, else once opened or holding text. */
 export function showField(pin: Pin, d: Draft | undefined, noteOpen: boolean): boolean {
   if (NO_FIELD.has(pin.kind)) return false;
   return FIELD_SHOWN.has(pin.kind) || noteOpen || !!d?.text;
 }
 
-/** The placeholder, and accessible name, of the text field of a pin. */
+/** Also the accessible name of the field. */
 export function fieldPlaceholder(pin: Pin): string {
   if (!FIELD_SHOWN.has(pin.kind)) return PLACEHOLDER[pin.kind] ?? "";
   if (isMulti(pin)) return "Other answer, sent with the ticked options";
   return pin.options?.length ? "Other answer" : "Your answer";
 }
 
-/** The placeholder of the paste box of a task. */
 export function outputPlaceholder(pin: Pin): string {
   return pin.warning ? `Paste the output here · ${pin.warning}` : "Paste the output here";
 }
 
-/**
- * What a pin of a kind this board doesn't know says in place of actions (a board file of a newer version may hold
- * one); else null.
- */
 export function unknownKind(pin: Pin): string | null {
   return actionsOf(pin.kind).length ? null : `A "${pin.kind}" pin. This version of the board doesn't know the kind and can't answer it.`;
 }
 
-/** One entry of the icon row of a pin, left to right. */
 export type IconEntry =
-  /** What a queued action other than an answer was (Dismissed, Approved…), in place of the action icons. */
   | { kind: "queued"; label: string; title: string }
-  /** Takes the queued answer back. */
   | { kind: "take-back"; icon: "undo"; label: string }
-  /** Opens or closes the reply of a critical pin, which goes with the dismiss. */
   | { kind: "note"; icon: "reply"; label: string; pressed: boolean }
-  /** An action of the kind; `disabled` while it can't be sent, `why` says what is missing. */
+  /** `disabled` only for a text over its cap; with any other `why` a press opens the field (`pressAction`). */
   | { kind: "action"; action: Action; icon: ActionIcon; label: string; disabled: boolean; why: string | null };
 
-/**
- * The icon row of a pin (section 6): on a queued pin what was queued and the take-back icon; else the reply of a
- * critical pin, then the actions of the kind in their order. Every action carries the typed text, and its label says
- * so.
- * `shortcut` is how the primary action is sent from the field (" · Enter" where Enter sends), or "" where none.
- */
 export function iconRow(pin: Pin, d: Draft | undefined, noteOpen: boolean, shortcut = " · Enter"): IconEntry[] {
   const row: IconEntry[] = [];
   if (pin.answer) {
     const a = pin.answer;
-    // An answer shows in its marked option and its field; other actions say what they were.
     if (a.action !== "answer") row.push({ kind: "queued", label: QUEUED_LABEL[a.action], title: `Queued: ${queuedLine(pin, a)}` });
     row.push({ kind: "take-back", icon: "undo", label: "Take the answer back" });
     return row;
   }
   const text = !!d?.text?.trim();
-  // A task and an approval have their own reply icon, which opens the field when it is empty, so a note icon beside it
-  // would do the same.
   if (pin.kind === "critical") {
     const open = showField(pin, d, noteOpen);
-    // A critical pin takes no answer of its own: its reply goes with the dismiss.
     row.push({ kind: "note", icon: "reply", label: open ? "Close the reply" : "Reply (goes with dismiss)", pressed: open });
   }
   for (const action of actionsOf(pin.kind)) {
-    // On a decision or question the check sends the typed text (an option click queues at once), or the ticked set on
-    // a pin with `multiple`.
     const why = canSend(pin, action, d);
     const over = !!why && (why.includes("over") || why.startsWith("at most"));
     let label =
@@ -113,7 +84,6 @@ export function iconRow(pin: Pin, d: Draft | undefined, noteOpen: boolean, short
             : ACTION_LABEL[action];
     if (text && action !== "answer" && !NO_FIELD.has(pin.kind)) label += action === "rephrase" ? ", with the text as what is unclear" : ", with the text";
     if (why) label += ` (${why})`;
-    // Enter in the field is a shortcut for this icon, never the only way.
     else if (action === PRIMARY[pin.kind] && !NO_FIELD.has(pin.kind)) label += shortcut;
     const icon = action === "answer" && (pin.kind === "decision" || pin.kind === "question") ? "check" : ICON[action];
     row.push({ kind: "action", action, icon, label, disabled: over, why });
@@ -121,10 +91,6 @@ export function iconRow(pin: Pin, d: Draft | undefined, noteOpen: boolean, short
   return row;
 }
 
-/**
- * What a press on an action icon does with the draft as it is at the press: send, open the text field (a missing
- * text, or nothing ticked or typed).
- */
 export function pressAction(pin: Pin, action: Action, d: Draft | undefined): "send" | "open-field" {
   return canSend(pin, action, d) ? "open-field" : "send";
 }
@@ -136,7 +102,6 @@ export function optionTitle(pin: Pin, d: Draft | undefined, queued: boolean): st
   return d?.text?.trim() ? "Answer with this option and the text below" : "Answer with this option";
 }
 
-/** The hint under the checkboxes of a pin with `multiple`. */
 export function multiHint(pin: Pin): string {
   return `${pin.maxChoices ? `tick up to ${pin.maxChoices}` : "tick any"}, then send with the check`;
 }

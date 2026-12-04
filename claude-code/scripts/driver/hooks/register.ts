@@ -1,12 +1,7 @@
 import type { Register } from 'claude-code'
 
-// The driver of scripts/multi-session.sh: a session started with `claude -p /drive` pins or claims through the tools
-// of the plugin under test, with no model call. What to do comes from the environment:
-//   DRIVE_DIR    where reports and the board IDs of the pinning sessions go
-//   DRIVE_ROLE   `pin` (DRIVE_N status pins, one after the other) or `claim` (the board of the session DRIVE_FROM)
-//   DRIVE_ID     the name of this session in the reports
-//   DRIVE_START  the time in milliseconds at which every session begins
-//   DRIVE_TOOLS  what the tool names start with, `mcp__<plugin>__`
+// DRIVE_ROLE `pin` makes DRIVE_N status pins one after the other; `claim` claims the board of the session DRIVE_FROM.
+// Every session begins at DRIVE_START, in epoch milliseconds.
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {

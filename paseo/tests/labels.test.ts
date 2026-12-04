@@ -144,7 +144,6 @@ describe("LabelMirror", () => {
       expect(log).toHaveBeenCalledTimes(1);
       expect(log.mock.calls[0]![0]).toMatch(/spawn paseo ENOENT; next label write in 1 s/);
 
-      // changes during the backoff write nothing
       mirror.upsertAgent({ id: "a1", labels: { other: "x" } });
       mirror.setBoards([board("b-1", "a1"), board("b-2", "a2")]);
       expect(writes).toHaveLength(2);
@@ -155,7 +154,6 @@ describe("LabelMirror", () => {
       await vi.advanceTimersByTimeAsync(2_000);
       expect(log.mock.calls[2]![0]).toMatch(/next label write in 4 s/);
       await vi.advanceTimersByTimeAsync(4_000);
-      // capped
       expect(log.mock.calls[3]![0]).toMatch(/next label write in 4 s/);
       expect(log).toHaveBeenCalledTimes(4);
 
@@ -163,7 +161,6 @@ describe("LabelMirror", () => {
       await vi.advanceTimersByTimeAsync(4_000);
       expect(writes.slice(-2)).toEqual(["a1=b-1", "a2=b-2"]);
       expect(log).toHaveBeenCalledTimes(4);
-      // the next failure starts from the first step again
       fail = true;
       mirror.setBoards([board("b-1", "a2"), board("b-2")]);
       await vi.advanceTimersByTimeAsync(0);

@@ -1,4 +1,3 @@
-// What the store does at the edges of the storage contract: lost races, failures, leftovers and odd input.
 import * as path from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Board, StoreOptions } from "../src/index";
@@ -34,7 +33,6 @@ test("a board that stays busy refuses with 409 inside three seconds and changes 
   await refused(s.putDraft(board, pin, { text: "typed" }), `board ${board} is busy`, 409);
   expect(slept.length).toBeGreaterThan(3);
   expect(slept.reduce((a, b) => a + b, 0)).toBeLessThan(3000);
-  // the pauses grow, and no two tries follow each other without one
   expect(Math.min(...slept)).toBeGreaterThan(0);
   expect(slept[slept.length - 1]).toBeGreaterThan(slept[0] as number);
   await refused(s.addPin(me, "status", { summary: "x" }), "is busy", 409);
@@ -136,7 +134,6 @@ test("an image goes in by copy and comes out in parts, never in one call", async
   await refused(s.addPin(me, "approval", shot("/src/toobig.png")), "at most 5242880 bytes");
   await refused(s.addPin(me, "approval", shot("/src/text.png")), "a PNG, JPEG, WebP or GIF file");
   await refused(s.addPin(me, "approval", shot("/src/none.png")), "attachments[0].path: no such file");
-  // nothing staged stays after a refusal
   expect([...st.files.keys()].filter((p) => p.startsWith(`${STATE}/boards/`)).sort()).toEqual([
     `${STATE}/boards/${board}.json`,
     `${STATE}/boards/${board}/${pin}.0.r1`,
@@ -182,7 +179,6 @@ test("a board ID of any shape or length is no board, before the storage is asked
     await refused(s.flush(id), "no board", 404);
     await refused(s.attachmentFile(id, "p1", 0), "no board", 404);
   }
-  // the long ID is not sent back whole
   const err: unknown = await s.get(long).catch((e: unknown) => e);
   expect((err as Error).message.length).toBeLessThan(100);
   // only the claims looked anything up: the board of the claimer
@@ -238,7 +234,6 @@ test("bad input is refused and never thrown as anything else", async () => {
       if (out !== "accepted") expect(out, `call ${i} with ${String(v)}`).toBeInstanceOf(BoardError);
     }
   }
-  // the board came through all of it and still takes pins
   expect((await s.get(board)).id).toBe(board);
   expect((await s.addPin(me, "status", { summary: "after" })).board).toBe(board);
 });
@@ -298,9 +293,8 @@ test("the state directory holds boards, answers and markers, each closed to othe
   for (const d of ["boards", "answers", "owners", path.join("answers", board)]) expect(mode(path.join(dir, d)), d).toBe(0o700);
 });
 
-// Two boards of one owner, and two processes that open while the user empties one of the boards. A mender that
-// ranked the boards by their pins or their last change kept one board here while the other kept the other, and
-// the owner ended with none. The board made first is kept by both, whichever of the two holds the pins.
+// Two boards of one owner, and two processes that open while the user empties one of them: both must keep the
+// board made first, whichever of the two holds the pins.
 for (const pinsOnFirst of [true, false]) {
   test(`two menders leave the owner one board, pins on the ${pinsOnFirst ? "first" : "second"}`, async () => {
     const st = new MemoryStorage();
@@ -348,7 +342,6 @@ for (const pinsOnFirst of [true, false]) {
     expect(owned.map((b) => b.id)).toEqual(["b-zzzzz1"]);
     expect(await (await one).ownedBy("o")).toBe("b-zzzzz1");
     expect(await three.ownedBy("o")).toBe("b-zzzzz1");
-    // the pins are all there, on whichever board they were
     const all = await three.list();
     expect(all.reduce((n, b) => n + b.pins, 0)).toBe(2);
     if (pinsOnFirst) expect(all).toHaveLength(1);

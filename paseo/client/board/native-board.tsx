@@ -8,15 +8,10 @@ import { PinCard, type PinEnv } from "./pin-card";
 import { SEEN_DELAY_MS, inFront, inView, win } from "./seen";
 import { toReport } from "./drafts";
 
-/** How long a pin that left the board stays in place after the last interaction (contract section 6). */
 export const TAKEN_LINGER_MS = 2000;
 
 const EMPTY: Record<Section, Shown[]> = { important: [], main: [], status: [] };
 
-/**
- * One scroll region of the board. Reports seen (contract section 4) a changed or new pin that has been in view for a
- * second while the app is in front and the window has focus.
- */
 function Region({
   list,
   env,
@@ -107,16 +102,10 @@ function Region({
   );
 }
 
-/**
- * The board, drawn natively (contract section 6): a header with the name and the counts, the critical pins at the top
- * (folded on a press of their heading), the other pins in board order, and the status pins at the bottom, newest
- * first, with Clear all.
- */
 export function NativeBoard({ board, env: outer, compact }: { board: Board; env: Omit<PinEnv, "touch">; compact: boolean }) {
   const { p } = outer;
   const [criticalOpen, setCriticalOpen] = useState(true);
 
-  // Pins that left the board stay in place until nobody has touched the board for TAKEN_LINGER_MS.
   const shown = useRef<Record<Section, Shown[]>>(EMPTY);
   const [dropTick, setDropTick] = useState(0);
   const dropped = useRef(0);
@@ -143,18 +132,13 @@ export function NativeBoard({ board, env: outer, compact }: { board: Board; env:
   };
   const ghostsRef = useRef(ghosts);
   ghostsRef.current = ghosts;
-  /**
-   * Any interaction starts the count again while a pin waits to go: a press, pointer movement, a scroll, a focus
-   * change and a key, each as far as the client reports it.
-   */
   const bump = () => {
     if (ghostsRef.current) arm();
   };
   const env: PinEnv = { ...outer, touch: bump };
-  // A key anywhere on the board, where the board is a web page; elsewhere React Native reports only the keys of a
-  // text field, which the fields pass on through `touch`.
+  // Outside a web page React Native reports only the keys of a text field, which the fields pass on through `touch`.
   const keys: object = outer.web ? { onKeyDownCapture: bump } : {};
-  // Only a pin leaving starts the count; a redraw from an agent update is no interaction.
+  // Only a pin leaving starts the count: a redraw from an agent update is no interaction.
   const before = useRef(0);
   const count = regions.important.length + regions.main.length + regions.status.length - board.pins.length;
   useEffect(() => {

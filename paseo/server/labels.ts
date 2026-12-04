@@ -1,43 +1,30 @@
 import { BOARD_LABEL, type BoardSummary } from "../shared/contracts";
 import { Backoff } from "./paseo-cli";
 
-/** The fields of an agent snapshot the mirror reads. */
 export interface LabelledAgent {
   readonly id: string;
   readonly labels?: Readonly<Record<string, string>> | null;
   readonly archivedAt?: string | null;
 }
 
-/** The board an agent label names, or "" for none (missing or blank). */
 export function boardOfLabels(labels: Readonly<Record<string, string>> | null | undefined): string {
   return labels?.[BOARD_LABEL]?.trim() ?? "";
 }
 
 export interface LabelMirrorOptions {
-  /** Sets the board label of an agent; "" takes it off (an empty value). */
   writeLabel(agentId: string, board: string): Promise<void>;
-  /** Hands a board to an agent. */
   transfer(board: string, agentId: string): Promise<void>;
   log?(message: string): void;
-  /** When label writes go again after a failed one; default 5 s doubling up to 5 min. */
   backoff?: Backoff;
 }
 
-/**
- * Mirrors board ownership onto the agent label `pinboard.board` (contract sections 3 and 7). The store holds
- * ownership; the label follows it: set on the owner, emptied on an agent that owns no board. A label changed by hand
- * (a new value the plugin didn't write) is a transfer: the board goes to that agent, and when the store refuses, the
- * label is set back to what the store says. Labels found when the plugin starts are not taken as transfers: there the
- * store wins. After a failed write, label writes wait out an exponential backoff, with one log line per step.
- */
+/** When the store refuses a transfer by label, the next reconcile sets the label back to what the store says. */
 export class LabelMirror {
   private boards: BoardSummary[] | null = null;
   private loaded = false;
-  /** The label of each agent as last seen. */
   private readonly seen = new Map<string, string>();
   /** Labels the plugin wrote and hasn't seen come back yet. */
   private readonly written = new Map<string, string>();
-  /** Agents a transfer is on its way to. */
   private readonly transferring = new Set<string>();
   private readonly log: (message: string) => void;
   private readonly backoff: Backoff;
@@ -48,13 +35,11 @@ export class LabelMirror {
     this.backoff = options.backoff ?? new Backoff();
   }
 
-  /** Drops the pending retry of failed label writes. */
   stop(): void {
     if (this.retry) clearTimeout(this.retry);
     this.retry = null;
   }
 
-  /** The whole agent list (on start and after a reconnect). */
   replaceAgents(agents: Iterable<LabelledAgent>): void {
     const ids = new Set<string>();
     for (const agent of agents) {
@@ -91,7 +76,6 @@ export class LabelMirror {
       this.written.delete(agent.id);
       return;
     }
-    // A new value nobody here wrote, on an agent seen before or one created after the start: set by hand.
     const byHand = this.loaded && value !== "" && value !== before;
     if (byHand) this.handOver(value, agent.id);
   }
@@ -109,7 +93,7 @@ export class LabelMirror {
       .then(
         () => {
           this.log(`board ${board} handed to ${agentId} (label set by hand)`);
-          // the next board list brings the new owner; until then the mirror keeps what it knew
+          // Until the next board list shows the new owner, reconcile would set the label back.
           if (this.boards) {
             this.boards = this.boards.map((b) =>
               b.id === board ? { ...b, owner: agentId } : b.owner === agentId ? { ...b, owner: undefined } : b,
@@ -125,7 +109,6 @@ export class LabelMirror {
       });
   }
 
-  /** Brings the labels in line again once the backoff after a failed write has passed. */
   private retryLater(delay: number): void {
     if (this.retry) return;
     this.retry = setTimeout(() => {
@@ -150,7 +133,7 @@ export class LabelMirror {
         () => this.backoff.succeed(),
         (error: unknown) => {
           if (this.written.get(agentId) === want) this.written.delete(agentId);
-          // writes that fail together (one round of reconcile) count as one failure and log one line
+          // The writes of one round that fail together count as one failure.
           if (this.backoff.wait() > 0) return;
           const delay = this.backoff.fail();
           const message = error instanceof Error ? error.message : String(error);
@@ -162,7 +145,6 @@ export class LabelMirror {
   }
 }
 
-/** The arguments of the paseo CLI that set the board label of an agent; "" leaves an empty label. */
 export function labelArgs(agentId: string, board: string): string[] {
   return ["agent", "update", agentId, "--label", `${BOARD_LABEL}=${board}`];
 }
