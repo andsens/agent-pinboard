@@ -22,6 +22,8 @@ import type {
 import { CAPS } from "./types";
 import { contentFields, optionOf, parseContent, validateContent, validateReply } from "./validate";
 
+declare const setTimeout: undefined | ((fn: () => void, ms: number) => unknown);
+
 export interface StoreOptions {
   /** RFC 3339 in UTC, in whole seconds. */
   now?: () => string;
@@ -222,7 +224,7 @@ export class Store {
     this.clock = options.clock ?? Date.now;
     this.log = options.log ?? (() => {});
     this.onChange = options.onChange;
-    const timer = (globalThis as { setTimeout?: (fn: () => void, ms: number) => unknown }).setTimeout;
+    const timer = typeof setTimeout === "function" ? setTimeout : undefined;
     if (!options.sleep && !timer) {
       // a retry without a pause would spin against the writer it lost to
       throw new Error("pinboard: this host has no timer; give the store a sleep function in its options");
