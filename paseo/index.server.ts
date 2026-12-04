@@ -9,7 +9,6 @@ import { BoardList } from "./server/boards";
 import { DEFAULT_PASEO } from "./server/default-paseo";
 import { Delivery, deliverBoard } from "./server/deliver";
 import { LabelMirror, labelArgs } from "./server/labels";
-import { stopLeftoverCore } from "./server/leftover-core";
 import { NameMirror } from "./server/names";
 import { findPaseoCli } from "./server/paseo-cli";
 import { stateOf } from "./server/state";
@@ -61,8 +60,6 @@ export default function contribute(server: PluginServerContext) {
   let pending: { state: string; open: Promise<Open> } | null = null;
   let failedState: string | null = null;
   const open = async (state: string): Promise<Open> => {
-    const stopped = await stopLeftoverCore(state);
-    if (stopped) log(stopped);
     const store: Store = await Store.open(nodeStorage, state, {
       sep,
       log: (line) => log(line),

@@ -1,14 +1,9 @@
 import type { AgentToolDefinition, PluginServerContext } from "@getpaseo/plugin/server";
-import { spawn } from "node:child_process";
-import { chmodSync, writeFileSync } from "node:fs";
-import { type Server, createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { join, sep } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import contribute from "../index.server";
 import { nodeStorage } from "../server/board/node/storage";
 import { Store, TOOL_NAMES } from "../server/board/src/index";
-import { stopLeftoverCore } from "../server/leftover-core";
 import { boardSubscription, boardsSubscription, pinAnswerRpc, storeRpc } from "../shared/contracts";
 import { tempDir } from "./store-helpers";
 
@@ -183,96 +178,4 @@ describe("delivery", () => {
     expect(p.sends[0]).toEqual({ agent: "a1", text: expect.stringContaining("Yes.") });
     expect((await p.call("a1", "board_read")).structuredContent).toMatchObject({ queued: 0 });
   }, 15_000);
-});
-
-async function corePid() {
-  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e6)"], { stdio: "ignore" });
-  await new Promise((resolve) => child.once("spawn", resolve));
-  const exited = new Promise((resolve) => child.once("exit", resolve));
-  const kill = async () => {
-    child.kill();
-    await exited;
-  };
-  cleanups.push(kill);
-  return { pid: child.pid!, kill };
-}
-
-async function leftoverCore(state: string, { obeys = true, delayMs = 0 } = {}) {
-  const id = "c0ffee";
-  const exits: unknown[] = [];
-  const proc = await corePid();
-  const server: Server = createServer((req, res) => {
-    let body = "";
-    req.on("data", (chunk: Buffer) => (body += chunk));
-    req.on("end", () => {
-      if (req.url === "/api/health") {
-        setTimeout(() => res.writeHead(200).end(JSON.stringify({ name: "pinboard", id })), delayMs);
-        return;
-      }
-      if (req.method === "POST" && req.url === "/api/exit") {
-        exits.push(JSON.parse(body));
-        res.writeHead(202).end("{}");
-        if (obeys) void proc.kill();
-        return;
-      }
-      res.writeHead(404).end("{}");
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  cleanups.push(() => {
-    server.close();
-    server.closeAllConnections();
-  });
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  writeFileSync(join(state, "core.json"), JSON.stringify({ url, pid: proc.pid, version: "0.3.0", id }));
-  return { id, exits, pid: proc.pid, kill: proc.kill };
-}
-
-describe("a core left from 0.3.0", () => {
-  it("is stopped before the store opens, and the boards it kept are there", async () => {
-    const state = tempDir();
-    const old = await Store.open(nodeStorage, state, { log: () => {} });
-    const { board } = await old.addPin("a1", "status", { summary: "From before" });
-    const core = await leftoverCore(state);
-    const p = plugin(state);
-    expect(await p.rpc(storeRpc, {})).toEqual({ state });
-    expect(core.exits).toEqual([{ id: core.id }]);
-    expect((await p.call("a1", "board_read")).structuredContent).toMatchObject({ board, pins: [{ summary: "From before" }] });
-  });
-
-  it("is no core when its pid is gone, whatever answers at its URL", async () => {
-    const state = tempDir();
-    const core = await leftoverCore(state);
-    await core.kill();
-    expect(await stopLeftoverCore(state)).toBeNull();
-    expect(core.exits).toEqual([]);
-    expect(await stopLeftoverCore(tempDir())).toBeNull();
-  });
-
-  it("is still there while its pid runs and its health is slow, and nothing is asked to exit", async () => {
-    const state = tempDir();
-    const core = await leftoverCore(state, { delayMs: 3_000 });
-    await expect(stopLeftoverCore(state, 500)).rejects.toThrow(/core 0\.3\.0 at http:\/\/127\.0\.0\.1:\d+ \(pid \d+\) still runs .* does not answer/);
-    expect(core.exits).toEqual([]);
-  });
-
-  // Windows has no mode that makes a file unreadable to its owner
-  it.skipIf(process.platform === "win32")("keeps the store closed when core.json can't be read", async () => {
-    if (process.getuid?.() === 0) return;
-    const state = tempDir();
-    writeFileSync(join(state, "core.json"), "{}");
-    chmodSync(join(state, "core.json"), 0o000);
-    await expect(stopLeftoverCore(state)).rejects.toThrow(/can't read .*core\.json.*EACCES/);
-    chmodSync(join(state, "core.json"), 0o600);
-  });
-
-  it("that does not stop keeps the store closed, and says so", async () => {
-    const state = tempDir();
-    await leftoverCore(state, { obeys: false });
-    await expect(stopLeftoverCore(state, 300)).rejects.toThrow(/core 0\.3\.0 at http:\/\/127\.0\.0\.1:\d+ \(pid \d+\) still runs/);
-    const p = plugin(state);
-    const boards = p.subscribe<{ boards: unknown[]; error?: string }>(boardsSubscription, {});
-    await expect(p.rpc(storeRpc, {})).rejects.toThrow("did not stop when asked");
-    expect(boards.at(-1)).toEqual({ boards: [], error: expect.stringContaining("did not stop when asked") });
-  }, 20_000);
 });

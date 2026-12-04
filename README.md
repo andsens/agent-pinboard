@@ -111,8 +111,8 @@ port, and nothing leaves the machine.
 ## Updating from 0.3.0
 
 Up to 0.3.0 each plugin started a Go core that kept the boards and served the tools. The plugins now keep the boards
-themselves, read the boards of 0.3.0 as they are, and stop a core of 0.3.0 that still runs. What changes, and what to
-do, is in Updating from 0.3.0 in [paseo/README.md](paseo/README.md) and Updating in
+themselves and read the boards of 0.3.0 as they are. A core of 0.3.0 that still runs has to be quit first. What
+changes, and what to do, is in Updating from 0.3.0 in [paseo/README.md](paseo/README.md) and Updating in
 [claude-code/README.md](claude-code/README.md). Boards of 0.2.x are not moved: Updating from 0.2.x in
 [paseo/README.md](paseo/README.md) has the commands that move them.
 

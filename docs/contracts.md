@@ -192,8 +192,8 @@ What older versions left is read or ignored:
 - A pin stored with the kind `leak`, the old name of `critical`, loads as `critical` and is written under the new
   name with the next change of its board. A pin of any other kind the store doesn't know loads as it is: the user
   can't answer it, `pin_update` refuses it, and the agent can remove it.
-- `core.json`, `core.log` and `lock` of that core stay in the directory and are not used, but for the one check of
-  section 7 that no such core still runs.
+- `core.json`, `core.log` and `lock` of that core stay in the directory and are not used. A core of 0.3.0 that
+  still runs has to be quit by hand: no plugin stops it.
 - Boards of 0.2.x lie in the state directory of pinboard itself, above the two, where no host reads them;
   Updating from 0.2.x in [paseo/README.md](../paseo/README.md) says how to move them.
 
@@ -473,9 +473,6 @@ The plugin in `paseo/`, Paseo 0.18.0 or later; details in [paseo/README.md](../p
   `pin.attachment`). Links: an agent of this daemon opens, a URL or GitHub commit opens outside, the rest is copied.
 - **Delivery**: `agents.ref(owner).send(text)`, following the agent status of the daemon. After a send the owner
   counts as busy until its status leaves `idle`, or 10 seconds passed.
-- **A core left from 0.3.0**: at the first start the plugin asks the core named in `core.json` to exit, by its ID,
-  and waits up to 10 seconds for its process to go. While it can't tell the core is gone, the boards stay closed,
-  with the reason in the panel and the log.
 
 ### Claude Code
 

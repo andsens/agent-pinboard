@@ -9,7 +9,6 @@ itself with the board library of `board/`, and gives every agent the pinboard to
 | `shared/board/` | The board rules for the client: a copy of `types.ts`, `logic.ts` and `pin-ui.ts` from `shared/board/` of the repo root, made by `npm run sync` |
 | `server/board/` | The board library: a copy of `board/src` and `board/node/storage.ts`, made by `scripts/sync-board.mjs` at the repo root. Generated; edit `board/` |
 | `server/state.ts` | The state directory of the boards |
-| `server/leftover-core.ts` | The update path from 0.3.0: stopping a core that still runs on the state directory |
 | `server/tools.ts` | The twelve tools as agent tools named `pinboard_<name>`, and the instructions for agents |
 | `server/boards.ts` | The board list, read again after each change of the store |
 | `server/board-feed.ts` | The board of each agent with an open board panel, read when it changes (`board.watch`) |
@@ -100,14 +99,9 @@ tries again after 30 seconds or when the status of the owner changes. When answe
 
 Up to 0.3.0 the plugin started a Go core, which held the boards and gave agents its MCP server. Now:
 
-- A core of 0.3.0 that still runs on the state directory is stopped once, at the first start. Its process decides:
-  while the pid in `core.json` runs, the core is there. When its `GET /api/health` carries the ID of the file, the
-  plugin asks it to exit (`POST /api/exit` with that ID) and waits up to 10 seconds for the pid to go; health
-  answering with another ID means the pid and the URL belong to other programs. When the core doesn't answer or
-  doesn't go, or `core.json` can't be read, the plugin leaves the boards closed and says why in the panel and in
-  `paseo plugin logs`, naming the pid of the core where it can. Only then is there something to do by hand: end
-  that process (its pid is in `core.json`), then open the panel again.
-  `core.json`, `core.log` and `lock` stay in the directory, unused.
+- A core of 0.3.0 that still runs keeps writing the boards from its memory, and the plugin does not stop it. Quit
+  it before the update, or end its process afterwards (its pid is in `core.json` in the state directory), then
+  reload the plugin. `core.json`, `core.log` and `lock` stay in the directory, unused.
 - The boards stay where they were and are read as they are.
 - The settings Binary, Port, Core URL and Checkout are gone, and nothing is downloaded.
 - The tools are named `pinboard_<name>` and come from Paseo instead of an MCP server `pinboard`; an agent open at the
