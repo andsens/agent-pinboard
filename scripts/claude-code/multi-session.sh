@@ -11,7 +11,8 @@ trap 'rm -rf "$tmp"' EXIT
 # pinboard plugin stays out of the run.
 copy=$tmp/plugin
 mkdir -p "$copy"
-cp -r "$here/../.claude-plugin" "$here/../hooks" "$here/../types" "$copy/"
+plugin=$here/../../claude-code
+cp -r "$plugin/.claude-plugin" "$plugin/hooks" "$plugin/types" "$copy/"
 sed -i "s/const PLUGIN = 'pinboard'/const PLUGIN = 'pinboardtest'/; s/plugin: 'pinboard'/plugin: 'pinboardtest'/g; s/'PASEO_AGENT_ID'/'PINBOARD_TEST_STAND_DOWN'/" "$copy/hooks/register.tsx"
 sed -i 's/"name": "pinboard"/"name": "pinboardtest"/' "$copy/.claude-plugin/plugin.json"
 sed -i 's/^    pinboard: {/    pinboardtest: {/' "$copy/types/index.d.ts"

@@ -9,7 +9,7 @@ The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, it
 
 | Path | What |
 |---|---|
-| `.claude-plugin/plugin.json` | The manifest, no settings |
+| `.claude-plugin/plugin.json`, `.claude-plugin/icon.png` | The manifest, no settings, and the icon |
 | `hooks/register.tsx` | The bridge: the storage of the library over the file calls of the engine (`$.fs`), the state directory, the check of the configuration directory, tools, delivery, the band and the pane |
 | `hooks/board/src/` | The board library: a copy of `board/src` made by `node scripts/sync-board.mjs`. Generated; edit `board/` |
 | `types/index.d.ts` | The plugin state the band and the pane read: the board of the session, what the pane unfolded |
@@ -17,7 +17,6 @@ The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, it
 | `tests/world.ts` | The engine for the tests: files in memory, with writes on a condition |
 | `tests/store.test.ts`, `tests/open.test.ts`, `tests/storage.test.ts` | The start and the first pin; opening the boards and what other sessions do to them (old engine, configuration directory); framed files and torn reads |
 | `tests/faults.test.ts` | The engine misbehaving: midway reads, failing writes, torn files |
-| `scripts/multi-session.sh`, `scripts/driver/` | Real sessions at once on one temporary state directory, with no model call |
 | `tests/bridge.test.ts`, `tests/pane.test.tsx` | Delivery and tools; the pane. `claude plugin test claude-code` runs all of them |
 
 ## What it does
@@ -81,6 +80,30 @@ The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, it
   module reads the session title (from the `ccd_session_mgmt` server of the desktop app; outside the app the board
   keeps its name) and sets it when it differs, made one line and cut to 60 characters. Failed writes wait 5 seconds,
   doubling up to 5 minutes.
+
+## What the module reads, writes and sends
+
+The hooks module runs inside Claude Code, so here is all it does outside its own drawing:
+
+- **Network**: none. The module makes no request and the manifest declares no host.
+- **Files**: it reads and writes only its state directory (State, below): board files, answer files, images copied
+  from a path an agent attached, owner markers, `config-dir`, and `torn/` for files a cut-off write left. It writes
+  no build, start-up, settings or instructions file. The one file it reads elsewhere is its own manifest, to learn
+  whether the engine has conditional writes. An image attachment is copied from the path the agent gave.
+- **Environment**: it reads `XDG_STATE_HOME`, `HOME`, `LOCALAPPDATA` and `USERPROFILE` to find the state directory,
+  `CLAUDE_CONFIG_DIR` for the configuration directory the boards belong to, and `PASEO_AGENT_ID` to stand down in a
+  session Paseo runs. None of them leaves the module.
+- **Prompts it submits**: when the session is idle and the user queued answers on the board, the module submits one
+  prompt with those answers: the summary of each pin and what the user chose or typed. An answer over 2,000
+  characters is named by the path of its answer file. Nothing else is put in a prompt.
+- **A note at the start**: the module appends the rules for the tools to the session once, as a note to the model.
+- **The tool it calls itself**: `get_session` of the `ccd_session_mgmt` server of the desktop app, every 10 seconds,
+  for the title of the session, which becomes the name of the board. It calls no other tool.
+- **Tools and commands it adds**: the twelve tools `mcp__pinboard__…`, which only change the board of the session,
+  and the command `/pinboard-pane`. Its hook on `command.run` answers that command alone, by opening the pane. Its
+  hook on `tool.call` answers calls of its own tools from the board and passes every other call on unchanged.
+- **Timer**: the board library takes the timer of its host by name when the host gives it no sleep function. The
+  module gives it one.
 
 ## State
 
@@ -173,8 +196,8 @@ claude plugin test claude-code
 
 The tests run against files in memory and contact nothing; `tests/world.ts` can make those files misbehave as the
 engine does (a write seen midway, a write that fails partway, a rename that finds nothing). What they can't show is
-several processes on one directory. `scripts/multi-session.sh` does: it starts real sessions of `$CLAUDE` (2.1.334
-or newer) with a renamed copy of the plugin and `scripts/driver`, whose `/drive` command calls the tools with no
+several processes on one directory. `scripts/claude-code/multi-session.sh` at the repo root does: it starts real
+sessions of `$CLAUDE` (2.1.334 or newer) with a renamed copy of the plugin and the plugin in `driver/` beside it, whose `/drive` command calls the tools with no
 model call, against a temporary state directory, and checks that every acknowledged pin is on a board in a whole
 file, what became of the claims, and that torn files were set aside once. After a change in `board/`, run
 `node scripts/sync-board.mjs` at the repo root to update `hooks/board/src/`; CI runs it with `--check`.

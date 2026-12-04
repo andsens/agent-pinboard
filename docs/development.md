@@ -54,7 +54,7 @@ claude plugin validate claude-code
 claude plugin test claude-code
 ```
 
-It needs Claude Code 2.1.334 or newer. `claude-code/scripts/multi-session.sh` runs several headless sessions on
+It needs Claude Code 2.1.334 or newer. `scripts/claude-code/multi-session.sh` runs several headless sessions on
 one temporary state directory and checks that no pin is lost; `claude-code/README.md` says what it needs.
 
 ## Nix
@@ -78,13 +78,15 @@ that file with the path of a paseo CLI in a copy of the package.
 `.github/workflows/ci.yml` runs on every push to main and every pull request into main:
 
 - on Linux, in the dev shell of the flake: `nix flake check`, the board library commands above,
-  `node scripts/sync-board.mjs --check`, the Paseo commands above, and `claude plugin validate` and
-  `claude plugin test` on `claude-code` with the newest Claude Code from npm.
+  `node scripts/sync-board.mjs --check`, the Paseo commands above, and `claude plugin validate --profile directory --strict`
+  and `claude plugin test` on `claude-code` with the newest Claude Code from npm. The profile adds the checks of the
+  plugin directory that the command knows; the rules the directory has for a hooks module are applied only by its
+  developer portal, at a submission.
 - on Windows and macOS, with Node 24 from `actions/setup-node` (the major version of the dev shell): the board
   library commands and the Paseo commands above, without the build. The Paseo plugin runs there, with the Node
   storage of the board library. The checks of POSIX file modes are skipped on Windows, which has none.
 
-It leaves out `claude-code/scripts/multi-session.sh`, which needs real sessions, and a type check of `claude-code/`,
+It leaves out `scripts/claude-code/multi-session.sh`, which needs real sessions, and a type check of `claude-code/`,
 whose `tsconfig.json` Claude Code writes when it loads the plugin. `.gitattributes` makes every checkout LF, since
 the board tests compare files of the checkout byte for byte. `.github/dependabot.yml` asks for weekly pull requests
 into main for the actions and for the npm packages of `board/` and `paseo/`.

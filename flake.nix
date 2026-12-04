@@ -39,6 +39,7 @@
               root = ./claude-code;
               fileset = lib.fileset.unions [
                 ./claude-code/.claude-plugin/plugin.json
+                ./claude-code/.claude-plugin/icon.png
                 ./claude-code/hooks
                 ./claude-code/skills
                 ./claude-code/types

@@ -1,6 +1,9 @@
 {
   "name": "pinboard",
   "description": "The pinboard in Claude Code: keeps the board of the session, gives the session its pinboard tools, delivers queued answers when idle, and draws the board in a pane beside the chat",
+  "author": {
+    "name": "Anders Ingemann"
+  },
   "license": "MIT",
   "types": "./types/index.d.ts"
 }

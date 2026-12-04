@@ -48,7 +48,10 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/claude" @anthropic-ai/claude-code
           PATH="$RUNNER_TEMP/claude/node_modules/.bin:$PATH"
-          claude plugin validate claude-code --profile directory
+          # the release writes the version; a manifest without one is a warning
+          jq '.version = "0.0.0"' claude-code/.claude-plugin/plugin.json > "$RUNNER_TEMP/plugin.json"
+          mv "$RUNNER_TEMP/plugin.json" claude-code/.claude-plugin/plugin.json
+          claude plugin validate claude-code --profile directory --strict
           claude plugin test claude-code
 
 
