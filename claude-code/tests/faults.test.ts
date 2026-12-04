@@ -6,7 +6,6 @@ import { NOW, STATE, call, engine, seconds, start, world } from './world'
 const iso = (ms: number) => `${new Date(ms).toISOString().slice(0, 19)}Z`
 const ID = 'b-abc123'
 const FILE = `${STATE}/boards/${ID}.json`
-const CORE = 'http://127.0.0.1:41001'
 const pin = (id: string, summary: string, more: Record<string, unknown> = {}) => ({
   id,
   kind: 'question',
@@ -163,41 +162,6 @@ test('a torn board file another session set aside first reads as missing, with n
   expect(w.toasts).toEqual([])
   expect(w.files.files.has(FILE)).toBe(false)
   expect((await call($, 'pin_status', { summary: 'Two' })).pin).toBe('p1')
-})
-
-test('a core of 0.3.0 that starts again beside open boards closes them until it is gone', async ($, on) => {
-  const core = { id: 'core-2', version: '0.3.0', exits: true, live: true }
-  const w = world()
-  const clock = await start($, on, w)
-  expect((await call($, 'pin_status', { summary: 'One' })).pin).toBe('p1')
-  await seconds(clock, 1)
-  expect(w.reqs).toEqual([])
-
-  // a session that still runs the plugin of 0.3.0 started its core, which wrote its core.json
-  w.cores.set(CORE, core)
-  w.files.put(`${STATE}/core.json`, JSON.stringify({ url: CORE, pid: 7, version: '0.3.0', id: 'core-2' }))
-  await seconds(clock, 1)
-  expect(w.reqs).toContain(`POST ${CORE}/api/exit {"id":"core-2","version":"0.3.0"}`)
-  const before = boardWrites(w).length
-  const pinned = call($, 'pin_status', { summary: 'Two' })
-  await seconds(clock, 2)
-  // nothing is written while it may still write
-  expect(boardWrites(w).length).toBe(before)
-  await seconds(clock, 3)
-  expect((await pinned).pin).toBe('p2')
-  expect(w.toasts).toEqual([])
-})
-
-test('a core that accepts and gives no answer may still run: the boards stay closed and a toast says so', async ($, on) => {
-  const w = world({ cores: new Map([[CORE, { id: 'core-1', version: '0.3.0', exits: true, live: true, silent: true }]]) })
-  w.files.put(`${STATE}/core.json`, JSON.stringify({ url: CORE, pid: 7, version: '0.3.0', id: 'core-1' }))
-  const clock = await start($, on, w)
-  await seconds(clock, 8)
-  expect(w.toasts.length).toBe(1)
-  expect(w.toasts[0]).toContain('gives no answer')
-  expect(w.reqs.filter(r => r.startsWith('POST'))).toEqual([])
-  expect((await call($, 'pin_status', { summary: 'x' })).denied).toBe(true)
-  expect(boardWrites(w)).toEqual([])
 })
 
 test('a delivery whose confirmation fails is confirmed at a later poll', async ($, on) => {

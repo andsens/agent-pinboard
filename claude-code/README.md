@@ -3,22 +3,20 @@
 The Claude Code side of Pinboard, as a Claude Code plugin made of one hooks module: the counterpart of the Paseo
 bridge (`docs/contracts.md`, section 7) for sessions in Claude Code, the desktop app's Code tab included. The plugin
 keeps the boards itself with the board library of `board/` and gives every session the pinboard tools. It starts no
-other process and uses no network, but for asking a core left from 0.3.0 on this machine to exit.
+other process and uses no network.
 
 The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, its skill `pinboard:pinboard`).
 
 | Path | What |
 |---|---|
-| `.claude-plugin/plugin.json` | The manifest, no settings. Its network host 127.0.0.1 serves only to stop a core left from 0.3.0 |
-| `hooks/register.tsx` | The bridge: tools, delivery, the band and the pane |
-| `hooks/storage.ts` | The storage of the library over the file calls of the engine (`$.fs`) |
-| `hooks/state.ts` | The state directory, the check of the configuration directory, the core left from 0.3.0 |
+| `.claude-plugin/plugin.json` | The manifest, no settings |
+| `hooks/register.tsx` | The bridge: the storage of the library over the file calls of the engine (`$.fs`), the state directory, the check of the configuration directory, tools, delivery, the band and the pane |
 | `hooks/board/src/` | The board library: a copy of `board/src` made by `node scripts/sync-board.mjs`. Generated; edit `board/` |
 | `types/index.d.ts` | The plugin state the band and the pane read: the board of the session, what the pane unfolded |
 | `skills/pinboard/SKILL.md` | The instructions of the library as a skill, for when the note of the rules is gone |
 | `tests/world.ts` | The engine for the tests: files in memory, with writes on a condition |
-| `tests/store.test.ts`, `tests/open.test.ts`, `tests/storage.test.ts` | The start and the first pin; opening the boards and what other sessions do to them (old engine, configuration directory, core from 0.3.0); framed files and torn reads |
-| `tests/faults.test.ts` | The engine misbehaving: midway reads, failing writes, torn files, a core of 0.3.0 that comes back |
+| `tests/store.test.ts`, `tests/open.test.ts`, `tests/storage.test.ts` | The start and the first pin; opening the boards and what other sessions do to them (old engine, configuration directory); framed files and torn reads |
+| `tests/faults.test.ts` | The engine misbehaving: midway reads, failing writes, torn files |
 | `scripts/multi-session.sh`, `scripts/driver/` | Real sessions at once on one temporary state directory, with no model call |
 | `tests/bridge.test.ts`, `tests/pane.test.tsx` | Delivery and tools; the pane. `claude plugin test claude-code` runs all of them |
 
@@ -145,17 +143,9 @@ A session in a terminal reloads the module after every save; the desktop app's s
 
 ## Updating
 
-From 0.3.0 there is nothing to do by hand. That version started a core that outlives its session, and it may still run
-on the state directory after the update. It writes boards back from memory with no condition, so the boards stay
-closed until it is gone: the module reads `core.json`, asks `GET /api/health`, and when the core answers with the ID
-of the file it sends `POST /api/exit`, waits until nothing listens there, and 3.5 seconds longer, since such a core
-still writes for a while after it stopped listening. A core that does not exit, or accepts and gives no answer, keeps
-the boards closed, with a toast, and the open is tried again every 30 seconds; end that process to go on.
-
-**Close the sessions that started under 0.3.0.** A session keeps the code it started with, and one of 0.3.0 starts
-its core again when it finds none. The module looks at `core.json` at every poll; when the file changed, a core has
-started, and the boards close until it is stopped again. That keeps the boards safe and makes them stall for some
-seconds each time, for as long as such a session runs.
+From 0.3.0, close the sessions that started under that version and quit its core if it still runs (from its tray
+icon, or end the process) before a session of this version opens the boards, since that core writes boards back from
+memory with no condition.
 
  The settings Binary and Port are gone, nothing is downloaded, and `PINBOARD_URL` is no longer set.
 

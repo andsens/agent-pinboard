@@ -494,7 +494,3 @@ The plugin in `claude-code/`, one hooks module, Claude Code 2.1.334 or newer; de
   number of queued answers, opens the pane (also `/pinboard-pane`), the board drawn with the elements of the plugin
   API. The module reads the board of the session once a second, which is how a claim by another session shows.
 - **Delivery**: `$.prompt.submit` of the flush text while the session runs no turn.
-- **A core left from 0.3.0**: the boards stay closed while one may run. The module asks the core named in
-  `core.json` to exit when it answers with the ID of the file, waits until nothing listens there and 3.5 seconds
-  more, and tries again every 30 seconds while it can't. A `core.json` that changes while the boards are open means
-  such a core started again, and the boards close until it is gone. Its manifest allows `127.0.0.1` for this alone.

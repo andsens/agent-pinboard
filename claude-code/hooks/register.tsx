@@ -2,10 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { ElementTable, EngineInterface, Register } from 'claude-code'
 
 import type { Action, Answer, Board, BoardData, BoardView, Draft, Folds, Link, Pin } from '../types'
-import { BoardError, Store, callTool, goJSON, instructions, toolDefinitions } from './board/src/index'
-import type { AnswerOut, ReplyInput, Storage } from './board/src/index'
-import { Closed, claimState, configDir, coreStamp, stateHome, stopLeftoverCore } from './state'
-import { fsStorage, versioned } from './storage'
+import { BoardError, Store, callTool, frame, goJSON, instructions, toolDefinitions, unframe } from './board/src/index'
+import type { AnswerOut, DirEntry, FileInfo, ReplyInput, Storage } from './board/src/index'
 
 const QUIET_MS = 3000
 const RETRY_MS = 30000
@@ -49,7 +47,6 @@ const live = {
   openAt: 0,
   ground: undefined as { state: string; sep: string; storage: Storage } | undefined,
   closed: '',
-  coreStamp: 0,
   // The board of a delivery whose confirmation failed and is tried again.
   confirm: '',
   failure: '',
@@ -88,6 +85,270 @@ async function sync($: EngineInterface): Promise<number> {
   return clock.at
 }
 const time = () => clock.at + (Date.now() - clock.read)
+
+// A conditional write of the engine is in place, so a reader may see a file empty, cut short or mixed: hence the
+// frame and the read that repeats until it proves whole.
+
+/** The most one read or write of the engine carries. */
+const CALL_MAX = 4 * 1024 * 1024
+
+const WRITE_REPAIRS = 3
+
+const READ_PAUSES = [5, 10, 20, 40, 80, 160]
+
+/** No write takes this long, so a file this old that does not prove whole has no writer still at it. */
+const TORN_STALE_MS = 60000
+
+/** The engine gives the errno only at the end of the message. */
+const missing = (err: unknown) => / failed: (ENOENT|ENOTDIR)$/.test(err instanceof Error ? err.message : String(err))
+
+const utf8 = new TextEncoder()
+
+/**
+ * An engine without conditional writes ignores the condition of a write and reports success, so two sessions
+ * would overwrite each other without a word. The manifest of the plugin is always there to stat.
+ */
+async function versioned($: EngineInterface): Promise<boolean> {
+  const stat = await $.fs.stat(`${$.plugin.root}/.claude-plugin/plugin.json`)
+  return typeof stat.version === 'number' && stat.version > 0
+}
+
+/** Answer files stay unframed, since an agent reads them. */
+function fsStorage(
+  $: EngineInterface,
+  state: string,
+  sep: string,
+  onAside: (path: string, aside: string) => void = () => {},
+): Storage {
+  const plain = `${state}${sep}answers${sep}`
+
+  const keep = `${state}${sep}config-dir`
+  const torn = `${state}${sep}torn`
+
+  // True when the file is gone from its place, by this session or another: it then reads as missing. False while it
+  // is young or dated in the future, since a writer may still be at it, and for `config-dir`, whose loss would drop
+  // the guard it is.
+  const setAside = async (path: string): Promise<boolean> => {
+    if (path === keep || path.startsWith(`${torn}${sep}`)) return false
+    let mtimeMs: number
+    try {
+      mtimeMs = (await $.fs.stat(path)).mtimeMs
+    } catch (err) {
+      if (missing(err)) return true
+      throw err
+    }
+    const now = await $.clock.now()
+    if (now - mtimeMs <= TORN_STALE_MS) return false
+    const name = path.startsWith(`${state}${sep}`) ? path.slice(state.length + 1).split(sep).join('-') : path.slice(path.lastIndexOf(sep) + 1)
+    const aside = `${torn}${sep}${name}-${Math.floor(now)}`
+    try {
+      await $.fs.rename(path, aside)
+    } catch (err) {
+      // another session set it aside first
+      if (missing(err)) return true
+      throw err
+    }
+    onAside(path, aside)
+    return true
+  }
+
+  const version = async (path: string): Promise<number | null> => {
+    try {
+      const stat = await $.fs.stat(path)
+      if (typeof stat.version !== 'number') throw new Error(`${path} has no version: this Claude Code is too old for Pinboard`)
+      return stat.version
+    } catch (err) {
+      if (missing(err)) return null
+      throw err
+    }
+  }
+
+  return {
+    async read(path) {
+      let why = ''
+      for (let n = 0; n <= READ_PAUSES.length; n++) {
+        if (n > 0) await $.clock.sleep(READ_PAUSES[n - 1]!)
+        const before = await version(path)
+        if (before === null) return null
+        let data: string
+        try {
+          data = await $.fs.read(path)
+        } catch (err) {
+          // removed between the stat and the read: the next stat says so
+          if (missing(err)) continue
+          throw err
+        }
+        // The version of a file whose content is still being written may be the old or the new one. A text that
+        // proves whole between two stats of one version is the text of that version.
+        if ((await version(path)) !== before) {
+          why = 'it kept changing'
+          continue
+        }
+        const got = unframe(data)
+        if (got.verdict !== 'torn') return { text: got.text, version: before }
+        why = data === '' ? 'it is empty' : 'its content is cut short or mixed'
+      }
+      // a write that was cut off leaves a file this way for good; a young one may still be under its writer
+      if (await setAside(path)) return null
+      throw new Error(
+        `${path} could not be read whole: ${why || 'it came and went'}. ${path === keep ? 'It names the configuration directory the boards belong to and is never set aside: repair or remove it by hand once no session runs' : 'It is set aside once it is a minute old'}`,
+      )
+    },
+
+    async write(path, text, condition) {
+      const data = path.startsWith(plain) ? text : frame(text)
+      const bytes = utf8.encode(data).length
+      if (bytes > CALL_MAX) throw new Error(`${path} would be ${bytes} bytes, over the ${CALL_MAX} bytes one write of Claude Code takes`)
+      let ifVersion = condition.ifVersion
+      for (let n = 0; ; n++) {
+        try {
+          const res: { isSet?: boolean; version: number } | undefined = await $.fs.write(path, data, { ifVersion })
+          if (typeof res?.isSet !== 'boolean') throw new Error('this Claude Code has no conditional writes: it is too old for Pinboard')
+          return { ok: res.isSet, version: res.version }
+        } catch (err) {
+          // A write that failed partway may have left the file cut short under a new version. Nobody can read
+          // such a file, so nobody wrote on it: it is still for this write to finish, at the version it has now.
+          // A file that is whole was not touched, or another session wrote it since. One that holds what this
+          // write was writing is this write, landed before the failure: writing it again would make the store run
+          // its change a second time. A file that was there and is gone was removed by another session, and
+          // writing it back would undo that.
+          if (n >= WRITE_REPAIRS || /too old for Pinboard/.test(String(err))) throw err
+          const now = await version(path).catch(() => undefined)
+          if (now === undefined) throw err
+          if (now === null && ifVersion !== 0) return { ok: false, version: 0 }
+          if (now !== null && now !== ifVersion) {
+            const left = await $.fs.read(path).catch(() => undefined)
+            if (left === undefined) throw err
+            if (left === data) return { ok: true, version: now }
+            if (!path.startsWith(plain) && unframe(left).verdict !== 'torn') return { ok: false, version: now }
+          }
+          ifVersion = now ?? 0
+        }
+      }
+    },
+
+    async remove(path, condition) {
+      try {
+        let res: { isDeleted: boolean } | undefined
+        if (condition) res = await $.fs.remove(path, { ifVersion: condition.ifVersion })
+        else await $.fs.remove(path)
+        // without a condition the engine answers nothing once the file is gone
+        return res?.isDeleted ?? true
+      } catch (err) {
+        if (missing(err)) return false
+        throw err
+      }
+    },
+
+    async list(dir) {
+      try {
+        return (await $.fs.list(dir)).map((e): DirEntry => ({ name: e.name, kind: e.kind }))
+      } catch (err) {
+        if (missing(err)) return null
+        throw err
+      }
+    },
+
+    async stat(path) {
+      try {
+        const stat = await $.fs.stat(path)
+        return { kind: stat.kind, size: stat.size } satisfies FileInfo
+      } catch (err) {
+        if (missing(err)) return null
+        throw err
+      }
+    },
+
+    async readBytes(path, range) {
+      try {
+        let offset = range?.offset ?? 0
+        let left = range?.length ?? (await $.fs.stat(path)).size - offset
+        const parts: Uint8Array[] = []
+        // one call carries at most CALL_MAX bytes; an image may be larger
+        while (left > 0) {
+          const length = Math.min(left, CALL_MAX)
+          const { base64 } = await $.fs.read(path, { as: 'bytes', offset, length })
+          const part = (Uint8Array as unknown as { fromBase64(text: string): Uint8Array }).fromBase64(base64)
+          parts.push(part)
+          // the file ended before the range did
+          if (part.length < length) break
+          offset += part.length
+          left -= part.length
+        }
+        const out = new Uint8Array(parts.reduce((sum, p) => sum + p.length, 0))
+        let at = 0
+        for (const p of parts) {
+          out.set(p, at)
+          at += p.length
+        }
+        return out
+      } catch (err) {
+        if (missing(err)) return null
+        throw err
+      }
+    },
+
+    async copy(from, to) {
+      await $.fs.copy(from, to)
+    },
+  }
+}
+
+async function stateHome($: EngineInterface, sysname: string): Promise<string> {
+  if (sysname === 'Windows_NT') {
+    const local = await $.env.get('LOCALAPPDATA')
+    if (!local) throw new Error('LOCALAPPDATA is not set')
+    return `${local.replace(/[\\/]+$/, '')}\\pinboard\\claude-code`.replace(/\//g, '\\')
+  }
+  const home = await $.env.get('HOME')
+  const xdg = sysname === 'Darwin' ? undefined : await $.env.get('XDG_STATE_HOME')
+  if (!xdg && !home) throw new Error('HOME is not set')
+  const base = xdg || `${home}/${sysname === 'Darwin' ? 'Library/Application Support' : '.local/state'}`
+  return `${base}/pinboard/claude-code`.replace(/\/+/g, '/')
+}
+
+/** Links resolved, so that two spellings of one directory compare equal. */
+async function configDir($: EngineInterface, sysname: string): Promise<string> {
+  const windows = sysname === 'Windows_NT'
+  const set = (await $.env.get('CLAUDE_CONFIG_DIR'))?.trim()
+  const home = windows ? await $.env.get('USERPROFILE') : await $.env.get('HOME')
+  if (!set && !home) throw new Error(`${windows ? 'USERPROFILE' : 'HOME'} is not set`)
+  const dir = set || `${home}${windows ? '\\' : '/'}.claude`
+  // The directory of a running session exists, so it resolves. A spelling that did not would compare unequal to the
+  // one another session wrote and refuse the boards for no reason.
+  let real: string | undefined
+  try {
+    real = (await $.fs.stat(dir, { resolve: true })).realPath
+  } catch (err) {
+    throw new Error(`the Claude Code configuration directory ${dir} can't be looked up: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  if (!real) throw new Error(`the Claude Code configuration directory ${dir} resolves to nothing`)
+  return real
+}
+
+/** A reason that lasts as long as the session: nothing the plugin waits for changes it. */
+class Closed extends Error {}
+
+const CONFIG_FILE = 'config-dir'
+
+/**
+ * Conditional writes hold only between the sessions of one configuration directory: a session under another one
+ * would overwrite boards without either noticing.
+ */
+async function claimState(storage: Storage, state: string, sep: string, config: string): Promise<void> {
+  const path = `${state}${sep}${CONFIG_FILE}`
+  let held = (await storage.read(path))?.text
+  if (held === undefined) {
+    // of two sessions that start at once, one writes; the other reads what it wrote
+    if ((await storage.write(path, config, { ifVersion: 0 })).ok) return
+    held = (await storage.read(path))?.text
+  }
+  if (held === config) return
+  throw new Closed(
+    `the boards in ${state} belong to the Claude Code configuration directory ${held ?? '(unreadable)'}, and this session runs under ${config}. ` +
+      `Sessions of two configuration directories can't share boards. Run this session under the other one, or remove ${path} once no session of the other one runs`,
+  )
+}
 
 function boardName(title: string): string {
   const line = title.replace(/\s+/g, ' ').trim()
@@ -155,7 +416,6 @@ async function ground($: EngineInterface): Promise<{ state: string; sep: string;
   return live.ground
 }
 
-// Callers don't await it where they can go on without the store: stopping a leftover core takes seconds.
 async function open($: EngineInterface): Promise<Store | undefined> {
   if (live.store) return live.store
   if (live.closed !== '') return undefined
@@ -164,10 +424,6 @@ async function open($: EngineInterface): Promise<Store | undefined> {
   live.opening = (async () => {
     try {
       const { state, sep, storage } = await ground($)
-      // read before the stop: a core that starts after it shows as another stamp at the next poll
-      live.coreStamp = await coreStamp($, state, sep)
-      const stopped = await stopLeftoverCore($, state, sep)
-      if (stopped !== null) $.ui.log(`pinboard: ${stopped}`, { to: 'debug' })
       live.store = await Store.open(storage, state, {
         sep,
         clock: time,
@@ -195,14 +451,6 @@ async function open($: EngineInterface): Promise<Store | undefined> {
     // the module was unloaded under it
   })().catch(() => undefined)
   return live.opening
-}
-
-async function coreStarted($: EngineInterface): Promise<boolean> {
-  if (!live.store || !live.ground) return false
-  if ((await coreStamp($, live.ground.state, live.ground.sep)) === live.coreStamp) return false
-  live.store = undefined
-  live.openAt = 0
-  return true
 }
 
 async function ownBoard(store: Store, now: number): Promise<Board | null> {
@@ -281,7 +529,6 @@ async function poll($: EngineInterface) {
       live.dirty.clear()
       live.gone = []
     }
-    if (await coreStarted($)) $.ui.log('pinboard: core.json changed: a core of an earlier version may have started; the boards close until it is gone', { to: 'debug' })
     const store = live.store
     if (!store) {
       if (!live.opening) void open($)

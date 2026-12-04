@@ -185,8 +185,6 @@ export class Files {
   }
 }
 
-export type OldCore = { id: string; version: string; exits: boolean; live: boolean; /** It accepts and never answers. */ silent?: boolean }
-
 export type World = {
   files: Files
   env: Record<string, string>
@@ -194,8 +192,6 @@ export type World = {
   title?: string
   submit: 'enter' | 'drop' | 'fail'
   onSubmit?: (text: string) => void
-  /** By base URL. */
-  cores: Map<string, OldCore>
   prompts: string[]
   /** Every request, as `METHOD url body`. */
   reqs: string[]
@@ -221,7 +217,6 @@ export const world = (over: Partial<World> = {}): World => ({
   env: { XDG_STATE_HOME: '/state', HOME: '/home/u' },
   session: 's1',
   submit: 'enter',
-  cores: new Map(),
   prompts: [],
   reqs: [],
   tools: [],
@@ -235,9 +230,6 @@ export const world = (over: Partial<World> = {}): World => ({
 
 export function engine(on: On, w: World) {
   const clock = mock.clock(on, { now: NOW })
-  const reply = (status: number, body?: unknown) => ({
-    value: { status, ok: status >= 200 && status < 300, headers: {}, text: body === undefined ? '' : JSON.stringify(body) },
-  })
   w.files.hook(on)
   on('env.get', (_, e) => ({ value: w.env[e.name] }))
   on('session.id', () => ({ value: w.session }))
@@ -284,18 +276,9 @@ export function engine(on: On, w: World) {
     return w.submit === 'drop' ? { drop: 'a hook refused it' } : { text: e.text }
   })
   on('http.fetch', (_, e) => {
-    const [, base, path] = /^(http:\/\/[^/]+)(\/.*)$/.exec(e.url) ?? []
     w.reqs.push(`${e.init?.method ?? 'GET'} ${e.url} ${typeof e.init?.body === 'string' ? e.init.body : ''}`.trim())
-    const core = w.cores.get(base ?? '')
     // nothing listens: the engine rejects
-    if (core === undefined || !core.live) throw new Error(`$.http.fetch(${e.url}) failed: ECONNREFUSED`)
-    if (core.silent) return new Promise<never>(() => {})
-    if (path === '/api/health') return reply(200, { name: 'pinboard', version: core.version, state: STATE, id: core.id })
-    if (path === '/api/exit') {
-      if (core.exits) core.live = false
-      return reply(core.exits ? 200 : 409)
-    }
-    return reply(404)
+    throw new Error(`$.http.fetch(${e.url}) failed: ECONNREFUSED`)
   })
   return clock
 }

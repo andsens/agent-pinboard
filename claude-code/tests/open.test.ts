@@ -2,10 +2,8 @@ import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
 import { frame } from '../hooks/board/src/index'
-import { CONFIG, NOW, STATE, call, engine, seconds, start, world } from './world'
+import { CONFIG, NOW, STATE, call, seconds, start, world } from './world'
 
-const CORE = 'http://127.0.0.1:41001'
-const coreJson = (id = 'core-1') => JSON.stringify({ url: CORE, pid: 4242, version: '0.3.0', id })
 const iso = (ms: number) => `${new Date(ms).toISOString().slice(0, 19)}Z`
 
 const band = async ($: Parameters<TestBody>[0]) => {
@@ -14,8 +12,6 @@ const band = async ($: Parameters<TestBody>[0]) => {
   await ui.unmount()
   return found
 }
-
-const boardWrites = (w: { files: { log: string[] } }) => w.files.log.filter(l => l.includes('/boards/') || l.includes('/owners/'))
 
 const boardOf = (id: string, owner: string, pins: unknown[] = []) => ({
   id,
@@ -88,72 +84,8 @@ test('CLAUDE_CONFIG_DIR names the configuration directory, and a second start un
   expect(w.toasts).toEqual([])
 })
 
-test('a core of an earlier version that still runs on the state directory is asked to exit before the boards open', async ($, on) => {
-  const w = world({ cores: new Map([[CORE, { id: 'core-1', version: '0.3.0', exits: true, live: true }]]) })
-  w.files.put(`${STATE}/core.json`, coreJson())
-  const clock = engine(on, w)
-  const started = $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  // it gets 3.5 seconds after it stopped answering, since it still writes for a while
-  await started
-  // the start does not wait for it, and the tools are listed
-  expect(w.tools.length).toBe(12)
-  const pinned = call($, 'pin_status', { summary: 'x' })
-  await seconds(clock, 3)
-  expect(boardWrites(w)).toEqual([])
-  await seconds(clock, 1)
-  expect((await pinned).pin).toBe('p1')
-  expect(w.reqs).toEqual([
-    `GET ${CORE}/api/health`,
-    `POST ${CORE}/api/exit {"id":"core-1","version":"0.3.0"}`,
-    `GET ${CORE}/api/health`,
-  ])
-  expect(w.toasts).toEqual([])
-  expect(w.logs.some(l => l.includes('stopped the Pinboard core 0.3.0'))).toBe(true)
-  // core.json stays, and names no core any more
-  expect(w.files.text(`${STATE}/core.json`)).toBe(coreJson())
-})
-
-test('a core that does not exit keeps the boards closed, and they open at a later try once it is gone', async ($, on) => {
-  const core = { id: 'core-1', version: '0.3.0', exits: false, live: true }
-  const w = world({ cores: new Map([[CORE, core]]) })
-  w.files.put(`${STATE}/core.json`, coreJson())
-  const clock = engine(on, w)
-  const started = $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await started
-  await seconds(clock, 6)
-  expect(w.toasts.length).toBe(1)
-  expect(w.toasts[0]).toContain('still runs')
-  expect(w.toasts[0]).toContain(CORE)
-  const refused = await call($, 'pin_status', { summary: 'x' })
-  expect(refused.denied).toBe(true)
-  expect(refused.text).toContain('still runs')
-  expect(boardWrites(w)).toEqual([])
-
-  core.live = false
-  await seconds(clock, 31)
-  expect((await call($, 'pin_status', { summary: 'x' })).pin).toBe('p1')
-  expect(w.toasts.length).toBe(1)
-})
-
-for (const [what, file, cores] of [
-  ['names a closed port', coreJson(), []],
-  ['names a port where a core with another ID answers', coreJson('core-0'), [[CORE, { id: 'core-9', version: '0.3.0', exits: true, live: true }]]],
-  ['is no JSON', '{', []],
-  ['carries no ID', JSON.stringify({ url: CORE, pid: 1 }), [[CORE, { id: 'core-1', version: '0.2.0', exits: true, live: true }]]],
-] as const) {
-  test(`a core.json that ${what} names no core: nothing is asked to exit and the boards open`, async ($, on) => {
-    const w = world({ cores: new Map(cores.map(([url, core]) => [url, { ...core }])) })
-    w.files.put(`${STATE}/core.json`, file)
-    await start($, on, w)
-    expect(w.reqs.filter(r => r.startsWith('POST'))).toEqual([])
-    expect(w.toasts).toEqual([])
-    expect((await call($, 'pin_status', { summary: 'x' })).pin).toBe('p1')
-  })
-}
-
 test('a session of a Paseo agent stands down: no tools, no rules, no command, no file, no request', async ($, on) => {
   const w = world({ env: { XDG_STATE_HOME: '/state', HOME: '/home/u', PASEO_AGENT_ID: 'agent-1' } })
-  w.files.put(`${STATE}/core.json`, coreJson())
   const clock = await start($, on, w)
   await seconds(clock, 60)
   expect(w.tools).toEqual([])
