@@ -1076,10 +1076,7 @@ function boardPane($: EngineInterface, c: Ctx, data: Board, error: string, place
   const clearable = status.filter(p => !p.answer && !c.gone.has(p.id))
   return (
     <Box flexDirection="column" gap="md">
-      <Box flexDirection="column">
-        <Text weight="semibold">Pinboard</Text>
-        <Text dimColor>{counts}</Text>
-      </Box>
+      <Text dimColor>{counts}</Text>
       {error ? <Text color="error">{error}</Text> : null}
       {critical.map(p => pinCard($, c, p))}
       {main.length === 0 && critical.length === 0 ? <Text dimColor>Nothing waits on you.</Text> : null}
