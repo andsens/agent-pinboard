@@ -1058,12 +1058,7 @@ function boardPane($: EngineInterface, c: Ctx, data: Board, error: string, place
   const queued = data.pins.filter(p => p.answer).length
   const counts = `${waiting} waiting${queued ? `, ${queued} queued` : ''}`
   if (placement === 'widget') {
-    return (
-      <Box flexDirection="column">
-        <Text weight="semibold">Pinboard</Text>
-        <Text dimColor>{counts}</Text>
-      </Box>
-    )
+    return <Text dimColor>{counts}</Text>
   }
   // Board order is the order of the pin IDs, so the pins that left sort back into place.
   const num = (p: Pin) => Number(p.id.slice(1))
