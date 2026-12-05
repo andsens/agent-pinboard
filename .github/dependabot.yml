@@ -12,5 +12,14 @@ updates:
       - /board
       - /paseo
     target-branch: main
+    ignore:
+      # Paseo provides these at run time: the plugin is checked against the lowest versions its SDK allows
+      - dependency-name: react
+      - dependency-name: react-native
+      - dependency-name: "@types/react"
+      - dependency-name: zod
+      # follows the Node of the dev shell and of CI
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     schedule:
       interval: weekly
