@@ -9,12 +9,12 @@ The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, it
 
 | Path | What |
 |---|---|
-| `.claude-plugin/plugin.json`, `.claude-plugin/icon.png` | The manifest, no settings, and the icon |
+| `.claude-plugin/` | The manifest, with no settings, and the icon |
 | `hooks/register.tsx` | The bridge: the storage of the library over the file calls of the engine (`$.fs`), the state directory, the check of the configuration directory, tools, delivery, the band and the pane |
 | `hooks/board/src/` | The board library: a copy of `board/src` made by `node scripts/sync-board.mjs`. Generated; edit `board/` |
 | `types/index.d.ts` | The plugin state the band and the pane read: the board of the session, what the pane unfolded |
 | `skills/pinboard/SKILL.md` | The instructions of the library as a skill, for when the note of the rules is gone |
-| `tests/world.ts` | The engine for the tests: files in memory, with writes on a condition |
+| `tests/world.ts` | The engine for the tests: files in memory, with writes on a condition. `tests/` is in a checkout only: a release leaves it out |
 | `tests/store.test.ts`, `tests/open.test.ts`, `tests/storage.test.ts` | The start and the first pin; opening the boards and what other sessions do to them (old engine, configuration directory); framed files and torn reads |
 | `tests/faults.test.ts` | The engine misbehaving: midway reads, failing writes, torn files |
 | `tests/bridge.test.ts`, `tests/pane.test.tsx` | Delivery and tools; the pane. `claude plugin test claude-code` runs all of them |
@@ -89,7 +89,9 @@ The hooks module runs inside Claude Code, so here is all it does outside its own
 - **Files**: it reads and writes only its state directory (State, below): board files, answer files, images copied
   from a path an agent attached, owner markers, `config-dir`, and `torn/` for files a cut-off write left. It writes
   no build, start-up, settings or instructions file. The one file it reads elsewhere is its own manifest, to learn
-  whether the engine has conditional writes. An image attachment is copied from the path the agent gave.
+  whether the engine has conditional writes. An image attachment is copied from the path the agent gave. Every file
+  call is one of Claude Code itself (`$.fs`, with `rename`, `copy` and writes on a condition from 2.1.334 on), none
+  of another plugin.
 - **Environment**: it reads `XDG_STATE_HOME`, `HOME`, `LOCALAPPDATA` and `USERPROFILE` to find the state directory,
   `CLAUDE_CONFIG_DIR` for the configuration directory the boards belong to, and `PASEO_AGENT_ID` to stand down in a
   session Paseo runs. None of them leaves the module.

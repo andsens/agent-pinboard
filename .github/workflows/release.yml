@@ -67,6 +67,7 @@ jobs:
           jq --arg version "${TAG#v}" '.version = $version' claude-code/.claude-plugin/plugin.json > plugin.json
           mv plugin.json claude-code/.claude-plugin/plugin.json
           git add paseo/server/version.ts claude-code/.claude-plugin/plugin.json
+          git rm -r -q claude-code/tests
           parents=(-p HEAD)
           if git rev-parse -q --verify origin/stable >/dev/null; then parents+=(-p origin/stable); fi
           stable=$(git commit-tree "$(git write-tree)" "${parents[@]}" -m "chore: Release $TAG")

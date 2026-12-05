@@ -108,7 +108,8 @@ The tag starts `.github/workflows/release.yml`, which:
    page;
 3. makes a commit `chore: Release <tag>` for `stable`, the default branch on GitHub: the tree of the tag, with the
    tag written into `paseo/server/version.ts` and the version (the tag without its `v`) into
-   `claude-code/.claude-plugin/plugin.json`. Its parents are the tag and the previous `stable`, so `stable`
+   `claude-code/.claude-plugin/plugin.json`, and without `claude-code/tests`, which the plugin directory would
+   read as part of the hooks module. Its parents are the tag and the previous `stable`, so `stable`
    fast-forwards from release to release while main stays as it is;
 4. makes a GitHub release of the tag with generated notes and no assets, unless the release exists already from
    an earlier run;

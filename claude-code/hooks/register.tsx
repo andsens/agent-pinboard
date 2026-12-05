@@ -907,12 +907,12 @@ function options($: EngineInterface, c: Ctx, pin: Pin) {
   return (
     <Box flexDirection="column">
       {pin.options.map(o => {
-        const on = picked.has(o.id)
-        const mark = pin.multiple ? (on ? '☑ ' : '☐ ') : on ? '● ' : '○ '
+        const ticked = picked.has(o.id)
+        const mark = pin.multiple ? (ticked ? '☑ ' : '☐ ') : ticked ? '● ' : '○ '
         return (
           // A Button keeps its label on one line, so a long description would run off the pane.
           <Box key={`${pin.id}-opt-${o.id}-row`} flexDirection="column">
-            <Button key={`${pin.id}-opt-${o.id}`} plain dimColor={!on && (full || !!queued)} onPress={() => press(o.id)}>
+            <Button key={`${pin.id}-opt-${o.id}`} plain dimColor={!ticked && (full || !!queued)} onPress={() => press(o.id)}>
               {mark}
               {o.label}
             </Button>
