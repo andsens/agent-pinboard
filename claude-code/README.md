@@ -76,10 +76,6 @@ The plugin is Pinboard, `pinboard` as its ID (its tools `mcp__pinboard__…`, it
   the kind, links, folded details, attachments and earlier wording. Typing is saved as the draft on the next poll tick.
   A pin that leaves the board stays, dim and inert, until the user has done nothing in the pane for 2 seconds. A new or
   reworded pin is reported seen when the user touches or answers it: the pane can't tell which cards are in view.
-- **Board name**: the board is named after the session, as section 7 has the Paseo bridge do: every 10 seconds the
-  module reads the session title (from the `ccd_session_mgmt` server of the desktop app; outside the app the board
-  keeps its name) and sets it when it differs, made one line and cut to 60 characters. Failed writes wait 5 seconds,
-  doubling up to 5 minutes.
 
 ## What the module reads, writes and sends
 
@@ -99,8 +95,7 @@ The hooks module runs inside Claude Code, so here is all it does outside its own
   prompt with those answers: the summary of each pin and what the user chose or typed. An answer over 2,000
   characters is named by the path of its answer file. Nothing else is put in a prompt.
 - **A note at the start**: the module appends the rules for the tools to the session once, as a note to the model.
-- **The tool it calls itself**: `get_session` of the `ccd_session_mgmt` server of the desktop app, every 10 seconds,
-  for the title of the session, which becomes the name of the board. It calls no other tool.
+- **Tools it calls itself**: none.
 - **Tools and commands it adds**: the twelve tools `mcp__pinboard__…`, which only change the board of the session,
   and the command `/pinboard-pane`. Its hook on `command.run` answers that command alone, by opening the pane. Its
   hook on `tool.call` answers calls of its own tools from the board and passes every other call on unchanged.

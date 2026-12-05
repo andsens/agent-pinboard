@@ -12,10 +12,6 @@ const LOOKUP_MS = 5000
 const LINGER_MS = 2000
 const PLUGIN = 'pinboard'
 const PREFIX = `mcp__${PLUGIN}__`
-const TITLE_MS = 10000
-const NAME_BACKOFF_MIN_MS = 5000
-const NAME_BACKOFF_MAX_MS = 300000
-const BOARD_NAME_MAX = 60
 const TOO_OLD =
   'this Claude Code is too old to keep the boards: Pinboard needs file writes on a condition, which came with 2.1.334. Update Claude Code'
 
@@ -36,7 +32,6 @@ const noted = atom({ plugin: 'pinboard', key: 'noted' } as const, [] as string[]
 const PANE = 'board'
 const PANE_TITLE = 'Pinboard'
 
-type McpContent = { type: string; text?: string }
 type Flushed = Pick<AnswerOut, 'pin' | 'revision' | 'file'>[]
 
 // Starts over on a reload: everything is read again from the state directory.
@@ -63,8 +58,6 @@ const live = {
   unflush: undefined as { board: string; answers: Flushed } | undefined,
   lastQueued: 0,
   queuedChangedAt: 0,
-  titleAt: 0,
-  nameBackoff: 0,
   // By pin ID: what the user typed in the pane, kept until the answer is sent; dirty marks what the poll has still
   // to save as the draft.
   typed: new Map<string, Partial<Draft>>(),
@@ -350,41 +343,6 @@ async function claimState(storage: Storage, state: string, sep: string, config: 
   )
 }
 
-function boardName(title: string): string {
-  const line = title.replace(/\s+/g, ' ').trim()
-  const chars = Array.from(line)
-  return chars.length <= BOARD_NAME_MAX ? line : `${chars.slice(0, BOARD_NAME_MAX - 1).join('').trimEnd()}…`
-}
-
-// The plugin API has no session title: the desktop app serves it over MCP, and a terminal session has none.
-async function sessionTitle($: EngineInterface): Promise<string | undefined> {
-  try {
-    const res = await $.mcp.call('ccd_session_mgmt', 'get_session', { session_id: 'self' })
-    if (res.isError) return undefined
-    const text = (res.content as McpContent[]).find(c => c.type === 'text')?.text ?? ''
-    const title = (JSON.parse(text) as { title?: unknown }).title
-    return typeof title === 'string' && title.trim() !== '' ? title : undefined
-  } catch {
-    return undefined
-  }
-}
-
-async function nameBoard($: EngineInterface, store: Store, data: Board, now: number) {
-  if (now < live.titleAt) return
-  live.titleAt = now + TITLE_MS
-  const title = await sessionTitle($)
-  if (title === undefined) return
-  const name = boardName(title)
-  if (name === (data.name ?? '')) return
-  try {
-    await store.setName(data.id, name)
-    live.nameBackoff = 0
-  } catch {
-    live.nameBackoff = Math.min(Math.max(live.nameBackoff * 2, NAME_BACKOFF_MIN_MS), NAME_BACKOFF_MAX_MS)
-    live.titleAt = now + live.nameBackoff
-  }
-}
-
 // The open is tried again every RETRY_MS: a reason is told once, until it changes.
 function tell($: EngineInterface, text: string) {
   if (text !== live.failure) $.ui.toast(`Pinboard: ${text}`)
@@ -550,7 +508,6 @@ async function poll($: EngineInterface) {
     }
     await show($, data)
     await saveDrafts($, data.id)
-    await nameBoard($, store, data, now)
     if (tally.queued !== live.lastQueued) {
       live.lastQueued = tally.queued
       live.queuedChangedAt = now
@@ -1103,7 +1060,7 @@ function boardPane($: EngineInterface, c: Ctx, data: Board, error: string, place
   if (placement === 'widget') {
     return (
       <Box flexDirection="column">
-        <Text weight="semibold">{data.name ?? 'Pinboard'}</Text>
+        <Text weight="semibold">Pinboard</Text>
         <Text dimColor>{counts}</Text>
       </Box>
     )
@@ -1120,9 +1077,7 @@ function boardPane($: EngineInterface, c: Ctx, data: Board, error: string, place
   return (
     <Box flexDirection="column" gap="md">
       <Box flexDirection="column">
-        <Text weight="semibold" wrap="end">
-          {data.name ?? data.id}
-        </Text>
+        <Text weight="semibold">Pinboard</Text>
         <Text dimColor>{counts}</Text>
       </Box>
       {error ? <Text color="error">{error}</Text> : null}

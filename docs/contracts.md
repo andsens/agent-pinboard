@@ -138,8 +138,8 @@ of every kind):
 
 - `id`: `b-` and six random characters from `[0-9a-z]`, chosen by the store.
 - `owner`: the agent ID of the owner; left out while nobody owns the board.
-- `name`: optional, at most 60 characters: the session title of the owner, which the host sets (section 7). Agents
-  don't name boards.
+- `name`: optional, at most 60 characters: the session title of the owner, where the host sets one (section 7).
+  Agents don't name boards.
 - `flushedAt`: the time answers last left the queue (a flush or `board_take`); left out before the first.
 - `lastPin`: the number of the latest pin ID handed out, so no ID is reused.
 - `pins`: in board order, which is also the order of their IDs.
@@ -450,8 +450,9 @@ against an earlier wording" stays only on a draft the user hasn't touched since 
 Both hosts deliver the same way (section 4: idle owner, 3 quiet seconds, one message, unflush and a new try after
 30 seconds when the send fails, `delivered` when it went through), and only the host process that owns a board
 delivers it. When answers stay queued all the same, the user types `go pinboard` in the chat and the agent takes
-them itself. Both name each board after the session title of its owner, one line, cut to 60 characters; failed
-name writes wait 5 seconds, doubling up to 5 minutes.
+them itself. The Paseo plugin names each board after the session title of its owner, one line, cut to 60
+characters; failed name writes wait 5 seconds, doubling up to 5 minutes. The Claude Code plugin names no board: a
+board there is seen only in the session that owns it.
 
 ### Paseo
 

@@ -189,7 +189,6 @@ export type World = {
   files: Files
   env: Record<string, string>
   session: string
-  title?: string
   submit: 'enter' | 'drop' | 'fail'
   onSubmit?: (text: string) => void
   prompts: string[]
@@ -241,11 +240,6 @@ export function engine(on: On, w: World) {
     w.commands.push(e.name)
     return { value: { command: e.name } }
   })
-  on('mcp.call', () =>
-    w.title === undefined
-      ? { value: { isError: true, content: [] } }
-      : { value: { isError: false, content: [{ type: 'text', text: JSON.stringify({ title: w.title }) }] } },
-  )
   on('tool.register', (_, e) => {
     w.tools.push(e.name)
     return { value: { tool: `mcp__pinboard__${e.name}` } }
